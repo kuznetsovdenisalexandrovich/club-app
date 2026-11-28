@@ -477,3 +477,15 @@ mapped only from that legacy URL in digest shelf/art/decor renderers. New
 editorial URLs remain unchanged. No general image errors are suppressed.
 Isolated browser: old API blocked =>3 broken images, new local asset =>3
 loaded images and0old-APIrequests. Historical network phase remains unknown.
+
+2026-11-29 v738: proactive image inventory found missing icon-192 and reveal
+stage/sigil/plate paths (screens/ directory), plus four reversed screens/
+paths in pack-lab. References now use existing verified assets, including
+home/promo-kit and notification icons. A static integrity test checks literal
+image paths across shipped HTML/CSS/JS/catalogues with correct base paths.
+Public lecture/digest/story covers are mirrored byte-identically under
+images/content; production catalogue pointers switch only after CDN hash
+verification. Private card storage and signatures are not moved or exposed.
+258 local images decoded in isolated Chrome; 2602 storage images readable;
+12 raw private URLs correctly resolve through the API instead of direct S3.
+No startup transport, payments, identity or access changes.

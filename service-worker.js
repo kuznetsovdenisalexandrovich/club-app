@@ -8,8 +8,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Клуб «Ты Боженька Продаж»';
   const options = {
     body: data.body || '',
-    icon: 'images/icon-192.png',
-    badge: 'images/icon-192.png',
+    icon: 'images/icon-maskable-192.png',
+    badge: 'images/icon-maskable-192.png',
     data: { url: data.url || './' },
   };
 
