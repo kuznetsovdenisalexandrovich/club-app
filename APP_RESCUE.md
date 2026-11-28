@@ -498,3 +498,15 @@ preserving the position; explicit pause and quality controls remain respected.
 This is a bounded recovery improvement, not proof of the underlying iOS decoder
 or historical network cause. No real-device recovery is claimed.
 Rollback: revert this release to f40f05e; no data migration.
+
+2026-11-29 v740: make existing repeated-stall 360 recovery the default for
+native HLS/MP4 with a low rendition; explicit adaptiveRecovery:false opts out.
+Only stalls after resumed playback count (failedSources is empty), preserving
+the old complete-outage fallback sequence, source deadlines and exhaustion.
+Startup, HLS.js ABR, audio, no-low sources, user pause/seek/quality controls,
+media element reuse, signed URLs and routing remain on their existing paths.
+17 player tests and 25 startup/transport/Android checks passed. Includes healthy
+10-minute playback, intermittent stalls, 360 position recovery, native complete
+outage and bounded exhaustion, no-low/audio/MSE exclusions and inline parity.
+No authenticated Railway route was introduced. Rollback: revert this release
+to a484f5f; no database or server change. Real iOS recovery not claimed.

@@ -75,9 +75,12 @@
     lateWatchdog(due){if(Date.now()>due+2000&&this.lateReports++<4)this.diagnostic('milestone',{reason:'watchdog_late'});}
     failure(reason,extra={}){
       this.diagWaiting=true;this.diagnostic('error',{reason,...extra});
-      // Master-class opt-in only. A single recovered frame does not establish
-      // that auto-quality is sustainable after repeated native HLS stalls.
-      if(this.options.adaptiveRecovery&&this.started&&this.quality==='auto'&&this.engine==='native'&&reason==='progress_timeout'){
+      // Default for native video with a low rendition; explicit false opts out.
+      // Keep startup, audio and HLS.js recovery on their existing paths.
+      // Count renewed playback stalls, not consecutive failed replacements:
+      // the existing exhaustive fallback owns that sequence and its deadlines.
+      if(this.options.adaptiveRecovery!==false&&this.started&&this.quality==='auto'&&this.engine==='native'&&
+         ['hls','mp4'].includes(this.sources[this.index]?.type)&&this.failedSources.size===0&&reason==='progress_timeout'){
         const now=Date.now();this.recentStalls=(this.recentStalls||[]).filter(at=>now-at<300000);this.recentStalls.push(now);
         if(this.recentStalls.length>=2&&this.sources.some(s=>s.lowUrl)){
           this.quality='360';this.failedSources.clear();

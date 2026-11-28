@@ -27,6 +27,27 @@ recovered(film,298);advance(8000);
 assert.equal(film.quality,'360');assert.equal(film.position,298);
 assert.equal(film.video.src,'https://a.test/360');
 recovered(film,299);assert.equal(film.position,299);film.destroy();
-const optOut=player();optOut.play();recovered(optOut,202);advance(4000);recovered(optOut,213);advance(8000);assert.equal(optOut.quality,'auto');optOut.destroy();
+const optOut=player({adaptiveRecovery:false});optOut.play();recovered(optOut,202);advance(4000);recovered(optOut,213);advance(8000);assert.equal(optOut.quality,'auto');optOut.destroy();
 const spaced=player({adaptiveRecovery:true});spaced.play();recovered(spaced,202);advance(4000);recovered(spaced,213);spaced.action('pause');spaced.video.fire('pause');advance(300001);spaced.play();advance(8000);assert.equal(spaced.quality,'auto','Unrelated old stalls do not force low quality');spaced.destroy();
 console.log('PASS repeated native stalls, saved position, seek, explicit pause/quality, film recovery and opt-out policy');
+
+// Default policy must cover call sites that do not pass an opt-in.
+for(const type of ['hls','mp4']){
+ const d=player({sources:[{url:'https://a.test/high',lowUrl:'https://a.test/low',type},{url:'https://b.test/high',lowUrl:'https://b.test/low',type}]});
+ d.play();recovered(d,100);advance(4000);recovered(d,110);advance(8000);
+ assert.equal(d.quality,'360',type+' default recovery');assert.equal(d.position,110);assert.equal(d.video.src,'https://a.test/low');
+ recovered(d,111);d.destroy();
+}
+// Missing low rendition and audio are not eligible for the new policy.
+for(const kind of ['no-low','audio']){
+ const sources=['a','b'].map(host=>({url:'https://'+host+'.test/high',type:kind==='audio'?'audio':'hls',...(kind==='audio'?{lowUrl:'https://'+host+'.test/audio'}:{})}));
+ const d=player({sources});d.play();recovered(d,100);advance(4000);recovered(d,110);advance(8000);assert.equal(d.quality,'auto',kind);d.destroy();
+}
+// Healthy playback must not be lowered, and HLS.js keeps its own ABR policy.
+const healthy=player();healthy.play();recovered(healthy,1);
+for(let i=0;i<600;i++){advance(1000);recovered(healthy,i+2);}
+assert.equal(healthy.quality,'auto');healthy.destroy();
+const mse=player();mse.play();recovered(mse,100);mse.engine='hls';mse.failure('progress_timeout');mse.failure('progress_timeout');assert.equal(mse.quality,'auto');mse.destroy();
+const inline=html.match(/<script data-club-bundle="film-player.js">([\s\S]*?)<\/script>/)[1];
+assert.equal(inline,fs.readFileSync(require('path').join(__dirname,'../film-player.js'),'utf8'),'Published inline player must match source');
+console.log('PASS default HLS/MP4 recovery, no-low/audio/MSE exclusions, healthy playback, inline parity');
