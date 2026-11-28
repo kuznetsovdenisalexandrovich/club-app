@@ -468,3 +468,12 @@ return before/after timeout, persistent failure, auth refusal and listener clean
 2026-11-28 v735: hidden stream image has no src until real cover exists; clearing removes the attribute. Browser reproduction confirmed empty src emits image error and resolves to document URL, matching resource key4f427e014f47 across affected users. Missing lecture artwork now immediately uses existing placeholder/no-image layout rather than invented images/lectures/<slug>.jpg (directory absent); keya9b6a6e6 matched funnels_p01_l11_lecture.jpg404. Resource owner alerts include attempt/type/origin/cause/http/online/visible and hash when available, never raw URLs or query credentials. Empty src classified from attribute before browser URL resolution. Profile timeout639993bc coincides with failed Selectel API/bot probes; Railway probe83ms, subsequent launch3.7s. No unsupported network root-cause claim and no change to failover or retries.
 
 2026-11-28 v736: bootstrap RF read budget is12s instead of7s (caller remains15s). One fresh read-only attempt follows transient foreground AbortError/TypeError as well as WebView resume; offline and HTTP authorization failures do not retry. No legacy visit, checkout or write is repeated. Maximum foreground request budget30s across two attempts. RF failure evidence records bounded node/phase/elapsed/status only; final profile alert includes both attempts without query, identity, credentials or raw error text. A scaled fault fixture reproduces old7s exhaustion while reserve readiness+body need8.9s; new budget succeeds. The historical12:23 connection failure cannot be assigned to DNS/TCP/TLS from retained evidence.
+
+2026-11-28 v737: resource hash7674abc31c03 matched digest issue2 cover
+/media/digest-decor/dg2-mv5znehm.jpg on the API domain. Failed image load
+lasted30.495s after successful app/profile readiness6.161s. The exact public
+artwork is mirrored byte-for-byte under images/digest/issue-2-cover.jpg and
+mapped only from that legacy URL in digest shelf/art/decor renderers. New
+editorial URLs remain unchanged. No general image errors are suppressed.
+Isolated browser: old API blocked =>3 broken images, new local asset =>3
+loaded images and0old-APIrequests. Historical network phase remains unknown.
