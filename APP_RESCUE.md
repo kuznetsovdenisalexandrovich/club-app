@@ -489,3 +489,12 @@ verification. Private card storage and signatures are not moved or exposed.
 258 local images decoded in isolated Chrome; 2602 storage images readable;
 12 raw private URLs correctly resolve through the API instead of direct S3.
 No startup transport, payments, identity or access changes.
+
+2026-11-29 v739: enable existing adaptiveRecovery for the film as well as bonuses.
+Incident e559db11-222c-48c4-8d29-995afb30eff6 had native iOS stalls
+with 6–7 seconds buffered and repeated server switches at auto quality.
+Two progress timeouts within five minutes now select the existing 360 rendition,
+preserving the position; explicit pause and quality controls remain respected.
+This is a bounded recovery improvement, not proof of the underlying iOS decoder
+or historical network cause. No real-device recovery is claimed.
+Rollback: revert this release to f40f05e; no data migration.

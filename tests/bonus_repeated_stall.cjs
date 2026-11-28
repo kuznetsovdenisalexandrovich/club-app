@@ -15,6 +15,18 @@ assert.equal(p.position,213);assert.equal(p.video.src,'https://a.test/360');
 recovered(p,214);assert.equal(p.quality,'360');p.video.currentTime=462;p.video.seeking=true;p.video.fire('seeking');
 advance(3000);p.video.seeking=false;p.video.readyState=4;p.video.currentTime=463;p.video.fire('timeupdate');assert.equal(p.position,463);
 p.action('pause');advance(60000);assert(!p.wantsPlay);p.setQuality('auto');assert.equal(p.quality,'auto');assert(!p.wantsPlay);assert.equal(p.position,463);p.destroy();
-const film=player();film.play();recovered(film,202);advance(4000);recovered(film,213);advance(8000);assert.equal(film.quality,'auto','Funnel policy is unchanged');film.destroy();
+// Exercise the actual film opt-in, including stalls separated by several minutes.
+const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8');
+const filmOptions=html.match(/filmNative = new ClubFilmPlayer\(slot, \{([\s\S]*?)sources:/)[1];
+assert(/adaptiveRecovery:\s*true/.test(filmOptions),'Film must enable bounded recovery');
+const film=player({adaptiveRecovery:true});film.play();recovered(film,28);
+advance(4000);assert.equal(film.quality,'auto');recovered(film,29);
+// Playback advances for four minutes, retaining the recent-stall history.
+for(let i=0;i<240;i++){advance(1000);recovered(film,30+i);}
+recovered(film,298);advance(8000);
+assert.equal(film.quality,'360');assert.equal(film.position,298);
+assert.equal(film.video.src,'https://a.test/360');
+recovered(film,299);assert.equal(film.position,299);film.destroy();
+const optOut=player();optOut.play();recovered(optOut,202);advance(4000);recovered(optOut,213);advance(8000);assert.equal(optOut.quality,'auto');optOut.destroy();
 const spaced=player({adaptiveRecovery:true});spaced.play();recovered(spaced,202);advance(4000);recovered(spaced,213);spaced.action('pause');spaced.video.fire('pause');advance(300001);spaced.play();advance(8000);assert.equal(spaced.quality,'auto','Unrelated old stalls do not force low quality');spaced.destroy();
-console.log('PASS repeated native stalls, saved position, seek, explicit pause/quality, and unchanged funnel policy');
+console.log('PASS repeated native stalls, saved position, seek, explicit pause/quality, film recovery and opt-out policy');
