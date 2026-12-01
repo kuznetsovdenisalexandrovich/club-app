@@ -50,5 +50,40 @@ async function refreshGoal(){if(!isMember){document.getElementById('vp-goal-bar'
 function drawGoal(){const host=document.getElementById('level-card');if(!host)return;let el=document.getElementById('vp-goal-bar');if(!el){el=document.createElement('button');el.id='vp-goal-bar';el.onclick=e=>{e.stopPropagation();vpOpen('goals');};host.append(el);}const g=goalState?.goal;el.hidden=!g;if(!g)return;const balance=typeof points==='number'?points:goalState.points;const left=Math.max(0,g.cost-balance);el.innerHTML='<span>'+esc(g.title)+' · '+(left?'осталось '+fmt(left)+' баллов':'Можно забрать')+'</span><i><b style="width:'+Math.min(100,100*balance/g.cost)+'%"></b></i>';}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){plan=b.dataset.vpPlan;requestId=null;vpRender();return;}if(b.dataset.vpGoal){if(busy)return;busy=true;try{await api('/goal','PUT',{key:b.dataset.vpGoal});goalState=await api('/goals');vpRender();drawGoal();ClubIntroduction.load();}catch(e){showError(e.message);}finally{busy=false;}return;}act(b.dataset.vp);});
 document.addEventListener('submit',async e=>{if(e.target.id!=='vp-consult')return;e.preventDefault();if(busy)return;busy=true;try{await api('/consultation','POST',Object.fromEntries(new FormData(e.target)));showError('Заявка сохранена для Дениса. Время согласуем с тобой отдельно.');}catch(x){showError(x.message);}finally{busy=false;}});
-return {open:vpOpen,refreshGoal,drawGoal};
+
+let mastermind=null,mmPending=null,mmLoaded=0,mmShown='',mmFocus=null;
+function mmClose(){document.getElementById('vp-mastermind-overlay')?.remove();mmFocus?.focus?.();}
+function mmShow(){
+ if(!mastermind?.required||mastermind.joined)return;
+ mmClose();mmFocus=document.activeElement;
+ const o=document.createElement('div');o.id='vp-mastermind-overlay';o.className='mp-overlay';
+ o.innerHTML='<section class="mp-sheet" role="dialog" aria-modal="true" aria-label="Вступление в мастер-майнд"><p class="vp-badge">Обязательный шаг премиума</p><h2>Вступи в мастер-майнд</h2><p>Здесь будут приглашения на закрытые разборы и встречи с Денисом.</p><div class="mp-actions"><button data-mm="join">Вступить в чат</button><button data-mm="check">Я вступил — проверить</button><button data-mm="close">Позже</button></div><p id="vp-mastermind-status" role="status" class="mp-status"></p></section>';
+ document.body.append(o);o.querySelector('button').focus();
+ o.addEventListener('keydown',e=>{if(e.key==='Escape')mmClose();if(e.key==='Tab'){const b=[...o.querySelectorAll('button:not(:disabled)')];if(e.shiftKey&&document.activeElement===b[0]){e.preventDefault();b.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===b.at(-1)){e.preventDefault();b[0].focus();}}});
+}
+function mmDraw(){
+ let b=document.getElementById('vp-mastermind-banner');
+ if(!mastermind?.required||mastermind.joined){b?.remove();mmClose();return;}
+ if(!b){b=document.createElement('button');b.id='vp-mastermind-banner';b.className='vp-secondary';b.dataset.mm='open';b.style.cssText='width:100%;margin:12px 0;white-space:normal';document.getElementById('app-level-slot')?.after(b);}
+ b.textContent='Премиум: вступи в чат мастер-майнда';
+ const cycle=mastermind.cycle||'existing';
+ if(mmShown!==cycle&&document.getElementById('view-portal')?.classList.contains('active')&&!document.querySelector('.mp-overlay,.ci-overlay:not([hidden]),.popup-overlay.open')){mmShown=cycle;mmShow();}
+}
+async function refreshMastermind(force=false){
+ if(!isMember){mastermind=null;mmDraw();return;}
+ if(mmPending)return mmPending;
+ if(!force&&Date.now()-mmLoaded<30000){mmDraw();return;}
+ mmPending=(async()=>{try{mastermind=force?await api('/mastermind/check','POST',{}):(await api('/state')).mastermind;mmLoaded=Date.now();mmDraw();return mastermind;}catch(e){const t=document.getElementById('vp-mastermind-status');if(t)t.textContent='Не удалось проверить вступление. Повтори проверку чуть позже.';}finally{mmPending=null;}})();return mmPending;
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-mm]');if(!b)return;
+ const a=b.dataset.mm;if(a==='close')return mmClose();if(a==='open')return mmShow();
+ if(a==='join'){
+  if(!mastermind?.link)return;
+  if(window.Telegram?.WebApp?.openTelegramLink)Telegram.WebApp.openTelegramLink(mastermind.link);else window.open(mastermind.link,'_blank','noopener');
+ }
+ if(a==='check'){b.disabled=true;const r=await refreshMastermind(true);b.disabled=false;const t=document.getElementById('vp-mastermind-status');if(t&&r)t.textContent=r.joined?'Вступление подтверждено.':r.status==='unknown'?'Telegram пока не подтвердил состояние. Попробуй ещё раз позже.':'Вступление ещё не подтверждено. Подай заявку по кнопке «Вступить в чат».';}
+});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mastermind?.required&&!mastermind.joined)refreshMastermind(true);});
+return {open:vpOpen,refreshGoal,drawGoal,refreshMastermind};
 })();
