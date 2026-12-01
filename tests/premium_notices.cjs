@@ -1,0 +1,26 @@
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+function fixture(active=false,fail=false){
+ const calls=[],view={innerHTML:'',classList:{contains:()=>true}};
+ const state={profile:{active,entitled:active},config:{cards:3,activity_multiplier:1.5},mastermind:{required:false}};
+ const ctx={window:{scrollTo(){}},document:{getElementById:id=>id==='view-premium'?view:null,addEventListener(){}},API_URL:'https://test',sessionHeaders:()=>({}),switchView(){},isMember:true,console,
+ apiRequest:async(url,opt)=>{calls.push([url,opt.method]);if(url.endsWith('/interest')&&fail)throw Error('offline');return url.endsWith('/goals')?{items:[]}:state;}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../premium.js'),'utf8'),ctx);
+ return {api:ctx.window.ClubPremium,calls};
+}
+const settle=()=>new Promise(r=>setImmediate(r));
+test('opening offer records once without blocking rendering',async()=>{
+ const f=fixture();await f.api.open();await settle();await f.api.open();await settle();
+ assert.equal(f.calls.filter(x=>x[0].endsWith('/interest')).length,1);
+ assert.equal(f.calls.find(x=>x[0].endsWith('/interest'))[1],'POST');
+});
+test('background membership checks and unrelated screens are not interest',async()=>{
+ const f=fixture();await f.api.refreshMastermind();await f.api.open('goals');await f.api.open('notifications');await settle();
+ assert.equal(f.calls.filter(x=>x[0].endsWith('/interest')).length,0);
+});
+test('existing premium does not announce interest',async()=>{
+ const f=fixture(true);await f.api.open();await settle();assert.equal(f.calls.filter(x=>x[0].endsWith('/interest')).length,0);
+});
+test('failed notice does not break offer and later opening can retry',async()=>{
+ const f=fixture(false,true);await f.api.open();await settle();await f.api.open();await settle();
+ assert.equal(f.calls.filter(x=>x[0].endsWith('/interest')).length,2);
+});

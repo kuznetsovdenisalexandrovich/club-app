@@ -3,6 +3,7 @@ window.ClubPremium=(()=>{
 'use strict';
 let goalPending=null,goalLoadedAt=0;
 let state=null,screen='offer',plan='year',currency='rubles',busy=false,order=null,requestId=null,goalState=null;
+let interestPending=null,interestRecorded=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('ru-RU');
 const api=(path,method='GET',data)=>apiRequest(API_URL+'/premium'+path,{method,headers:{'Content-Type':'application/json',...(typeof sessionHeaders==='function'?sessionHeaders():{})},...(data===undefined?{}:{body:JSON.stringify(data)})},25000);
@@ -12,6 +13,10 @@ const feature=(title,text)=>'<div class="vp-feature"><strong>'+title+'</strong><
 const note='<p class="vp-note">Основная подписка клуба оплачивается отдельно. Если она закончится, премиум встанет на паузу. Баллы, достижения и остаток срока сохранятся.</p>';
 function vpMount(){if(document.getElementById('view-premium'))return;const el=document.createElement('section');el.id='view-premium';el.className='view';document.getElementById('view-profile').parentNode.append(el);}
 function showError(text){const el=document.getElementById('vp-status');if(el)el.textContent=text;}
+function recordInterest(){
+ if(interestRecorded||interestPending||!['offer','checkout'].includes(screen)||state?.profile?.entitled||state?.profile?.active||!document.getElementById('view-premium')?.classList.contains('active'))return;
+ interestPending=api('/interest','POST',{}).then(()=>{interestRecorded=true;}).catch(()=>{}).finally(()=>{interestPending=null;});
+}
 async function vpOpen(next='offer'){
  vpMount();screen=next;switchView('premium');document.getElementById('view-premium').innerHTML='<div class="card">Загружаю…</div>';
  try{state=await api('/state');if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';if(screen==='goals')goalState=await api('/goals');vpRender();}catch(e){document.getElementById('view-premium').innerHTML='<div class="card"><p>'+esc(e.message)+'</p>'+btn('Повторить','reload')+'</div>';}
@@ -29,6 +34,7 @@ function vpRender(){
  if(screen==='goals')h='<h1>На что копим?</h1><p>Выбери цель. Баллы остаются доступными — ничего не списывается и не резервируется.</p>'+(goalState.unavailable?'<p class="vp-note">Прошлая цель сейчас недоступна. Можно выбрать другую.</p>':'')+goalState.items.map(r=>'<div class="card"><h2>'+esc(r.title)+'</h2><p>'+fmt(r.cost)+' баллов · '+(r.cost<=goalState.points?'Уже хватает':'осталось '+fmt(r.cost-goalState.points))+'</p><button class="vp-secondary" data-vp-goal="'+esc(r.key)+'">'+(goalState.goal?.key===r.key?'Твоя цель':'Копить на это')+'</button></div>').join('');
  if(screen==='notifications')h='<div class="card"><h1>Полезные штуки</h1><p>Можно отключить сообщения знакомства с приложением. Сам список шагов останется в приложении.</p>'+btn('Не получать уведомления о полезных штуках','unsubscribe')+btn('Снова получать подсказки','subscribe',true)+'</div>';
  document.getElementById('view-premium').innerHTML='<div class="vp-content">'+h+'<p id="vp-status" role="status"></p></div>';window.scrollTo(0,0);
+ recordInterest();
 }
 async function act(name){if(busy)return;
  if(name==='reload')return vpOpen(screen);if(['checkout','active','consult'].includes(name)){screen=name;vpRender();return;}
