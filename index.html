@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v742';
+window.CLUB_BUILD_ID = 'app-v743';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4556,6 +4556,11 @@ body.onboarding-bar-visible header{margin-bottom:106px}
 .center-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(6px);z-index:600;display:none;align-items:center;justify-content:center;padding:24px}
 .center-modal-overlay.open{display:flex}
 .center-modal{background:var(--bg2);border-radius:20px;width:100%;max-width:360px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,0.45);animation:popupSlideUp .3s cubic-bezier(0.34,1.56,0.64,1) forwards}
+#support-popup{max-width:480px;max-height:calc(100dvh - 48px);overflow-y:auto}
+#support-send-btn{margin-top:10px;width:100%;min-height:44px}
+#support-history-more{min-height:44px}
+.support-history-item{padding:12px 0;border-top:1px solid var(--border);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.support-history-copy{white-space:pre-wrap;margin:6px 0}
 .center-modal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 .center-modal-title{font-family:var(--disp);font-weight:700;font-size:15px}
 .copy-link-row{display:flex;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;cursor:pointer;margin-top:6px}
@@ -15407,6 +15412,11 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
     <div style="font-size:13px;color:var(--text-dim);line-height:1.5;margin-bottom:10px" data-text="misc.a5">Опиши, что случилось — сообщение придёт Денису напрямую.</div>
     <textarea class="ai-question-input" id="support-input" rows="4" maxlength="2000" placeholder="Например: оплатил, но приложение не видит подписку"></textarea>
     <button class="lec-link-btn access-btn" id="support-send-btn" onclick="submitSupportMessage()">Отправить</button>
+    <section aria-label="Мои обращения" style="margin-top:20px">
+      <h3 style="font-size:14px;margin:0 0 10px">Мои обращения</h3>
+      <div id="support-history" aria-live="polite"></div>
+      <button class="lec-link-btn access-btn" id="support-history-more" style="display:none;width:100%;margin-top:10px" onclick="loadSupportHistory(true)">Показать ещё</button>
+    </section>
   </div>
 </div>
 
@@ -17027,7 +17037,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v742 · 01.12.2026 Уведомления о премиуме';
+const APP_BUILD = 'v743 · 04.12.2026 История обращений';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -23446,9 +23456,46 @@ function debugFreshGuestStop(){
   location.reload();
 }
 
+let supportHistoryGeneration = 0, supportHistoryBefore = null, supportHistoryOwner = null;
+let supportHistoryLoading = false;
 function openSupportPopup(){
-  document.getElementById('support-input').value = '';
+  if (supportHistoryOwner !== String(telegramId || '')) document.getElementById('support-input').value = '';
+  supportHistoryOwner = String(telegramId || '');
+  loadSupportHistory(false);
   document.getElementById('support-popup-overlay').classList.add('open');
+}
+
+async function loadSupportHistory(more){
+  const box = document.getElementById('support-history'), button = document.getElementById('support-history-more');
+  if (more && (supportHistoryLoading || !supportHistoryBefore)) return;
+  const generation = more ? supportHistoryGeneration : ++supportHistoryGeneration;
+  const owner = String(telegramId || '');
+  if (!more){ box.textContent = owner ? 'Загружаю обращения…' : 'Войди в приложение, чтобы увидеть свои обращения.'; supportHistoryBefore = null; button.style.display = 'none'; }
+  if (!owner) return;
+  supportHistoryLoading = true; button.disabled = true;
+  try {
+    const data = await apiRequest(API_URL + '/support/history?telegram_id=' + encodeURIComponent(owner) + (more ? '&before_id=' + supportHistoryBefore : ''), {}, 15000);
+    if (generation !== supportHistoryGeneration || owner !== String(telegramId || '')) return;
+    if (!more) box.textContent = '';
+    (data.items || []).forEach(function(item){
+      const entry = document.createElement('article'); entry.className = 'support-history-item';
+      const title = document.createElement('div');
+      const date = item.created_at ? new Date(item.created_at + (/[zZ]|[+-]\d{2}:\d{2}$/.test(item.created_at) ? '' : 'Z')).toLocaleString('ru-RU') : '';
+      title.textContent = '#' + item.id + (date ? ' · ' + date : '') + ' · ' + ({answered:'Есть ответ',closed:'Закрыто',waiting:'Ожидает ответа'}[item.status] || 'Сохранено');
+      title.style.color = 'var(--text-dim)'; entry.appendChild(title);
+      const question = document.createElement('div'); question.className = 'support-history-copy'; question.textContent = item.question || ''; entry.appendChild(question);
+      if (item.reply){ const reply = document.createElement('div'); reply.className = 'support-history-copy'; reply.textContent = 'Ответ Дениса: ' + item.reply; entry.appendChild(reply); }
+      box.appendChild(entry);
+    });
+    if (!more && !(data.items || []).length) box.textContent = 'Здесь появятся твои отправленные обращения и ответы.';
+    supportHistoryBefore = data.next_before_id || null; button.style.display = supportHistoryBefore ? '' : 'none';
+  } catch(e){
+    if (generation !== supportHistoryGeneration || owner !== String(telegramId || '')) return;
+    if (!more) box.textContent = 'Не удалось загрузить историю. Закрой и открой окно, чтобы попробовать ещё раз.';
+    else showToast('Не удалось загрузить следующую страницу');
+  } finally {
+    if (generation === supportHistoryGeneration){ supportHistoryLoading = false; button.disabled = false; }
+  }
 }
 
 function closeSupportPopup(){
@@ -23469,6 +23516,7 @@ async function submitSupportMessage(){
   }
 
   const btn = document.getElementById('support-send-btn');
+  if (btn.disabled) return;
   btn.disabled = true;
   btn.textContent = 'Отправляю…';
   try {
@@ -23477,8 +23525,9 @@ async function submitSupportMessage(){
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ telegram_id: telegramId, text })
     }, 15000);
-    closeSupportPopup();
-    showToast('Отправлено — Денис увидит сообщение');
+    if (input.value.trim() === text) input.value = '';
+    showToast('Обращение сохранено');
+    loadSupportHistory(false);
   } catch (e) {
     showToast(e.message || 'Не получилось отправить');
   } finally {
