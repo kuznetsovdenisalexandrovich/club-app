@@ -1,0 +1,63 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync(process.env.PROFILE_FIXTURE_HTML||'index.html','utf8');
+const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
+const core=html.slice(html.lastIndexOf('(function(root){',html.indexOf('function createRFParallelTransport')),html.indexOf('window.__rfTransport=createRFParallelTransport'));
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
+async function run({authMs=11000,profileMs=5000,bodyMs=0,status=200,denyReserve=true}={}){
+ let now=0,id=0,settled=false,result,error;const timers=new Map(),calls=[],storage=new Map();
+ const timer=(fn,ms)=>{timers.set(++id,{at:now+ms,fn});return id;};
+ const delay=(ms,signal)=>new Promise((resolve,reject)=>{
+  if(signal.aborted)return reject(new DOMException('Aborted','AbortError'));
+  const abort=()=>{timers.delete(t);reject(new DOMException('Aborted','AbortError'));};
+  const t=timer(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
+  signal.addEventListener('abort',abort,{once:true});
+ });
+ const fake=async(url,o)=>{
+  const u=new URL(url);calls.push({path:u.pathname,at:now,host:u.host});
+  if(u.pathname==='/rf/readiness')return json({protocol:2,node:u.host==='primary.test'?'selectel':'timeweb',ready:!denyReserve,own_seq:1,peer_seq:1});
+  if(u.pathname==='/auth/pass'){
+   await delay(authMs,o.signal);
+   return json({passes:{77:'77.'+(Math.floor((1700000000000+now)/1000)+86400*30)+'.synthetic'}});
+  }
+  assert.equal(u.pathname,'/users/me');assert.equal(u.searchParams.get('bootstrap'),'1');
+  assert(u.searchParams.has('_cp'),'the real pass wrapper must attach its credential');
+  await delay(profileMs,o.signal);
+  if(!bodyMs)return json({found:true},status);
+  return new Response(new ReadableStream({start(c){delay(bodyMs,o.signal).then(()=>{c.enqueue(new TextEncoder().encode('{"found":true}'));c.close();},e=>c.error(e));}}),{headers:{'content-type':'application/json'}});
+ };
+ const c={module:{exports:{}},URL,Request,Response,Headers,ReadableStream,AbortController,DOMException,Promise,JSON,
+  Date:{now:()=>1700000000000+now},setTimeout:timer,clearTimeout:i=>timers.delete(i),crypto:require('node:crypto').webcrypto,
+  API_PROD:'https://primary.test',API_STANDBY:'https://reserve.test',API_URL:'https://primary.test',telegramId:77,
+  location:{href:'https://app.test/'},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
+  document:{hidden:false},navigator:{onLine:true},sessionHeaders:()=>({}),launchIdentity:()=>({}),tgLaunchData:()=>'',showAccessRestricted(){},fetch:fake};
+ c.window=c;vm.createContext(c);
+ vm.runInContext(slice("let clubPass = '', clubPassId = '';",'/* ══ v464 · ПЕРЕХОД')+slice('function clubPrepareBootstrapRead(','function showAccessRestricted(){')+core+slice('async function apiRequest(','async function diagPingApi')+slice('async function requestProfileBootstrap(','/* ══ НЕУДАЧНОЕ СПИСАНИЕ'),c);
+ c.fetch=c.module.exports.createRFParallelTransport({endpoints:[c.API_PROD,c.API_STANDBY],fetch:c.fetch,beforeRead:c.clubPrepareBootstrapRead}).request;
+ c.requestProfileBootstrap(c.API_PROD+'/users/me?telegram_id=77&bootstrap=1').then(v=>{result=v;settled=true;},e=>{error=e;settled=true;});
+ // Virtual wall clock: let the real Response streams/microtasks settle between timers.
+ for(let rounds=0;!settled&&rounds<200;rounds++){
+  for(let n=0;n<4;n++)await new Promise(setImmediate);
+  if(settled)break;
+  assert(timers.size,'request hung with no deadline');
+  const [key,next]=[...timers].sort((a,b)=>a[1].at-b[1].at)[0];timers.delete(key);now=next.at;next.fn();
+ }
+ assert(settled,'bounded request must settle');return{result,error,calls,now};
+}
+test('slow cold authorization leaves the profile its full response budget, without retry',async()=>{
+ const r=await run();assert.ifError(r.error);assert(r.result.found);assert.equal(r.now,16000);
+ assert.equal(r.calls.filter(x=>x.path==='/auth/pass').length,1);
+ assert.equal(r.calls.filter(x=>x.path==='/users/me').length,1,'must not discard a valid in-budget profile and retry');
+});
+test('slow authorization plus slow JSON body also succeeds on the first read',async()=>{
+ const r=await run({profileMs:1000,bodyMs:7000});assert.ifError(r.error);assert(r.result.found);assert.equal(r.now,19000);
+ assert.equal(r.calls.filter(x=>x.path==='/users/me').length,1);
+});
+test('real profile outage still ends at the existing read deadline and retries only once',async()=>{
+ const r=await run({profileMs:60000});assert.equal(r.error.name,'AbortError');assert.equal(r.now,35000);
+ assert.equal(r.calls.filter(x=>x.path==='/users/me').length,2);
+ assert.equal(r.calls.filter(x=>x.path==='/auth/pass').length,1);
+});
+test('authorization refusal returned by the profile remains final',async()=>{
+ const r=await run({profileMs:1000,status:403});assert.equal(r.error.status,403);
+ assert.equal(r.calls.filter(x=>x.path==='/users/me').length,1);
+});

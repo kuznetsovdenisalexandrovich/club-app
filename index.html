@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v742 -->
+<!-- FILE_VERSION: index-v744 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v743';
+window.CLUB_BUILD_ID = 'app-v744';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17037,7 +17037,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v743 · 04.12.2026 История обращений';
+const APP_BUILD = 'v744 · 04.12.2026 Загрузка профиля';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -19312,7 +19312,11 @@ function profileTransportDetails(error){
 // One bounded retry of read-only bootstrap after transient transport failure.
 // The legacy visit with side effects remains outside this retry.
 async function requestProfileBootstrap(url) {
-  try { return await apiRequest(url,{},15000); }
+  // Cold authorization has its own 12s limit, followed by the RF read's 12s.
+  // Keep the outer deadline through JSON without cutting that read to 3s.
+  // This budget applies only to bootstrap; visits and mutations are unchanged.
+  const attemptTimeoutMs=27000;
+  try { return await apiRequest(url,{},attemptTimeoutMs); }
   catch(error) {
     const transient=error&&(error.name==='AbortError'||error.name==='TypeError');
     if(!transient||(typeof navigator!=='undefined'&&navigator.onLine===false))throw error;
@@ -19321,7 +19325,7 @@ async function requestProfileBootstrap(url) {
       document.addEventListener('visibilitychange',resume);resume();
     });
     // The fresh attempt rechecks both routes. No visits, payments or mutations here.
-    try { return await apiRequest(url,{},15000); }
+    try { return await apiRequest(url,{},attemptTimeoutMs); }
     catch(finalError) {
       try{finalError.profileAttempts=[error.rfTrace||[],finalError.rfTrace||[]];}catch(ignore){}
       throw finalError;

@@ -510,3 +510,16 @@ media element reuse, signed URLs and routing remain on their existing paths.
 outage and bounded exhaustion, no-low/audio/MSE exclusions and inline parity.
 No authenticated Railway route was introduced. Rollback: revert this release
 to a484f5f; no database or server change. Real iOS recovery not claimed.
+
+2026-12-04 v744: bootstrap's outer API deadline allows27s for the existing12s
+authentication preparation and12s RF read, including JSON. Previously the15s
+outer timer could cancel a valid cold profile read after only3s. The actual read
+deadline remains12s; there is still at most one transient read-only retry, no
+retry on403/offline, and no visit/payment replay. Foreground outer ceiling is54s
+across two attempts; cached-pass outages still exhaust the two12s read budgets.
+Virtual-clock regression runs the real pass wrapper, RF transport and API caller,
+reproducing the premature cancellation in v743 and checking slow headers/body,
+final authorization refusal and bounded persistent failure. This does not prove
+the network cause of the21:43 report. Player/preload, SDK, rescue acknowledgements,
+access checks and server routing are unchanged. Rollback this frontend commit
+to32d8f5f; no database or server change.
