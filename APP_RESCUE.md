@@ -523,3 +523,5 @@ final authorization refusal and bounded persistent failure. This does not prove
 the network cause of the21:43 report. Player/preload, SDK, rescue acknowledgements,
 access checks and server routing are unchanged. Rollback this frontend commit
 to32d8f5f; no database or server change.
+
+2026-12-05 v746: card/karta/subscription entry uses a confirmed identity-bound bootstrap profile. A four-second generic route deadline no longer sends an unconfirmed member to payment. Financial entry has a bounded wait, explicit retry, and late-close protection; it never creates checkout or starts card change automatically. Bot fallback card link opens a separate confirmation backed by the existing server method. Other routes, player and transport remain unchanged. Regression: finance_entry, startup_chain, payment_chain, app_rescue, inline_player; mobile light/dark safe error preview. Historical Darya failure is consistent with the reproduced route defect but lacks client telemetry for exact attribution.
