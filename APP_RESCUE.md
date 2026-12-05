@@ -535,3 +535,11 @@ before encryption; ordinary RF transport remains intact. No automatic replay of
 ambiguous writes. The owner switch OFF clears the choice when detected and future
 calls use the old transport. Private key/replay records stay on RF; Railway carries
 ciphertext. Static/media/device reachability still needs real carrier validation.
+
+2026-12-05 v749: a terminal network failure while hidden retains one deferred
+connection-help request. Foreground return displays it once, without fetching or
+polling; successful profile close cancels it. Library network-error state offers
+an explicit connection-help button with bottom navigation clearance. Normal RF
+transport, retries, player, encryption and relay control are unchanged. Fully
+blocked visible Telegram fixture already showed help before this change; the
+Ukraine tester's precise historical cause is not established by screenshots.

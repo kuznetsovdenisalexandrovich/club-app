@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v748 -->
+<!-- FILE_VERSION: index-v749 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v748';
+window.CLUB_BUILD_ID = 'app-v749';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -16540,7 +16540,7 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
  'use strict';
  const native=w.fetch.bind(w),key='club_nonrf_choice_v1';
  const hosts=new Set(['api.youselllikeagod-magazine.ru','selectel-api.youselllikeagod-magazine.ru','reserve-api.youselllikeagod-magazine.ru','kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net','bot.youselllikeagod-magazine.ru','kuznetsovdenisalexandrovich-club-bot-9e57.twc1.net']);
- let selected=false,client=null,pending=null,help=null,host=null,generation=0;
+ let selected=false,client=null,pending=null,help=null,host=null,generation=0,pendingFailure=null;
  try{selected=sessionStorage.getItem(key)==='1'}catch(e){}
  const config=w.CLUB_NONRF_CONFIG;
  function disable(){selected=false;client?.stop();client=null;try{sessionStorage.removeItem(key)}catch(e){}}
@@ -16560,9 +16560,11 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
  function owned(input){try{return hosts.has(new URL(typeof input==='string'?input:input.url,location.href).hostname)}catch(e){return false}}
  async function request(input,init){const c=await prepare();return c.request(input,init)}
  w.fetch=function(input,init){return selected&&owned(input)?request(input,init):native(input,init)};
- function close(){generation++;help?.close();host?.remove();help=null;host=null;d.body?.classList.remove('nonrf-help-visible')}
+ function resume(){if(d.hidden)return;const error=pendingFailure;pendingFailure=null;d.removeEventListener('visibilitychange',resume);if(error)show(error)}
+ function close(){pendingFailure=null;d.removeEventListener('visibilitychange',resume);generation++;help?.close();host?.remove();help=null;host=null;d.body?.classList.remove('nonrf-help-visible')}
  function show(error){
-  if(d.hidden||!error||!['TypeError','AbortError'].includes(error.name)||help)return;
+  if(!error||!['TypeError','AbortError'].includes(error.name)||help)return;
+  if(d.hidden){pendingFailure=error;d.addEventListener('visibilitychange',resume);return;}
   host=d.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2147483647;background:var(--bg,#151023);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;overflow:auto';
   const inner=d.createElement('div');inner.style.cssText='width:100%;max-width:390px;margin:auto';host.append(inner);d.body.append(host);d.body.classList.add('nonrf-help-visible');
   const mine=++generation;
@@ -17164,7 +17166,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v748 · 05.12.2026 Отзывы и отступы';
+const APP_BUILD = 'v749 · 05.12.2026 Помощь с подключением';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -29238,6 +29240,11 @@ async function loadLibrary() {
     if (!sameAsBefore) renderPersonalPlanBody();
   } catch (e) {
     listEl.innerHTML = '<div class="empty">Не удалось загрузить библиотеку</div>';
+    if(e&&['TypeError','AbortError'].includes(e.name)&&window.ClubNonrf){
+      const help=document.createElement('button');help.type='button';help.className='mp-button';help.textContent='Помощь с подключением';help.style.marginTop='16px';help.style.minHeight='44px';
+      listEl.firstElementChild.style.padding='24px 0 calc(120px + env(safe-area-inset-bottom, 0px))';
+      help.addEventListener('click',()=>window.ClubNonrf.show(e));listEl.firstElementChild.append(document.createElement('br'),help);
+    }
   }
 }
 
