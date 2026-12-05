@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v750 -->
+<!-- FILE_VERSION: index-v751 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v750';
+window.CLUB_BUILD_ID = 'app-v751';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10381,6 +10381,8 @@ function renderMeetingNotice(notice){
 
 html[data-theme=light] .connection-help{--ch-panel:#f5eee7;--ch-text:#302b35;--ch-muted:#716b76;--ch-border:#d8cedd}
 .nonrf-help-visible #club-app-rescue{display:none!important}
+.nonrf-content-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px 16px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto;background:var(--bg,#151023)}
+.nonrf-content-overlay .connection-help{max-width:420px;margin:auto}
 </style>
 </head>
 <body>
@@ -16511,7 +16513,7 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
    // Do not automatically replay an ambiguous action. Reload is always explicit.
   }
   function support(russian){
-   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если VPN включён — выключите его. Если выключен — попробуйте включить. Затем обновите страницу.':'Вы можете попробовать подключиться с VPN или получить видео в боте.');
+   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если средство для изменения IP-адреса включено — выключите его. Если выключено — попробуйте включить. Затем обновите страницу.':'Попробуйте средство для изменения IP-адреса или получите видео в боте.');
    button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
    if(typeof options.onVideo==='function')button(options.videoLabel||'Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
    button('Назад',choice,true);
@@ -16580,6 +16582,39 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
   });help.show('network');
  }
  w.ClubNonrf={active:()=>selected,request,show,close,disable};
+})(window,document);
+
+/* Passive non-RF media help. No requests, retries, player or route mutations. */
+(function(w,d){
+ 'use strict';
+ let shown=false,overlay=null,previous=null;
+ function visible(el){if(!el||!el.isConnected)return false;const b=el.getBoundingClientRect();return b.width>0&&b.height>0&&b.bottom>0&&b.top<w.innerHeight&&getComputedStyle(el).visibility!=='hidden'&&getComputedStyle(el).opacity!=='0';}
+ function allowed(){return !shown&&!d.hidden&&w.ClubNonrf?.active()&&!d.body.classList.contains('nonrf-help-visible')&&!Array.from(d.querySelectorAll('video')).some(v=>visible(v)&&!v.paused&&!v.ended&&v.readyState>=3);}
+ function close(){if(!overlay)return;overlay.remove();overlay=null;d.removeEventListener('keydown',keys);if(previous?.isConnected)previous.focus();}
+ function keys(e){if(e.key==='Escape'){e.preventDefault();close();}else if(e.key==='Tab'&&overlay){const buttons=overlay.querySelectorAll('button'),first=buttons[0],last=buttons[buttons.length-1];if(e.shiftKey&&d.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&d.activeElement===last){e.preventDefault();first.focus();}}}
+ function show(){
+  if(!allowed())return false;shown=true;previous=d.activeElement;
+  overlay=d.createElement('div');overlay.className='nonrf-content-overlay';
+  overlay.innerHTML='<section class="connection-help" role="dialog" aria-modal="true" aria-labelledby="nonrf-content-title"><div class="ch-eyebrow">Помощь с подключением</div><h1 id="nonrf-content-title">Контент не загрузился</h1><p>Не удалось загрузить контент через текущее подключение. Попробуйте использовать средство для изменения IP-адреса, затем нажмите «Обновить».</p><button type="button" class="ch-primary">Обновить</button><button type="button" class="ch-secondary">Вернуться в приложение</button></section>';
+  const buttons=overlay.querySelectorAll('button');buttons[0].onclick=()=>w.location.reload();buttons[1].onclick=close;
+  d.body.append(overlay);d.addEventListener('keydown',keys);buttons[0].focus();return true;
+ }
+ function error(e){
+  if(!allowed())return;const el=e.target;
+  if(!el||!['AUDIO','VIDEO'].includes(el.tagName)||!el.getAttribute('src')&&!el.querySelector('source[src]'))return;
+  if(el.closest('.native-film')||el.error?.code===1)return; // Managed players own their recovery; aborted loads are not failures.
+  const surface=el.id==='player-audio'?d.getElementById('mini-player'):el.closest('.lesson-podcast')||el;
+  if(visible(surface))show();
+ }
+ w.addEventListener('error',error,true);
+ w.ClubNonrfContentHelp={
+  close,
+  terminal(content,event){
+   // Only an exhausted, visible managed player; no reaction to stalls/source changes.
+   if(content==='film'||event?.event!=='unavailable'||!allowed())return;
+   queueMicrotask(()=>{if(Array.from(d.querySelectorAll('.native-film-failed')).some(visible))show();});
+  }
+ };
 })(window,document);
 
 /* END_NONRF_ROUTE_V1 */
@@ -17170,7 +17205,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v750 · 05.12.2026 Плитка флудилки';
+const APP_BUILD = 'v751 · 06.12.2026 Помощь с контентом';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -17240,6 +17275,7 @@ function filmDiagnostics(content, canRecover){
     const report=window.clubPlayerDiagnostics(content,()=>API_URL,APP_BUILD,()=>ivIdent().tg_init,()=>!!(window.ClubAppRescue&&ClubAppRescue.accepted));
     if(content==='film')window.clubFilmDiagnosticAttempt=report.attempt||'';
     return function(event){
+      try{window.ClubNonrfContentHelp?.terminal(content,event);}catch(e){}
       if(window.ClubAppRescue&&['frame','recovered'].includes(event.event))ClubAppRescue.mark('content');
       if(window.ClubAppRescue&&['unavailable','manifest_error'].includes(event.event)&&!(canRecover&&canRecover(event)))ClubAppRescue.fail('content_error');
       report(event);

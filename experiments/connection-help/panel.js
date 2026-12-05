@@ -21,7 +21,7 @@
    // Do not automatically replay an ambiguous action. Reload is always explicit.
   }
   function support(russian){
-   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если VPN включён — выключите его. Если выключен — попробуйте включить. Затем обновите страницу.':'Вы можете попробовать подключиться с VPN или получить видео в боте.');
+   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если средство для изменения IP-адреса включено — выключите его. Если выключено — попробуйте включить. Затем обновите страницу.':'Попробуйте средство для изменения IP-адреса или получите видео в боте.');
    button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
    if(typeof options.onVideo==='function')button(options.videoLabel||'Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
    button('Назад',choice,true);

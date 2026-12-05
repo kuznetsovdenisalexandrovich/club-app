@@ -543,3 +543,12 @@ an explicit connection-help button with bottom navigation clearance. Normal RF
 transport, retries, player, encryption and relay control are unchanged. Fully
 blocked visible Telegram fixture already showed help before this change; the
 Ukraine tester's precise historical cause is not established by screenshots.
+
+2026-12-06 v751: passive media-error help only after explicit non-RF selection.
+Visible unmanaged audio/video failures or exhausted non-film managed players may
+show a dismissible explanation once per page. Hidden/aborted loads, normal RF,
+recoverable player events and a healthy playing video do not trigger it. The
+component makes no requests, changes no routing, playback, source or quality state.
+Reload is explicit and retains the current route selection. Copy says “средство
+для изменения IP-адреса”; it does not claim an identified IP block or guaranteed
+recovery. Rollback by reverting this frontend release to2b49f97/app-v750.
