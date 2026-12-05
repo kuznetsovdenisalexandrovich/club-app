@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Проверка видео</title>
+<style>
+body{background:#121021;color:#f5f2ff;font:17px/1.5 system-ui;margin:0;padding:24px}main{max-width:560px;margin:auto}h1{font-size:26px}button{font:inherit;padding:12px 18px;border:0;border-radius:12px;margin:6px 6px 6px 0;background:#b89ce8;color:#161023;cursor:pointer}button:disabled{opacity:.5}video{width:100%;max-height:45vh}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#232035;padding:16px;border-radius:12px;font-size:14px}.native-film-fullscreen,.native-film-help,.native-film-start{display:none}.native-film-notice{font-size:14px}small{color:#c7bfd4}
+</style></head><body><main>
+<h1>Проверка видео без VPN</h1>
+<p>Отключи VPN и нажми кнопку. Откроется короткий фрагмент фильма. Вход в аккаунт не нужен.</p>
+<p>Это отдельная проверка доставки видео. Она не включает новый маршрут приложения.</p>
+<button id="start">Проверить видео</button><button id="stop" disabled>Остановить</button>
+<div id="slot"></div><p id="status" role="status">Проверка ещё не началась.</p>
+<button id="copy">Скопировать результат</button><pre id="result">—</pre>
+<small>Результат никуда автоматически не отправляется. Скопируй его и пришли Денису вместе с моделью телефона и названием оператора. Тестовые ссылки действуют ограниченное время.</small>
+</main>
+<script src="../../vendor/hls-1.7.3.min.js"></script><script src="../../film-player.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let player=null,attempted=false,deadline=null;
+const report={test:'railway-media-20261205',started:false,played:false,engine:null,events:[]};
+function render(){ $('result').textContent=JSON.stringify(report,null,2); }
+function stop(){if(deadline)clearTimeout(deadline);deadline=null;if(player){player.action('pause');player.destroy();player=null;}$('stop').disabled=true;render();}
+$('stop').onclick=()=>{report.stopped=true;stop();$('status').textContent='Проверка остановлена.';};
+$('start').onclick=async()=>{
+ if(attempted)return;attempted=true;$('start').disabled=true;report.started=true;report.at=new Date().toISOString();render();
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),6000);
+ try{
+  const response=await fetch('./fixture.json',{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw Error('fixture_unavailable');
+  const fixture=await response.json();
+  if(Date.now()>=Date.parse(fixture.expiresAt))throw Error('test_link_expired');
+  if(typeof ClubFilmPlayer!=='function')throw Error('player_unavailable');
+  report.expiresAt=fixture.expiresAt;
+  player=new ClubFilmPlayer($('slot'),{sources:[{label:'Railway',type:'hls',url:new URL('./film.m3u8',location.href).href}],
+   text:key=>({'film.start':'Смотреть','film.resume':'Продолжить','film.switching':'Подключаем видео…','film.unavailable':'Видео недоступно'})[key]||'',
+   onEvent:()=>{},onFault:()=>{report.failure=true;render();},
+   onDiagnostic:event=>{if(report.events.length<12)report.events.push({event:event.event,reason:event.reason||''});render();}});
+  player.video.muted=true;
+  player.video.addEventListener('timeupdate',()=>{
+   if(!player)return;
+   if(player.video.currentTime>2&&!report.played){report.played=true;report.engine=player.engine;report.width=player.video.videoWidth;$('status').textContent='Видео воспроизводится. Скопируй результат и пришли Денису.';render();}
+   if(player.video.currentTime>8){stop();}
+  });
+  $('stop').disabled=false;$('status').textContent='Проверяем воспроизведение…';
+  deadline=setTimeout(()=>{if(!report.played){report.timeout=true;$('status').textContent='Видео не запустилось за 30 секунд. Скопируй результат и пришли Денису.';}stop();},30000);
+  player.play();
+ }catch(error){report.error=['test_link_expired','fixture_unavailable','player_unavailable'].includes(error.message)?error.message:'connection_failed';$('status').textContent=report.error==='test_link_expired'?'Тестовая ссылка истекла. Попроси Дениса обновить её.':'Проверка не запустилась. Скопируй результат и пришли Денису.';stop();}
+ finally{clearTimeout(timeout);render();}
+};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(report,null,2));$('copy').textContent='Скопировано';}catch(_){$('status').textContent='Скопируй текст результата ниже вручную.';}};
+window.addEventListener('pagehide',stop,{once:true});
+</script></body></html>
