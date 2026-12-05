@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v744 -->
+<!-- FILE_VERSION: index-v745 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v744';
+window.CLUB_BUILD_ID = 'app-v745';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17039,7 +17039,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v744 · 04.12.2026 Загрузка профиля';
+const APP_BUILD = 'v745 · 05.12.2026 Первый экран';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -17396,6 +17396,7 @@ function appSyncNavigation(){
     if(!el._homeAnchor){el._homeAnchor=document.createComment(id+' home');el.before(el._homeAnchor)}
     if(slot&&el.parentElement!==slot)slot.append(el);
   }
+  if(typeof dockIntroductionProgress==='function')dockIntroductionProgress();
   if(typeof saleTimerPlace==='function')saleTimerPlace();
   const layer=appBackLayer();
   document.documentElement.toggleAttribute('data-app-layer',!!layer);
@@ -47399,6 +47400,15 @@ html[data-kq-playing] #gg-root #kq-panel{padding-bottom:24px}
 html[data-tg-native-back] .kq-local-back{display:none!important}
 #gg-root #kq-panel .kq-stats{font-size:13px;color:var(--gg-muted);margin:18px 0}
 html[data-gg="1"] .level-card,html[data-gg="1"][data-theme="dark"] .level-card,html[data-gg="1"] .tabbar,html[data-gg="1"][data-theme="dark"] .tabbar{background:var(--gg-card);border:1px solid var(--gg-pill-brd)}
+
+/* Introduction progress is the lower edge of the level card, not a separate tile. */
+#app-level-slot.ci-level-joined,#games-level-slot.ci-level-joined{display:flex;flex-direction:column;gap:0}
+.ci-level-joined .level-card{order:1;border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom:0}
+#ci-progress{order:2;margin:0;min-height:32px;padding:7px 18px;border:1px solid var(--border);border-top:0;border-radius:0 0 23px 23px;background:var(--card);color:var(--text);isolation:isolate}
+#ci-progress i{left:0;bottom:0}
+#ci-progress:focus-visible{outline:2px solid #c09ae4;outline-offset:3px}
+.ci-home-quiet #digest-top-notice,.ci-home-quiet #home-blocks>[data-block="news"],.ci-home-quiet #home-blocks>[data-block="digest"]{display:none!important}
+.ci-home-loading #nb-start-host{min-height:106px}
 </style>
 <style>
 .dgs-issue-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px;margin-top:24px}
@@ -47842,9 +47852,41 @@ window.MemberProfiles={isPremium:()=>!!state?.premium_active,load,openEditor,ref
 </script>
 <script id="introduction-module">
 /* Optional introduction: separate from guest sales and the media players. */
+function dockIntroductionProgress(){
+  const bar=document.getElementById('ci-progress'),card=document.getElementById('level-card');
+  const slot=card?.parentElement;
+  if(bar&&slot?.matches('#app-level-slot,#games-level-slot')&&bar.parentElement!==slot)slot.append(bar);
+  for(const id of ['app-level-slot','games-level-slot']){
+    const host=document.getElementById(id);
+    host?.classList.toggle('ci-level-joined',!!bar&&!bar.hidden&&bar.parentElement===host);
+  }
+}
+// Home-only preference: no writes to onboarding facts or extra API requests.
+function clubHomeVisit(storage,key,first,memo,commit){
+  if(memo.has(key))return memo.get(key);
+  try{
+    const raw=storage.getItem(key);
+    const previous=raw===null?(first===true?0:3):Number(raw);
+    if(!Number.isInteger(previous)||previous<0||previous>3)return 3;
+    const visit=Math.min(3,previous+1);
+    if(commit){storage.setItem(key,String(visit));memo.set(key,visit);}
+    return visit;
+  }catch(e){return 3;}
+}
 window.ClubIntroduction = (function(){
   'use strict';
   let state=null, busy=false, previousFocus=null, loading=null, profileNext=false;
+  const homeVisits=new Map();
+  function homeVisit(commit=false){
+    if(!isMember||!telegramId)return 3;
+    try{return clubHomeVisit(localStorage,'club_home_visit_v1:'+String(telegramId),sessionFirstMemberOpen,homeVisits,commit);}catch(e){return 3;}
+  }
+  function homeFrame(waiting=false){
+    const quiet=isMember&&homeVisit()<3&&(waiting||active())&&Number(state?.percent||0)<100;
+    document.body.classList.toggle('ci-home-quiet',quiet);
+    document.body.classList.toggle('ci-home-loading',quiet&&waiting);
+    return quiet;
+  }
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active=()=>!!(state?.active && isMember);
   async function ciApi(path,body){return apiRequest(API_URL+'/introduction'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{},25000);}
@@ -47861,19 +47903,23 @@ window.ClubIntroduction = (function(){
   async function ciLoad(){
     if(!isMember||!telegramId){state=null;ciRender();return false;}
     if(loading)return loading;
-    loading=(async()=>{try{state=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});ciRender();return active();}catch(e){return active();}finally{loading=null;}})();
+    homeFrame(true);
+    loading=(async()=>{try{state=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(active())homeVisit(true);ciRender();return active();}catch(e){return active();}finally{loading=null;homeFrame();}})();
     return loading;
   }
   function ciRender(){
     document.body.classList.toggle("introduction-active",active());
+    const quiet=homeFrame();
     let bar=document.getElementById('ci-progress');
-    if(!bar){bar=document.createElement('button');bar.id='ci-progress';bar.className='ci-progress';bar.dataset.ci='steps';document.getElementById('app-level-slot')?.after(bar);}
+    if(!bar){bar=document.createElement('button');bar.id='ci-progress';bar.className='ci-progress';bar.dataset.ci='steps';document.getElementById('app-level-slot')?.append(bar);}
     bar.hidden=!active() || Number(state?.percent)>=100;
+    dockIntroductionProgress();
     const host=document.getElementById('nb-start-host');
     if(!active()){if(host?.dataset.ciOwned){host.innerHTML='';delete host.dataset.ciOwned;}return;}
     if(Number.isFinite(state.points))points=state.points;
     renderLevelCard();
     bar.innerHTML='<span>Знакомство '+Number(state.percent||0)+'%</span><i style="width:'+Math.min(100,Math.max(0,state.percent||0))+'%"></i>';
+    if(!quiet){if(host){host.innerHTML='';host.dataset.ciOwned='1';}return;}
     if(host){host.dataset.ciOwned='1';const game=state.result&&state.steps.some(s=>s.action==='profile'&&s.done)&&state.steps.some(s=>s.action==='game'&&!s.done);host.innerHTML='<button class="ci-start" data-ci="'+(game?'game':'start')+'">'+(game?'Узнать своего бога продаж':'С чего начать')+' <svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" style="flex-shrink:0"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'; }
   }
   async function ciStart(){
