@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v746 -->
+<!-- FILE_VERSION: index-v747 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v746';
+window.CLUB_BUILD_ID = 'app-v747';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -307,7 +307,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
    var timeout=setTimeout(function(){timedOut=true;if(ctrl)ctrl.abort();},8000);
    function send(){
    if(legacySchema){delete payload.resources;delete payload.stage_ms;delete payload.elapsed_ms;payload.marks=payload.marks.filter(function(m){return /^(settings|profile|guest|rendered|gate|content|scriptError)$/.test(m);});}
-   return nativeFetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),keepalive:true,signal:ctrl?ctrl.signal:undefined});
+   return (w.ClubNonrf&&w.ClubNonrf.active()?w.ClubNonrf.request:nativeFetch)(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),keepalive:true,signal:ctrl?ctrl.signal:undefined});
   }
   return send().then(function(r){if(r.status===422&&!legacySchema){legacySchema=true;return send();}return r;}).then(function(r){http=r.status||200;try{var value=r.headers&&r.headers.get('X-Club-Rescue-Reason');if(/^(maintenance_busy|maintenance_halted)$/.test(value||''))responseReason=value;}catch(e){}if(!r.ok){var err=new Error('rescue_signal');err.retryable=r.status===429||r.status>=500;throw err;}return r.json();}).then(function(data){
    recordTransport(payload,tries,began,http,'ok',responseReason);scheduleDiagnostics();
@@ -392,7 +392,8 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   w.__leadMaterialBoot={code:target,attempt:attempt};
   signal('boot');if(ready)signal('ready');else arm();
  }
- w.ClubAppRescue={mark:mark,fail:fail,signal:signal,target:setTarget,version:1,accepted:false};
+ function openRescueBot(){if(platform==='tg'&&w.Telegram&&w.Telegram.WebApp&&w.Telegram.WebApp.openTelegramLink)w.Telegram.WebApp.openTelegramLink(botUrl);else w.open(botUrl,'_blank','noopener');}
+ w.ClubAppRescue={mark:mark,fail:fail,signal:signal,target:setTarget,openBot:openRescueBot,version:1,accepted:false};
  w.__leadMaterialBoot={code:target,attempt:attempt};
  evidence('startup','boot');
  w.addEventListener('pagehide',function(){clearTimeout(progressTimer);progressTimer=null;clearTimeout(timer);clearTimeout(poller);if(!failed)signal('closed');});
@@ -10355,6 +10356,23 @@ function renderMeetingNotice(notice){
 
 </style>
 <style>#live-vip-pinned[hidden],#live-question-label[hidden]{display:none!important}#live-vip-pinned{border-left:2px solid #b994e9;padding:8px 12px;margin:8px 0;background:rgba(178,139,224,.08);border-radius:8px;font-size:13px;overflow-wrap:anywhere}#live-vip-pinned summary{cursor:pointer;font-weight:600}.live-vip-pinned-body{max-height:112px;overflow-y:auto}.live-vip-pinned-body p{margin:8px 0}</style>
+<style id="nonrf-help-styles">
+.connection-help{box-sizing:border-box;width:100%;padding:28px 24px;border:1px solid var(--ch-border,rgba(210,192,248,.18));border-radius:28px;background:var(--ch-panel,#211c35);color:var(--ch-text,#f7f3ff);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-shadow:0 20px 70px #08051340}
+.connection-help[hidden]{display:none}
+.connection-help *{box-sizing:border-box}
+.connection-help .ch-eyebrow{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ch-muted,#bcb3cc);margin-bottom:20px}
+.connection-help h1{font-size:27px;line-height:1.16;font-weight:650;letter-spacing:-.7px;margin:0 0 16px}
+.connection-help p{margin:0 0 24px;color:var(--ch-muted,#bcb3cc);font-size:15px;line-height:1.55}
+.connection-help button{display:block;width:100%;min-height:50px;border-radius:15px;padding:12px 14px;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;margin:10px 0 0;border:1px solid transparent}
+.connection-help .ch-primary{background:linear-gradient(110deg,#9471be,#ba96cf);color:#fff}
+.connection-help .ch-secondary{background:transparent;border-color:var(--ch-border,rgba(210,192,248,.18));color:var(--ch-text,#f7f3ff)}
+.connection-help button:focus-visible{outline:2px solid #d5aaff;outline-offset:3px}
+.connection-help button:disabled{opacity:.55;cursor:default}
+.connection-help .ch-status{margin:18px 0 0;font-size:13px}
+
+html[data-theme=light] .connection-help{--ch-panel:#f5eee7;--ch-text:#302b35;--ch-muted:#716b76;--ch-border:#d8cedd}
+.nonrf-help-visible #club-app-rescue{display:none!important}
+</style>
 </head>
 <body>
 
@@ -16453,6 +16471,101 @@ const API_URL = API_PROD;
    запросу на наш сервер дописывается `_cp=<пропуск>`. Остальной код о пропуске
    не знает и не меняется. Закрытый контент требует пропуск. Перед первым запросом ждём
    подтверждения личности; бесплатный каталог остаётся доступен гостям */
+/* BEGIN_NONRF_ROUTE_V1: dormant until explicit user choice */
+window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.railway.app","publicConfig":"AEoBABAEeA4OEwC2/gQ03kRsxSOEMxLSIiS1s1PGOfGi+Ss1si+uD4e2bGaUtFqL4KcPY1ex+FvtqnRepf8J/a10VzH2PgAEAAEAAQ==","version":1};
+/* Dormant connection-help UI. No import from production index.html.
+ * Host supplies existing rescue/video and encrypted-route actions. No fetching,
+ * storage, polling, location detection or automatic retries in this component.
+ */
+(function(global){
+ 'use strict';
+ function create(host,options){
+  options=options||{};
+  let busy=false,closed=true,generation=0;
+  const doc=host.ownerDocument;
+  function node(tag,text,className){const el=doc.createElement(tag);el.textContent=text||'';if(className)el.className=className;return el;}
+  const box=node('section','','connection-help');box.hidden=true;box.setAttribute('aria-label','Помощь с подключением');host.appendChild(box);
+  function button(label,action,secondary,safe){const b=node('button',label,secondary?'ch-secondary':'ch-primary');b.type='button';if(safe)b.dataset.safe='1';b.onclick=()=>{if((!busy||safe)&&!closed)action();};box.appendChild(b);return b;}
+  function render(title,text){box.replaceChildren();box.append(node('div','Подключение','ch-eyebrow'),node('h1',title),node('p',text));}
+  async function once(action,waiting){
+   if(busy||closed)return;busy=true;const mine=++generation;
+   const status=node('p',waiting,'ch-status');status.setAttribute('role','status');box.appendChild(status);
+   box.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.safe!=='1');
+   try{await action();if(!closed&&mine===generation)status.textContent='';}
+   catch(error){if(!closed&&mine===generation){status.textContent='Не получилось. Можно обновить страницу или попробовать позже.';busy=false;box.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+   // Do not automatically replay an ambiguous action. Reload is always explicit.
+  }
+  function support(russian){
+   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если VPN включён — выключите его. Если выключен — попробуйте включить. Затем обновите страницу.':'Вы можете попробовать подключиться с VPN или получить видео в боте.');
+   button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
+   if(typeof options.onVideo==='function')button(options.videoLabel||'Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
+   button('Назад',choice,true);
+  }
+  function choice(){
+   if(busy||closed)return;
+   render('Не можем подключиться к серверам','Вы сейчас в России? Подскажем, как продолжить.');
+   button('Я из РФ',()=>{options.onRF?.();support(true)});
+   button('Я не из РФ',()=>{
+    // The host must check its authoritative kill switch again before forwarding.
+    if(options.routeEnabled===true&&typeof options.onNonRF==='function')once(options.onNonRF,'Подключаемся…');
+    else support(false);
+   },true);
+  }
+  return {
+   show(failure){
+    if(failure!=='network'||doc.visibilityState==='hidden')return false;
+    if(!closed)return true;
+    closed=false;busy=false;generation++;box.hidden=false;choice();return true;
+   },
+   close(){closed=true;busy=false;generation++;box.hidden=true;box.replaceChildren();},
+   destroy(){this.close();box.remove();}
+  };
+ }
+ global.ClubConnectionHelp={create:create};
+})(window);
+
+/* No networking on the ordinary path. Loaded inline before the existing auth wrapper. */
+(function(w,d){
+ 'use strict';
+ const native=w.fetch.bind(w),key='club_nonrf_choice_v1';
+ const hosts=new Set(['api.youselllikeagod-magazine.ru','selectel-api.youselllikeagod-magazine.ru','reserve-api.youselllikeagod-magazine.ru','kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net','bot.youselllikeagod-magazine.ru','kuznetsovdenisalexandrovich-club-bot-9e57.twc1.net']);
+ let selected=false,client=null,pending=null,help=null,host=null,generation=0;
+ try{selected=sessionStorage.getItem(key)==='1'}catch(e){}
+ const config=w.CLUB_NONRF_CONFIG;
+ function disable(){selected=false;client?.stop();client=null;try{sessionStorage.removeItem(key)}catch(e){}}
+ async function check(){
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),6000);
+  try{const r=await native(config.relayOrigin+'/control',{signal:c.signal,credentials:'omit',cache:'no-store'});const data=await r.json();return r.ok&&data.enabled===true}
+  finally{clearTimeout(timer)}
+ }
+ async function prepare(){
+  if(client)return client;if(pending)return pending;
+  pending=(async()=>{
+   if(!config?.publicConfig||!await check()){disable();throw Error('Дополнительный маршрут сейчас выключен')}
+   let timer;const module=await Promise.race([import(new URL('nonrf/client.bundle.mjs',d.baseURI).href),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new TypeError('Не удалось загрузить подключение')),8000)})]).finally(()=>clearTimeout(timer));
+   client=module.createClient({...config,onDisabled:disable});return client;
+  })();try{return await pending}finally{pending=null}
+ }
+ function owned(input){try{return hosts.has(new URL(typeof input==='string'?input:input.url,location.href).hostname)}catch(e){return false}}
+ async function request(input,init){const c=await prepare();return c.request(input,init)}
+ w.fetch=function(input,init){return selected&&owned(input)?request(input,init):native(input,init)};
+ function close(){generation++;help?.close();host?.remove();help=null;host=null;d.body?.classList.remove('nonrf-help-visible')}
+ function show(error){
+  if(d.hidden||!error||!['TypeError','AbortError'].includes(error.name)||help)return;
+  host=d.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2147483647;background:var(--bg,#151023);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;overflow:auto';
+  const inner=d.createElement('div');inner.style.cssText='width:100%;max-width:390px;margin:auto';host.append(inner);d.body.append(host);d.body.classList.add('nonrf-help-visible');
+  const mine=++generation;
+  help=w.ClubConnectionHelp.create(inner,{routeEnabled:true,
+   reload:()=>location.reload(),onRF:disable,
+   videoLabel:/^(film|namedfilm|bonus)/.test(w.__leadMaterialBoot?.code||'')?'Получить видео в боте':'Продолжить в боте',
+   onVideo:()=>{if(w.ClubAppRescue?.openBot)w.ClubAppRescue.openBot();else throw Error('bot unavailable')},
+   onNonRF:async()=>{await prepare();if(mine!==generation)return;selected=true;try{sessionStorage.setItem(key,'1')}catch(e){disable();throw Error('Не удалось сохранить выбор')}location.reload()}
+  });help.show('network');
+ }
+ w.ClubNonrf={active:()=>selected,request,show,close,disable};
+})(window,document);
+
+/* END_NONRF_ROUTE_V1 */
 const clubConnectionProbeFetch = window.fetch.bind(window);
 let clubPass = '', clubPassId = '';
 let clubPassPending = null;
@@ -16723,7 +16836,7 @@ if(typeof module==='object'&&module.exports)module.exports={createRFParallelTran
 else root.createRFParallelTransport=createRFParallelTransport;
 })(typeof globalThis==='object'?globalThis:this);
 window.__rfTransport=createRFParallelTransport({endpoints:["https://selectel-api.youselllikeagod-magazine.ru", "https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net"],aliases:["https://api.youselllikeagod-magazine.ru", "https://reserve-api.youselllikeagod-magazine.ru", "https://club-backend-production-fc7f.up.railway.app"],fetch:window.fetch.bind(window),beforeRead:clubPrepareBootstrapRead,storage:(()=>{try{return localStorage;}catch(e){return null;}})(),onSwitch:index=>{document.body.classList.remove('fo-on');}});
-setInterval(()=>window.__rfTransport.considerReturn().catch(()=>{}),5000);
+setInterval(()=>{if(!window.ClubNonrf?.active())window.__rfTransport.considerReturn().catch(()=>{});},5000);
 
 const FO = { checking: false, okStreak: 0, timer: null, back: false };
 (function(){
@@ -16731,6 +16844,7 @@ const FO = { checking: false, okStreak: 0, timer: null, back: false };
   const orig = window.fetch.bind(window);
   window.__foFetch = orig;
   window.fetch = function(input, init){
+  if(window.ClubNonrf?.active())return orig(input,init);
   if(window.__rfTransport){
     let trace;try{trace=window.ClubAbortDiagnostics?.begin('fetch',null,input);}catch(ignore){}
     return window.__rfTransport.request(input,init).catch(error=>{
@@ -17039,7 +17153,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v746 · 05.12.2026 Смена карты';
+const APP_BUILD = 'v747 · 05.12.2026 Подключение';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -19117,6 +19231,7 @@ async function loadProfile() {
     if(String(telegramId)!==requestedProfileId)return;
     if(!u||typeof u.found!=='boolean'){const err=new Error('Invalid profile response');err.code='invalid_response';throw err;}
     profileResponseReceived=true;
+    try{window.ClubNonrf?.close()}catch(ignore){}
     financeProfile={id:requestedProfileId,found:u.found,member:!!u.is_member,paused:!!u.paused};
     if(typeof u.found==='boolean'&&window.ClubAppRescue)ClubAppRescue.mark('profile');
     if(u.found&&!profileVisitsStarted.has(String(telegramId))){
@@ -19334,6 +19449,7 @@ async function requestProfileBootstrap(url) {
     try { return await apiRequest(url,{},attemptTimeoutMs); }
     catch(finalError) {
       try{finalError.profileAttempts=[error.rfTrace||[],finalError.rfTrace||[]];}catch(ignore){}
+      try{window.ClubNonrf?.show(finalError)}catch(ignore){}
       throw finalError;
     }
   }
@@ -37461,6 +37577,7 @@ async function startTgSessionFallback(){
   } catch(e){
     /* сюда попадает обрыв сети и заблокированный запрос — самая частая
        причина разового сбоя на мобильном интернете */
+    try{window.ClubNonrf?.show(e)}catch(ignore){}
     tgAuthWhy = 'запрос к серверу не дошёл: ' + (e && e.message ? e.message : e);
   } finally {clearTimeout(timer);}
   return false;
@@ -37559,7 +37676,7 @@ async function startVkSession(){
       startApp();
       return true;
     }
-  } catch(e){} finally {clearTimeout(timer);}
+  } catch(e){try{window.ClubNonrf?.show(e)}catch(ignore){}} finally {clearTimeout(timer);}
   return false;
 }
 

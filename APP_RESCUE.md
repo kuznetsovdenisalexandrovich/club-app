@@ -525,3 +525,13 @@ access checks and server routing are unchanged. Rollback this frontend commit
 to32d8f5f; no database or server change.
 
 2026-12-05 v746: card/karta/subscription entry uses a confirmed identity-bound bootstrap profile. A four-second generic route deadline no longer sends an unconfirmed member to payment. Financial entry has a bounded wait, explicit retry, and late-close protection; it never creates checkout or starts card change automatically. Bot fallback card link opens a separate confirmation backed by the existing server method. Other routes, player and transport remain unchanged. Regression: finance_entry, startup_chain, payment_chain, app_rescue, inline_player; mobile light/dark safe error preview. Historical Darya failure is consistent with the reproduced route defect but lacks client telemetry for exact attribution.
+
+2026-12-05 v747: opt-in non-RF transport. A confirmed network failure may show
+connection help; healthy startup does not fetch/import any relay component.
+«Я из РФ» clears the per-tab route choice and offers VPN advice, reload and the
+existing bot escape. «Я не из РФ» checks the authoritative switch, imports the
+bounded OHTTP client and reloads the same launch URL. Existing auth wrapper runs
+before encryption; ordinary RF transport remains intact. No automatic replay of
+ambiguous writes. The owner switch OFF clears the choice when detected and future
+calls use the old transport. Private key/replay records stay on RF; Railway carries
+ciphertext. Static/media/device reachability still needs real carrier validation.

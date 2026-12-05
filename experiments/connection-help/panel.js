@@ -17,19 +17,19 @@
    const status=node('p',waiting,'ch-status');status.setAttribute('role','status');box.appendChild(status);
    box.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.safe!=='1');
    try{await action();if(!closed&&mine===generation)status.textContent='';}
-   catch(error){if(!closed&&mine===generation)status.textContent='Не получилось. Можно обновить страницу или попробовать позже.';}
+   catch(error){if(!closed&&mine===generation){status.textContent='Не получилось. Можно обновить страницу или попробовать позже.';busy=false;box.querySelectorAll('button').forEach(b=>b.disabled=false);}}
    // Do not automatically replay an ambiguous action. Reload is always explicit.
   }
   function support(russian){
    render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если VPN включён — выключите его. Если выключен — попробуйте включить. Затем обновите страницу.':'Вы можете попробовать подключиться с VPN или получить видео в боте.');
    button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
-   if(typeof options.onVideo==='function')button('Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
+   if(typeof options.onVideo==='function')button(options.videoLabel||'Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
    button('Назад',choice,true);
   }
   function choice(){
    if(busy||closed)return;
    render('Не можем подключиться к серверам','Вы сейчас в России? Подскажем, как продолжить.');
-   button('Я из РФ',()=>support(true));
+   button('Я из РФ',()=>{options.onRF?.();support(true)});
    button('Я не из РФ',()=>{
     // The host must check its authoritative kill switch again before forwarding.
     if(options.routeEnabled===true&&typeof options.onNonRF==='function')once(options.onNonRF,'Подключаемся…');
