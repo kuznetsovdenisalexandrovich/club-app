@@ -184,6 +184,6 @@ function kqWebResultShare(){
  if(!overlay){overlay=document.createElement('div');overlay.id='game-share-overlay';overlay.className='overlay';document.body.append(overlay)}
  if(kqSharePreviewUrl)URL.revokeObjectURL(kqSharePreviewUrl);kqSharePreviewUrl=URL.createObjectURL(gameShareFile);
  overlay.innerHTML='<section class="game-share-dialog" role="dialog" aria-modal="true" aria-label="Поделиться результатом"><button class="kq-share-close" aria-label="Закрыть" onclick="closeGameShare()">×</button><h2>Твой результат</h2><img class="game-share-preview" src="'+kqSharePreviewUrl+'" alt="Карточка результата"><p>Отправь карточку друзьям вместе с личной ссылкой на квиз.</p><div class="kq-options"><button onclick="gameShareImage()">Поделиться или сохранить картинку</button><button onclick="kqCopyResult()">Скопировать текст и ссылку</button></div><textarea class="kq-share-copy" readonly aria-label="Текст и ссылка" style="width:100%;box-sizing:border-box;margin-top:12px;min-height:110px">'+escapeHtml(gameShareData.caption)+'</textarea></section>';
- overlay.classList.add('open');appSyncNavigation();overlay.querySelector('button').focus();
+ overlay.classList.add('open','kq-result-share');appSyncNavigation();overlay.querySelector('button').focus();
 }
 async function kqCopyResult(){try{await navigator.clipboard.writeText(gameShareData.caption);showToast('Текст и личная ссылка скопированы')}catch(e){const input=document.querySelector('.kq-share-copy');input.focus();input.select();showToast('Выделил текст — скопируй его')}}
