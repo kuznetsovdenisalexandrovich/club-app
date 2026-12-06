@@ -132,7 +132,7 @@
       }
       // Loading a replacement at the saved position needs the same bounded
       // window as startup. HAVE_METADATA/NETWORK_LOADING is not a media error.
-      const loadingNative=this.engine==='native'&&this.video&&this.video.readyState<3&&this.video.networkState===2;
+      const loadingNative=(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&this.video&&this.video.readyState<3&&this.video.networkState===2;
       const lastCandidate=this.failedSources.size>=this.sources.length-1;
       const wait=this.options.stallMs||(this.seekLoading?8000:this.quality==='auto'&&this.index===0&&this.sources.length>1?4000:loadingNative&&lastCandidate?20000:8000);
       if(!this.timer){
@@ -160,7 +160,7 @@
             due=Date.now()+firstFrameRemaining;timer=setTimeout(check,firstFrameRemaining);this.timer=timer;return;
           }
           const remaining=20000-(Date.now()-armedAt);
-          if(!this.options.stallMs&&wait<20000&&remaining>0&&this.engine==='native'&&
+          if(!this.options.stallMs&&wait<20000&&remaining>0&&(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&
              this.failedSources.size>=this.sources.length-1&&this.video.readyState<3&&this.video.networkState===2){
             due=Date.now()+remaining;timer=setTimeout(check,remaining);this.timer=timer;return;
           }
@@ -227,6 +227,15 @@
         // One low-bandwidth pass per recovery; staying in 360 prevents loops.
         const lowCandidate=this.sources.findIndex(source=>source.lowUrl);
         if(lowCandidate>=0){
+          // Both native routes failed after real playback. Android's native
+          // loader can remain stuck without a media error; changing rendition
+          // alone still uses that loader. Use the already-warmed MSE engine for
+          // the existing bounded low pass, not an extra retry cycle.
+          if(this.started&&this.position>=1&&this.engine==='native'&&!this.forceHls&&
+             this.sources[this.index]?.type==='hls'&&/Android/i.test(root.navigator?.userAgent||'')&&root.Hls?.isSupported()){
+            this.forceHls=true;this.nativeStarvationRecovery=true;
+            this.diagnostic('milestone',{reason:'starved_native_to_hls'});
+          }
           this.quality='360';automaticLow=true;next=lowCandidate;this.failedSources.clear();
           this.sources.forEach((source,index)=>{if(!source.lowUrl)this.failedSources.add(index);});
         }
@@ -315,7 +324,7 @@
       if(source.type==='hls'&&(this.forceHls||!v.canPlayType('application/vnd.apple.mpegurl'))){
         this.engine='hls';
         if(!root.Hls||!root.Hls.isSupported()){this.failure('unsupported');this.switchSource(false);return;}
-        const hls=this.hls=new root.Hls({startLevel:0,maxBufferLength:20,maxMaxBufferLength:40,
+        const hls=this.hls=new root.Hls({startLevel:0,startPosition:this.position>0?this.position:-1,maxBufferLength:20,maxMaxBufferLength:40,
           manifestLoadingTimeOut:8000,levelLoadingTimeOut:8000,fragLoadingTimeOut:10000});
         hls.on(root.Hls.Events.ERROR,(_,data)=>{if(active()){
           const reason=String(data.details||'hls_error');

@@ -552,3 +552,20 @@ component makes no requests, changes no routing, playback, source or quality sta
 Reload is explicit and retains the current route selection. Copy says “средство
 для изменения IP-адреса”; it does not claim an identified IP block or guaranteed
 recovery. Rollback by reverting this frontend release to2b49f97/app-v750.
+
+2026-12-06 v753: when both Android native HLS routes fail after playback,
+the existing low-bandwidth recovery pass switches to the warmed HLS.js engine.
+This covers empty-buffer starvation without media.error, previously excluded
+from the decoder fallback. Resume loads from the saved HLS startPosition;
+the last recovering source retains its bounded 20-second loading window.
+There is no extra retry cycle. iOS, unsupported MSE, healthy native playback,
+pause, source/quality controls and bot rescue remain on their existing paths.
+Only advancing playback reports recovered; metadata/playing/seek do not.
+Alexey attempt f547175c-ce02-4806-ba6c-970ac907bc1b stalled at172s and all
+recorded fallback attempts reused native HLS. The first network interruption
+is not attributable to a particular carrier/server from HTTP0/timeouts.
+Regression:63 targeted checks; real browser/video native-loader fault at172s,
+old player remains native and exhausts, fixed player resumes with HLS.js.
+Desktop Chrome with Android UA is not a real Telegram/Android device check.
+Actual app player markup/CSS visually inspected at320/390/1440, light/dark.
+Rollback this frontend commit to2ecae15/app-v752; no database change.
