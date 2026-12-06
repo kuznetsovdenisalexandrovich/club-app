@@ -569,3 +569,16 @@ old player remains native and exhausts, fixed player resumes with HLS.js.
 Desktop Chrome with Android UA is not a real Telegram/Android device check.
 Actual app player markup/CSS visually inspected at320/390/1440, light/dark.
 Rollback this frontend commit to2ecae15/app-v752; no database change.
+
+## app-v754 — profile and rescue visual consistency (2026-12-06)
+
+Reworked the own-profile summary, editor and independent rescue panel with
+compact grouping, shared warm/lilac and dark/violet surfaces. Photo selection
+uses a labelled button and the original native file input/crop/save pipeline.
+The rescue panel carries its own scoped styles in the first inline script;
+no dependency, timer, recipient, delivery, routing or ready semantics changed.
+43 profile-entry/startup/rescue checks passed. Isolated Chrome checks at
+320/390/1440 in both themes covered the actual embedded CSS and profile code,
+photo selection/crop/save, premium fields, action dispatch, and rescue without
+main CSS/SDK plus late-ready removal. No real participant data was changed.
+Rollback frontend to700574f/app-v753; backend and bot are untouched.
