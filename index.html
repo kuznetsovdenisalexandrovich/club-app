@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v757 -->
+<!-- FILE_VERSION: index-v758 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v757';
+window.CLUB_BUILD_ID = 'app-v758';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -15220,11 +15220,11 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       <div class="center-modal-title">Добавить на главный экран</div>
       <button class="icon-btn" onclick="closeAddToHomeScreenPopup()">✕</button>
     </div>
-    <div class="copy-link-row" onclick="copyAppLink()">
-      <span class="copy-link-text">kuznetsovdenisalexandrovich.github.io/club-app/</span>
+    <div class="copy-link-row" role="button" tabindex="0" onclick="copyAppLink()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();copyAppLink();}">
+      <span class="copy-link-text" id="home-screen-link-status" role="status">Готовлю личную ссылку…</span>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a2 2 0 0 1 2-2h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     </div>
-    <div style="font-size:13px;color:var(--text-dim);line-height:1.5;margin-top:10px">Скопируй ссылку и открой её <span id="home-screen-browser-hint">в браузере</span> — оттуда приложение можно будет добавить на главный экран, как обычное.</div>
+    <div style="font-size:13px;color:var(--text-dim);line-height:1.5;margin-top:10px">Скопируй личную ссылку и открой её <span id="home-screen-browser-hint">в браузере</span> — оттуда приложение можно будет добавить на главный экран, как обычное.</div>
     <div class="payment-help-link" style="margin-top:10px" onclick="markHomeScreenAddedManually()">Уже добавлено</div>
   </div>
 </div>
@@ -17227,7 +17227,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v757 · 06.12.2026 Квизы и занятия';
+const APP_BUILD = 'v758 · 07.12.2026 Вход из Safari';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -26036,27 +26036,49 @@ function closeHowToUsePopup(){
 /* ── "Добавить на главный экран" (шаг уровня 2) ── */
 const APP_URL = 'https://kuznetsovdenisalexandrovich.github.io/club-app/';
 
+let homeScreenLink = '';
+let homeScreenLinkUntil = 0;
+let homeScreenLinkPending = null;
+async function prepareHomeScreenLink(){
+  if(homeScreenLink && Date.now()<homeScreenLinkUntil)return homeScreenLink;
+  if(homeScreenLinkPending)return homeScreenLinkPending;
+  const status=document.getElementById('home-screen-link-status');
+  status.textContent='Готовлю личную ссылку…';
+  homeScreenLinkPending=(async()=>{
+    const ident=ivIdent();
+    const data=await apiRequest(`${API_URL}/auth/web-link/self`,{
+      method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...sessionHeaders()},
+      body:JSON.stringify({tg_init:ident.tg_init||'',vk_query:ident.vk_query||''})
+    });
+    const url=new URL(data.url);
+    if(url.protocol!=='https:' || !/^link_[a-f0-9]{32}$/.test(url.searchParams.get('startapp')||''))throw new Error('Не удалось подготовить ссылку');
+    homeScreenLink=url.href;
+    homeScreenLinkUntil=Date.now()+Math.min(Number(data.ttl_minutes)||15,15)*60000;
+    status.textContent='Скопировать личную ссылку';
+    return homeScreenLink;
+  })();
+  try{return await homeScreenLinkPending;}
+  catch(e){homeScreenLink='';status.textContent='Не удалось создать ссылку. Нажми, чтобы повторить';return '';}
+  finally{homeScreenLinkPending=null;}
+}
 function openAddToHomeScreenPopup(){
-  // Telegram.WebApp.platform доступен только внутри самого Telegram — используем его,
-  // чтобы сразу подсказать нужный браузер (вне Telegram так точно не узнать)
-  const platform = window.Telegram?.WebApp?.platform || '';
-  const hintEl = document.getElementById('home-screen-browser-hint');
-  if (platform === 'ios') hintEl.textContent = 'в Safari';
-  else if (platform === 'android') hintEl.textContent = 'в Chrome';
-  else hintEl.textContent = 'в браузере';
+  if(!document.getElementById('home-screen-popup-overlay').classList.contains('open')){homeScreenLink='';homeScreenLinkUntil=0;}
+  const platform=window.Telegram?.WebApp?.platform||'';
+  document.getElementById('home-screen-browser-hint').textContent=platform==='ios'?'в Safari':platform==='android'?'в Chrome':'в браузере';
   document.getElementById('home-screen-popup-overlay').classList.add('open');
+  prepareHomeScreenLink();
 }
 function closeAddToHomeScreenPopup(){
   document.getElementById('home-screen-popup-overlay').classList.remove('open');
 }
 function copyAppLink(){
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(APP_URL)
-      .then(() => showToast('Ссылка скопирована'))
-      .catch(() => showToast('Не получилось — выдели ссылку вручную'));
-  } else {
-    showToast('Не получилось — выдели ссылку вручную');
-  }
+  if(!homeScreenLink || Date.now()>=homeScreenLinkUntil){prepareHomeScreenLink();return;}
+  // Link is prepared before this tap: Safari clipboard keeps its user gesture.
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(homeScreenLink)
+      .then(()=>showToast('Личная ссылка скопирована. Открой её в браузере и никому не пересылай'))
+      .catch(()=>{document.getElementById('home-screen-link-status').textContent=homeScreenLink;showToast('Выдели и скопируй личную ссылку');});
+  }else{document.getElementById('home-screen-link-status').textContent=homeScreenLink;showToast('Выдели и скопируй личную ссылку');}
 }
 
 /* ── Тур по библиотеке (spotlight) — приклеен к содержимому, не к экрану ── */
@@ -38548,18 +38570,18 @@ async function webLinkLogin(){
   var p = '';
   try { p = appStartParam(); } catch(e){}
   if (p.indexOf('link_') !== 0 || currentPlatform()) return false;
-  // Параметр убираем сразу: токен разовый, второй раз его предъявлять нельзя
-  try { var u = new URL(location.href); u.searchParams.delete('startapp'); history.replaceState(null, '', u.toString()); } catch(e){}
   try {
     const r = await fetch(`${API_URL}/link/claim`, { method: 'POST', credentials: 'include',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: p.slice(5) }) });
     const d = await r.json().catch(function(){ return {}; });
     if (!r.ok || !d.session_token || !d.telegram_id) throw new Error(d.detail || '');
+    try { var u = new URL(location.href); u.searchParams.delete('startapp'); history.replaceState(null, '', u.toString()); } catch(e){}
     finishWebLogin(d.telegram_id, d.session_token);
     return true;
   } catch(e){
     /* Ссылка устарела или уже открыта: живая сессия (если есть) всё равно
        впустит, иначе — обычный путь с подсказкой, что делать */
+    funnelSuppressed=true; // Explicit member login must never become the guest film.
     setTimeout(function(){ try { showToast(t('weblink.expired')); } catch(err){} }, 1200);
     return false;
   }
