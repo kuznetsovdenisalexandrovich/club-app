@@ -582,3 +582,9 @@ no dependency, timer, recipient, delivery, routing or ready semantics changed.
 photo selection/crop/save, premium fields, action dispatch, and rescue without
 main CSS/SDK plus late-ready removal. No real participant data was changed.
 Rollback frontend to700574f/app-v753; backend and bot are untouched.
+
+2026-12-06 v757: published lecture cards show a labelled quiz action. Quiz intro
+and result screens return to their exact lecture through openLectureByKey,
+retaining normal identity and recording-access checks. No direct media links,
+new rescue target, player, delivery or watchdog behavior. Review previews run
+only in the private dashboard and never create participant attempts or rewards.
