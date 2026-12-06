@@ -40,6 +40,7 @@ async function openGameInvitation(token){
   await waitProfile(8000);const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));gameInvite=data;
   if(data.ref_code){try{localStorage.setItem(REF_PENDING_KEY,data.ref_code)}catch(e){}await attachPendingReferral()}
   const shell=document.getElementById('app-shell');if(!shell||shell.style.display==='none'||shell.style.display==='')enterDemoMode();
+  if(data.kind==='quiz'){try{localStorage.setItem('club_quiz_invite_pending',token)}catch(e){}await kqSession();await openKnowledgeQuiz(data.game_key);return}
   if(data.kind==='gods'){openQuiz(true);return}
   if(data.kind==='ai'){await ggOpenTo(data.game_key,'rules');return}
   switchView('games');document.documentElement.setAttribute('data-games-category','quizzes');document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display='none';kqPanel().hidden=false;

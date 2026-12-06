@@ -588,3 +588,16 @@ and result screens return to their exact lecture through openLectureByKey,
 retaining normal identity and recording-access checks. No direct media links,
 new rescue target, player, delivery or watchdog behavior. Review previews run
 only in the private dashboard and never create participant attempts or rewards.
+
+2026-12-07 app v759 / backend v795: published lesson quizzes are open to verified
+nonmembers and server-issued anonymous sessions. Existing play_<invitation> routes
+remain the exact target; no new rescue adapter or native film delivery is implied.
+Guest attempts/referrals can be claimed by verified identity; no membership or
+media entitlement is granted. Quiz result CTA uses the ordinary lecture card,
+free preview and paywall. Quiz API alone is pinned to upgraded primary with the
+existing readiness/peer-sequence barrier; its writes are not replayed on reserve.
+Native Back still follows the existing layered navigation. Share control respects
+the games header/safe area; browser export uses a dismissible result sheet.
+Tests use isolated Chrome web/TG safe-area fixtures, not a physical Telegram phone.
+Rollback frontend before backend; preserve quiz_guest/quiz_delivery documents,
+existing attempts and invitation tokens. Safari v758 personal web link is retained.

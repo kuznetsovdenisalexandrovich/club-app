@@ -76,3 +76,15 @@ test('fresh pilot clears previous local ignore game but ordinary or progressed r
   assert.equal(removed.length,state.clear?1:0);if(state.clear)assert.equal(removed[0],'club_guest_game_v1:77');
  }
 });
+
+for(const method of ['GET','POST'])test('public quizzes stay on the upgraded primary: '+method,async()=>{
+ const {t,calls}=setup(async()=>json({ok:true}));
+ assert.equal((await t.request('https://primary.test/quiz-public/session',{method,...(method==='POST'?{body:'{}'}:{})})).status,200);
+ assert(calls.every(c=>c.url.startsWith('https://primary.test')));
+ assert.equal(t.state().active,'timeweb');
+});
+test('lost quiz send is not replayed on reserve',async()=>{
+ const {t,calls}=setup(async()=>{throw new TypeError('lost response')});
+ await assert.rejects(t.request('https://primary.test/quiz-public/send/token',{method:'POST',body:'{}'}));
+ assert.equal(calls.filter(c=>c.method==='POST').length,1);
+});
