@@ -88,3 +88,14 @@ test('lost quiz send is not replayed on reserve',async()=>{
  await assert.rejects(t.request('https://primary.test/quiz-public/send/token',{method:'POST',body:'{}'}));
  assert.equal(calls.filter(c=>c.method==='POST').length,1);
 });
+test('card replacement always uses capable primary even when reserve is active',async()=>{
+ const {t,calls}=setup(async()=>json({offer:{first_amount:1}}));
+ assert.equal((await t.request('https://primary.test/subscription/card-change',{method:'POST',body:'{}'})).status,200);
+ assert(calls.every(c=>c.url.startsWith('https://primary.test')));
+ assert.equal(t.state().active,'timeweb');
+});
+test('lost card replacement response never falls back to old reserve',async()=>{
+ const {t,calls}=setup(async()=>{throw new TypeError('network')});
+ await assert.rejects(t.request('https://primary.test/subscription/card-change',{method:'POST',body:'{}'}));
+ assert.equal(calls.filter(c=>c.method==='POST').length,1);assert(calls.every(c=>c.url.startsWith('https://primary.test')));
+});
