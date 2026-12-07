@@ -99,3 +99,22 @@ test('lost card replacement response never falls back to old reserve',async()=>{
  await assert.rejects(t.request('https://primary.test/subscription/card-change',{method:'POST',body:'{}'}));
  assert.equal(calls.filter(c=>c.method==='POST').length,1);assert(calls.every(c=>c.url.startsWith('https://primary.test')));
 });
+for(const path of ['/subscription/freeze','/subscription/winback']){
+ test(path+' uses primary with confirmed replication prefix',async()=>{
+  const {t,calls}=setup(async()=>json({ok:true}));
+  assert.equal((await t.request('https://primary.test'+path,{method:'POST',body:'{}'})).status,200);
+  assert(calls.every(c=>c.url.startsWith('https://primary.test')));
+  assert.equal(t.state().active,'timeweb');
+ });
+ test(path+' lost response never replays to reserve',async()=>{
+  const {t,calls}=setup(async()=>{throw new TypeError('network')});
+  await assert.rejects(t.request('https://primary.test'+path,{method:'POST',body:'{}'}));
+  assert.equal(calls.filter(c=>c.method==='POST').length,1);
+  assert(calls.every(c=>c.url.startsWith('https://primary.test')));
+ });
+ test(path+' refuses lagging primary without mutation',async()=>{
+  const {t,calls}=setup(async()=>{throw Error('must not run')},16);
+  await assert.rejects(t.request('https://primary.test'+path,{method:'POST',body:'{}'}));
+  assert(calls.every(c=>c.url.endsWith('/rf/readiness')));
+ });
+}
