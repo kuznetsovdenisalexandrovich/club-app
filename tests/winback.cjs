@@ -15,5 +15,6 @@ function setup(){
  x=setup();x.c.apiRequest=async()=>{throw Object.assign(new Error('network'),{status:502})};await x.c.submitWinbackWithText('no_direction','guide_only');assert.equal(x.stats().refresh,0);assert.equal(x.els['winback-free-text'].value,'my question');
  x=setup();x.c.apiRequest=async()=>[{slug:'older',published_at:'2026-09-01'},{slug:'editorial',published_at:'2026-10-13'}];await x.c.legacyOpenDigestMissed();assert.equal(x.stats().opened,'editorial');
  x=setup();x.c.apiRequest=async()=>[];await x.c.legacyOpenDigestMissed();assert.equal(x.stats().opened,'digest.empty');await x.c.openDigestMissed();assert.equal(x.stats().opened,'personal');
+ x=setup();x.c.subStatus={pause_revision:'confirmed'};let snapshots=[];x.c.apiRequest=async(u,o)=>{snapshots.push(JSON.parse(o.body).expected_revision);if(snapshots.length===1){x.c.subStatus.pause_revision='changed';throw Object.assign(new Error('auth'),{status:401})}return {}};await x.c.submitWinback('life_circumstances','freeze_1mo',{});assert.deepEqual(snapshots,['confirmed','confirmed']);
  console.log('PASS: identity renewal, bounded retry, no retry on 502, restored choices/text, materials link, editorial digest, empty shelf');
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v763';
+window.CLUB_BUILD_ID = 'app-v764';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -16859,7 +16859,7 @@ function createRFParallelTransport(config){
     const send=async i=>{if(i===0&&returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));else headers.delete('x-rf-min-timeweb');const r=await timed(endpoints[i]+path,{...options,headers,redirect:'error'},i);remember(r,i);return r;};
     // Assistant and public quiz sessions are not installed on the pinned reserve runtime.
     // Keep the ordinary route unchanged; never replay their writes on that node.
-    if(u.pathname==='/subscription/card-change' || /^\/(?:assistant|quiz-public)(?:\/|$)/.test(u.pathname) || (u.pathname==='/settings'&&options.rfPrimaryOnly===true)){
+    if(['/subscription/card-change','/subscription/freeze','/subscription/winback'].includes(u.pathname) || /^\/(?:assistant|quiz-public)(?:\/|$)/.test(u.pathname) || (u.pathname==='/settings'&&options.rfPrimaryOnly===true)){
       const ready=await readiness(0);
       if(options.signal&&options.signal.aborted)throw new DOMException('Aborted','AbortError');
       if(!ready||ready.peer_seq<returnBarrier)throw new Error('Feature server is not ready');
@@ -17227,7 +17227,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v763 · 07.12.2026 Защита цены при смене карты';
+const APP_BUILD = 'v764 · 07.12.2026 Пауза без повторов';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -20091,20 +20091,25 @@ function lectureRecordingAccess(lecture){
   return isMember || !!(isPaused && lecture && lecture.recording_access);
 }
 
+let pauseMutationBusy = false;
 async function extendPause(months, btn){
+  if(pauseMutationBusy)return;
+  const revision=subStatus && subStatus.pause_revision;
+  if(!revision){showToast("Обнови управление подпиской перед подтверждением паузы");return;}
+  pauseMutationBusy=true;
   if (btn) { btn.disabled = true; btn.textContent = '…'; }
   try {
     await apiRequest(`${API_URL}/subscription/freeze`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: telegramId, months: months })
+      body: JSON.stringify({ telegram_id: telegramId, months: months, expected_revision: revision })
     }, 20000);
-    showToast('Готово — пауза продлена');
+    showToast('Готово — новый срок паузы сохранён');
     await loadSubStatus();
     try { loadProfile(); } catch(e){}
   } catch (e) {
     showToast(e.message || 'Не получилось');
     if (btn) { btn.disabled = false; btn.textContent = `+${months} мес.`; }
-  }
+  }finally{pauseMutationBusy=false;}
 }
 
 function closeSubManage(){
@@ -21140,7 +21145,10 @@ async function renderWinbackReason(key){
       content+='<div class="sm-hint" style="margin-top:12px">'+escapeHtml(d.message)+'</div>'+winbackResultActions(d);
     }
     if(item.input) content+='<textarea class="ai-question-input" id="winback-free-text" rows="3" placeholder="'+escapeHtml(item.input)+'"></textarea>';
-    if(['life_circumstances','work_overload'].includes(key)) content=winbackFreezeControls(key,escapeHtml(item.text));
+    if(['life_circumstances','work_overload'].includes(key)){
+      subStatus=await apiRequest(`${API_URL}/subscription/status?telegram_id=${telegramId}`,{},10000);
+      content=winbackFreezeControls(key,escapeHtml(item.text));
+    }
     else content+='<div class="sm-row" style="margin-top:10px">'+item.choices.map(ch=>'<button class="sm-btn" onclick="'+(ch.key==='own_reason_wait'?'submitWinbackOwnReasonWait()':(item.input?'submitWinbackWithText':'submitWinbackSimple')+"('"+key+"','"+ch.key+"')")+'">'+escapeHtml(ch.label)+'</button>').join('')+'</div>';
     if(item.choices.some(ch=>ch.key.endsWith('_discount'))) content+='<div class="sm-hint" style="margin-top:10px">'+escapeHtml(winbackFlow.bonus_note)+'</div>';
     content+=winbackDigestGift(key)+'<button class="sm-btn" style="margin-top:12px" onclick="declineWinbackForever('+jsArg(key)+')">'+escapeHtml(winbackFlow.decline_label)+'</button>';
@@ -21175,11 +21183,12 @@ function winbackFreezeControls(reasonKey, introText){
     return `<div class="sm-hint">${escapeHtml(pr.reason || '')}</div>`;
   }
   const maxM = pr ? Math.max(1, Math.min(6, pr.months_left || 6)) : 6;
+  const extending=!!(pr && pr.extending);
   return `
     <div id="winback-freeze-intro">
-      <div class="sm-hint">${introText}</div>
+      <div class="sm-hint">${extending ? 'Пауза уже назначена. Можно продлить её на выбранный срок.' : introText}</div>
       <div class="sm-row" style="margin-top:10px">
-        <button class="sm-btn" onclick="submitWinbackSimple('${reasonKey}','freeze_1mo')">Давай на месяц</button>
+        <button class="sm-btn" onclick="submitWinbackSimple('${reasonKey}','freeze_1mo')">${extending ? 'Продлить на месяц' : 'Давай на месяц'}</button>
         ${maxM > 1 ? '<button class="sm-btn" onclick="toggleWinbackFreezeMore()">Нужно больше</button>' : ''}
       </div>
       <div class="sm-hint" style="margin-top:8px;font-size:11px">${escapeHtml(t('pause.freeze_note'))}</div>
@@ -21187,7 +21196,7 @@ function winbackFreezeControls(reasonKey, introText){
     <div id="winback-freeze-more" style="display:none;margin-top:10px">
       <input type="range" min="${Math.min(2, maxM)}" max="${maxM}" value="${Math.min(3, maxM)}" id="winback-freeze-months" oninput="document.getElementById('winback-freeze-months-val').textContent=this.value" style="width:100%;accent-color:var(--lav-deep)">
       <div class="sm-hint" style="text-align:center">На <b><span id="winback-freeze-months-val">${Math.min(3, maxM)}</span></b> мес.</div>
-      <button class="sm-btn" style="width:100%;margin-top:8px" onclick="submitWinbackFreezeMore('${reasonKey}')">Поставить на паузу</button>
+      <button class="sm-btn" style="width:100%;margin-top:8px" onclick="submitWinbackFreezeMore('${reasonKey}')">${extending ? 'Продлить паузу' : 'Поставить на паузу'}</button>
     </div>`;
 }
 
@@ -21199,10 +21208,13 @@ function toggleWinbackFreezeMore(){
 }
 
 async function submitWinback(reasonKey, choiceKey, extra){
+  const freeze=choiceKey==='freeze_1mo'||choiceKey==='freeze_more';
+  const revision=freeze && subStatus && subStatus.pause_revision;
+  if(freeze&&!revision)throw new Error("Обнови управление подпиской перед подтверждением паузы");
   const send = () => apiRequest(`${API_URL}/subscription/winback`, {
     method: 'POST', credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-    body: JSON.stringify({ telegram_id: telegramId, reason_key: reasonKey, choice_key: choiceKey, ...extra })
+    body: JSON.stringify({ telegram_id: telegramId, reason_key: reasonKey, choice_key: choiceKey, ...extra, ...(freeze?{expected_revision:revision}:{}) })
   }, 20000);
   let d;
   try { d = await send(); }
@@ -21672,20 +21684,20 @@ const APP_TEXTS = {
   'pause.return_confirm': { c:'Пауза', l:'Подтверждение', w:'Управление подпиской', i:true, t:'Отключить старую подписку и перейти к оплате новой? Без оплаты останется доступ только к записям, доступным до паузы, и их аудиоверсиям.' },
   'pause.return_done': { c:'Пауза', l:'Возврат завершён', w:'Управление подпиской', i:false, t:'Пауза снята, полный доступ открыт' },
   'pause.return_error': { c:'Пауза', l:'Ошибка возврата', w:'Управление подпиской', i:false, t:'Не получилось завершить возврат. Обнови данные и попробуй ещё раз.' },
-  'pause.archive_text': { c:'Пауза', l:'Доступ на паузе', w:'Окно паузы', i:true, t:'На паузе доступны записи, открытые до её начала, и их аудиоверсии. Новые записи, эфиры, ссылки на встречи и остальные платные функции откроются после возврата. Каналы, группы, баллы и коллекция сохраняются.' },
+  'pause.archive_text': { c:'Пауза', l:'Доступ на паузе', w:'Окно паузы', i:true, t:'На паузе доступны записи, открытые до её начала, и их аудиоверсии, дайджест и открытые квизы. Новые записи, эфиры, ссылки на встречи и остальные платные функции откроются после возврата. Каналы, группы, баллы и коллекция сохраняются.' },
   'pause.banner_title': { c:'Пауза', l:'Плашка на главной: заголовок', w:'Главная, у участника на паузе', i:false, t:'Ты на паузе до {d}' },
   'pause.banner_sub':   { c:'Пауза', l:'Плашка на главной: подпись', w:'Главная, у участника на паузе', i:false, t:'Баллы, уровень и коллекция ждут тебя →' },
   'pause.sheet_title':  { c:'Пауза', l:'Окно паузы: заголовок', w:'Нажал закрытое на паузе', i:false, t:'Это откроется после паузы' },
-  'pause.sheet_text':   { c:'Пауза', l:'Окно паузы: текст', w:'Нажал закрытое на паузе', i:true, t:'Пауза до {d}. Пока она идёт, библиотека, игры, журналы и выжимки закрыты — открыты бесплатные кусочки занятий и дайджест. Баллы, уровень и коллекция никуда не денутся.' },
+  'pause.sheet_text':   { c:'Пауза', l:'Окно паузы: текст', w:'Нажал закрытое на паузе', i:true, t:'Пауза до {d}. Доступны прежние записи и аудио, дайджест и открытые квизы. Новые записи, эфиры, встречи и остальные платные функции откроются после возврата. Каналы, баллы, уровень и коллекция сохраняются.' },
   'pause.extend':       { c:'Пауза', l:'Окно паузы: кнопка продлить', w:'Окно паузы', i:false, t:'Продлить паузу' },
   'pause.back_early':   { c:'Пауза', l:'Окно паузы: вернуться раньше', w:'Окно паузы', i:false, t:'Вернуться из паузы' },
   'pause.ok':           { c:'Пауза', l:'Окно паузы: закрыть', w:'Окно паузы', i:false, t:'Понятно' },
   'pause.sub_line':     { c:'Пауза', l:'Подписка: строка о паузе', w:'Управление подпиской', i:false, t:'Пауза с {from} до {to}' },
   'pause.sub_planned':  { c:'Пауза', l:'Подписка: пауза ещё не началась', w:'Управление подпиской', i:false, t:'Пауза начнётся {from}: до этого дня всё открыто, оплаченный месяц твой.' },
   'pause.sub_extend':   { c:'Пауза', l:'Подписка: подпись над продлением', w:'Управление подпиской', i:false, t:'Можно продлить ещё на {n} мес.' },
-  'pause.freeze_life':  { c:'Пауза', l:'Удержание: предложение паузы (жизненные обстоятельства)', w:'«Кажется, я хочу уйти» → жизнь', i:true, t:'Понимаю, жизнь жить это не на балалайке играть. Я очень ценю твоё участие в клубе и поддержку моего проекта. Если хочешь, мы можем заморозить твоё участие на какое-то время — баллы, уровень и коллекция сохранятся, а раз в месяц я буду присылать тебе дайджест клуба: пять минут и океан пользы. Библиотека на паузе закрывается и откроется, когда вернёшься.' },
-  'pause.freeze_work':  { c:'Пауза', l:'Удержание: предложение паузы (завал на работе)', w:'«Кажется, я хочу уйти» → работа', i:true, t:'Да ты ж мой роскошный человек, как никто наверное тебя понимаю! Спасибо тебе огромное за поддержку моего проекта, я это безумно ценю! Если хочешь, я поставлю списания на паузу: баллы, уровень и коллекция сохранятся, а раз в месяц будет приходить дайджест — всё самое интересное, что происходило в клубе. Кайф сохранить всех деятельных пирожочков, а тебя в особенности.' },
-  'pause.freeze_note':  { c:'Пауза', l:'Удержание: мелкая строка про старт паузы', w:'Под кнопками паузы', i:false, t:'Пауза начнётся, когда закончится уже оплаченный месяц.' },
+  'pause.freeze_life':  { c:'Пауза', l:'Удержание: предложение паузы (жизненные обстоятельства)', w:'«Кажется, я хочу уйти» → жизнь', i:true, t:'Понимаю, жизнь жить это не на балалайке играть. Я очень ценю твоё участие в клубе и поддержку моего проекта. Если хочешь, мы можем заморозить твоё участие на какое-то время — баллы, уровень и коллекция сохранятся, а опубликованные дайджесты можно читать во время паузы. Прежние записи и аудио останутся доступны. Новые записи, эфиры, встречи и остальные платные функции откроются после возврата.' },
+  'pause.freeze_work':  { c:'Пауза', l:'Удержание: предложение паузы (завал на работе)', w:'«Кажется, я хочу уйти» → работа', i:true, t:'Да ты ж мой роскошный человек, как никто наверное тебя понимаю! Спасибо тебе огромное за поддержку моего проекта, я это безумно ценю! Если хочешь, я поставлю списания на паузу: баллы, уровень и коллекция сохранятся, а опубликованные дайджесты останутся доступны. Кайф сохранить всех деятельных пирожочков, а тебя в особенности.' },
+  'pause.freeze_note':  { c:'Пауза', l:'Удержание: мелкая строка про старт паузы', w:'Под кнопками паузы', i:false, t:'Пауза начнётся после оплаченного периода. Списания отложатся; прежние записи и аудио, дайджест и открытые квизы останутся доступны. Новые записи, эфиры, встречи и остальные платные функции закроются. Каналы, баллы и коллекция сохранятся.' },
   'deeplink.free_yt':   { c:'Ссылки на контент', l:'Кнопка открытой версии на YouTube', w:'Карточка занятия у гостя', i:false, t:'Смотреть на YouTube' },
   'deeplink.free_none': { c:'Ссылки на контент', l:'Бесплатного кусочка нет: текст', w:'Карточка занятия у гостя', i:true, t:'У этого занятия бесплатного кусочка нет — можно зайти в клуб за 1 ₽ и посмотреть его целиком.' },
   'deeplink.free_audio': { c:'Ссылки на контент', l:'Видеокусочка нет, но есть аудио ({n} — минуты)', w:'Карточка занятия у гостя', i:true, t:'Видеокусочка у этого занятия нет, зато первые {n} минут можно послушать прямо здесь. Целиком — в клубе, вход за 1 ₽.' },

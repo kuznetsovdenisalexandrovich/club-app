@@ -618,3 +618,8 @@ or rescue target; normal bootstrap and session identity remain required. An expi
 expected offer cannot silently become full-price. Payment URL only opens after
 explicit confirmation and is restricted to HTTPS payform.ru. Visual isolated web
 checks 320/390/1440 both themes; not a physical Telegram device test.
+
+
+## app-v764 — пауза без повторов
+
+POST freeze/winback, как card-change, идут только к подтверждённому primary: без повтора на резерве. Подтверждение паузы привязано к pause_revision из status; при 401 повтор сохраняет исходную revision. Загрузка, плеер и аварийная выдача не менялись.
