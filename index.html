@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v760';
+window.CLUB_BUILD_ID = 'app-v761';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17227,7 +17227,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v760 · 07.12.2026 Карточка квиза';
+const APP_BUILD = 'v761 · 07.12.2026 Возвращение в клуб';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -19477,7 +19477,8 @@ async function loadProfile() {
     renderDemoBanner();
     renderChargeFailBanner(u);
     renderMissedBanner(u);
-    if (u.is_first_member_open) {
+    if(u.return_offer_pending){window.__returnDigestPending=true;setTimeout(()=>openReturnOfferDigest(),0);}
+    if (u.is_first_member_open && !u.return_offer_pending) {
       setTimeout(openStepsPopup, 500);
     }
   } catch (e) {
@@ -28266,7 +28267,7 @@ function nurtureOfferModal(o){
   if(!remaining()||sending)return;
   if(!o.eligible){dismiss();openInvitePopup();return;}
   if(!checkbox.checked)return;sending=true;redraw();
-  try{const ident=ivIdent();const r=await fetch(`${API_URL}/nurture/offers/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:window.__nurtureToken,offer_id:o.id,accept_terms:true,tg_init:ident.tg_init,vk_query:ident.vk_query,entry_source:checkoutLectureSource()})});const d=await r.json();if(!r.ok)throw new Error(d.detail||t('nurture.error'));if(!/^https:\/\//.test(d.payment_url||''))throw new Error(t('nurture.error'));openUrl(d.payment_url);}catch(e){status.textContent=e.message}finally{sending=false;redraw();}
+  try{const ident=ivIdent();const r=await fetch(`${API_URL}/nurture/offers/checkout`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:window.__nurtureToken,offer_id:o.id,accept_terms:true,tg_init:ident.tg_init,vk_query:ident.vk_query,entry_source:checkoutLectureSource()})});const d=await r.json();if(!r.ok)throw new Error(d.detail||t('nurture.error'));if(!/^https:\/\//.test(d.payment_url||''))throw new Error(t('nurture.error'));if(o.return_bundle){dismiss();openPostPay();startPaymentWatch();}openUrl(d.payment_url);}catch(e){status.textContent=e.message}finally{sending=false;redraw();}
  };
  box.showModal();
 }
@@ -35949,6 +35950,7 @@ function renderPostPayWaiting(){
 }
 
 function renderPostPaySuccess(){
+  if(window.__returnDigestPending){openReturnOfferDigest();return;}
   /* v457: гость упёрся в границу бесплатного — первая кнопка ведёт ровно туда,
      где остановился; знакомство (канал и чат) — второй кнопкой, никуда не денется */
   const rs = rsGet();
@@ -36043,6 +36045,7 @@ function winbackPay(){
 async function openWelcomeRoute(){
   try { if (typeof waitProfile === 'function') await waitProfile(); } catch(e){}
   if (isMember){
+    if(window.__returnDigestPending){await openReturnOfferDigest();return;}
     if (rsGet()){ renderPostPaySuccess(); openPostPay(); return; }   // v457
     postPayContinue(); return;
   }
@@ -46242,6 +46245,22 @@ async function openDigestShelf(){
   } catch(e){ dgsEmpty(t('digest.fail')); }
 }
 
+let returnDigestBusy=false;
+async function openReturnOfferDigest(){
+ if(returnDigestBusy||!window.__returnDigestPending)return false;
+ returnDigestBusy=true;
+ try{
+  const d=await apiRequest(API_URL+'/return-offer/landing');
+  if(!d.pending){window.__returnDigestPending=false;return false;}
+  if(!d.slug){showToast('С возвращением! Консультация с Денисом уже в подарках. Дайджест пока готовится.');return false;}
+  if(typeof closePostPay==='function')closePostPay();
+  if(typeof nurtureOfferState!=='undefined'&&nurtureOfferState.dialog){nurtureOfferState.dialog.close();nurtureOfferState.dialog.remove();nurtureOfferState.dialog=null;}
+  if(!await openDigest(d.slug))return false;
+  window.__returnDigestPending=false;
+  await apiRequest(API_URL+'/return-offer/opened',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checkout_id:d.checkout_id,slug:d.slug})});
+  return true;
+ }catch(e){return false;}finally{returnDigestBusy=false;}
+}
 async function openDigest(slug,fromShelf=false){
  window.ClubMaterialHistory?.stopScroll(document.getElementById('dgs'));
  document.getElementById('dgs').classList.add('issue-mode');
@@ -46260,7 +46279,8 @@ async function openDigest(slug,fromShelf=false){
     dgsShareBtnShow(true);   /* v473 */
     dgMarkSeen(slug);
     track('digest_open', String(slug).slice(0, 120));
-  } catch(e){ dgsEmpty(t('digest.fail')); }
+    return true;
+  } catch(e){ dgsEmpty(t('digest.fail')); return false; }
 }
 
 /* Возвращаем готовый опубликованный выпуск вместо автоматической ленты событий. */

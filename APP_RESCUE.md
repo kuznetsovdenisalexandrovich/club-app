@@ -601,3 +601,12 @@ the games header/safe area; browser export uses a dismissible result sheet.
 Tests use isolated Chrome web/TG safe-area fixtures, not a physical Telegram phone.
 Rollback frontend before backend; preserve quiz_guest/quiz_delivery documents,
 existing attempts and invitation tokens. Safari v758 personal web link is retained.
+
+
+2026-12-07 return promotion: a delivered nurture touch with explicit return policy
+opens the existing offer checkout; no audio/video consumption is required. Only
+verified paid nurture30 orders grant a cost-free consultation obligation and owner
+notice, once per shared billing owner. Failed/repeated callbacks never add gifts.
+The next member profile loads the latest published digest snapshot before ordinary
+post-payment continuation; a failed render is not acknowledged as opened. Existing
+material access and rescue remain unchanged; drafts start disabled, no history replay.
