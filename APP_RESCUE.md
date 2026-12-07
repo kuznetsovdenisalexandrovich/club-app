@@ -610,3 +610,11 @@ notice, once per shared billing owner. Failed/repeated callbacks never add gifts
 The next member profile loads the latest published digest snapshot before ordinary
 post-payment continuation; a failed render is not acknowledged as opened. Existing
 material access and rescue remain unchanged; drafts start disabled, no history replay.
+
+2026-12-07 app-v762: existing card entry renders server-granted card replacement
+terms (1 RUB/30 days then 990 RUB/month). Uses the existing operation window,
+member protection, native delivery and incomplete-change recovery. No new entry
+or rescue target; normal bootstrap and session identity remain required. An expired
+expected offer cannot silently become full-price. Payment URL only opens after
+explicit confirmation and is restricted to HTTPS payform.ru. Visual isolated web
+checks 320/390/1440 both themes; not a physical Telegram device test.

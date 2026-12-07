@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v761';
+window.CLUB_BUILD_ID = 'app-v762';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17227,7 +17227,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v761 · 07.12.2026 Возвращение в клуб';
+const APP_BUILD = 'v762 · 07.12.2026 Смена карты с предложением';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
@@ -19353,6 +19353,7 @@ async function loadProfile() {
     document.getElementById('sub-name').textContent = u.sub_name || 'Без подписки';
     document.getElementById('sub-meta').textContent = u.cost ? `${u.cost} ₽ / мес` : '—';
 
+    cardChangeOffer = u.card_change_offer || null;
     isPaused = !!u.paused;
     pauseReturnPending = !!u.pause_return_pending;
     pausedUntil = u.paused_until || '';
@@ -19608,11 +19609,16 @@ function openMissedFromBanner(){
 }
 
 function openChargeFail(){
+  const heading=document.querySelector('#chargefail-overlay .center-modal-title');
+  if(heading)heading.textContent=cardChangeOffer?'Смена карты':t('chargefail.title');
   const g = chargeFailInfo.group || 'bank';
   const body = document.getElementById('chargefail-body');
   if (body){
     let html = '';
-    if (chargeFailInfo.changing){
+    if (cardChangeOffer){
+      html = '<div class="sm-hint" style="font-size:15px;line-height:1.55;margin-bottom:16px"><strong>Новая карта · месяц за 1 ₽</strong><p>'+escapeHtml(cardChangeOffer.terms)+'</p><p>После нажатия остановим списания со старой карты и подготовим оплату с новой. Баллы и коллекция сохранятся.</p></div>'
+        + '<button class="chargefail-btn" onclick="startCardChange()">'+(chargeFailInfo.changing?'Продолжить оплату за 1 ₽':'Подключить новую карту')+'</button>';
+    } else if (chargeFailInfo.changing){
       html = `<div class="sm-hint" style="font-size:13.5px;line-height:1.55">${escapeHtml(t('chargefail.changing_text'))}</div>`;
     } else {
       const head = chargeFailInfo.last ? t('chargefail.text_last') : t('chargefail.text_' + g);
@@ -19690,9 +19696,10 @@ function openCardChange(){
    Без этого «оформи заново» — тупик: вторую подписку на те же телефон и почту
    Продамус не создаст, пока жива первая */
 let cardChangeBusy = false;
+let cardChangeOffer = null;
 async function startCardChange(){
   if (cardChangeBusy) return;
-  if (!confirm(t('chargefail.card_confirm'))) return;
+  if (!confirm(cardChangeOffer ? 'Остановить списания со старой карты и перейти к оплате 1 ₽ за 30 дней? Затем — 990 ₽ в месяц с новой карты.' : t('chargefail.card_confirm'))) return;
   cardChangeBusy = true;
   const body = document.getElementById('chargefail-body');
   if (body) body.innerHTML = `<div class="sm-hint" style="padding:18px 0;text-align:center">${escapeHtml(t('chargefail.card_wait'))}</div>`;
@@ -19700,11 +19707,18 @@ async function startCardChange(){
     /* ⚠️ apiRequest отдаёт УЖЕ РАЗОБРАННЫЙ ответ и сам бросает на ошибке —
        проверять r.ok здесь не надо (на этом стенд и поймал: успех показывался
        как неудача) */
-    await apiRequest(`${API_URL}/subscription/card-change`, {
+    const result = await apiRequest(`${API_URL}/subscription/card-change`, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ telegram_id: telegramId, reason: chargeFailInfo.group || '' })
+      body: JSON.stringify({ telegram_id: telegramId, reason: chargeFailInfo.group || '', expected_offer: cardChangeOffer ? cardChangeOffer.plan : '' })
     }, 30000);
     chargeFailInfo.changing = true;
+    if(cardChangeOffer && result.payment_url){
+      const pay=new URL(result.payment_url);
+      if(pay.protocol!=='https:' || !(pay.hostname==='payform.ru'||pay.hostname.endsWith('.payform.ru')) || pay.username || pay.password) throw new Error('Не удалось проверить ссылку оплаты');
+      if(body){body.innerHTML='<div class="sm-hint" style="line-height:1.55;margin-bottom:16px">'+escapeHtml(cardChangeOffer.terms)+'</div><button class="chargefail-btn" id="card-offer-pay">Оплатить 1 ₽ новой картой</button>';document.getElementById('card-offer-pay').onclick=()=>openUrl(pay.href);}
+      openUrl(pay.href);
+      return;
+    }
     if (body) body.innerHTML = `<div class="sm-hint" style="font-size:13.5px;line-height:1.55">${escapeHtml(t('chargefail.card_done'))}</div>`
       + `<button class="chargefail-btn" onclick="openTgBot()">${escapeHtml(t('chargefail.btn_to_bot'))}</button>`;
     track('card_change_started', chargeFailInfo.group || '');
