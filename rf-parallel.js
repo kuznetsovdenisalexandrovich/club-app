@@ -142,7 +142,7 @@ function createRFParallelTransport(config){
     const send=async i=>{if(i===0&&returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));else headers.delete('x-rf-min-timeweb');const r=await timed(endpoints[i]+path,{...options,headers,redirect:'error'},i);remember(r,i);return r;};
     // Assistant and public quiz sessions are not installed on the pinned reserve runtime.
     // Keep the ordinary route unchanged; never replay their writes on that node.
-    if(['/subscription/card-change','/subscription/freeze','/subscription/winback'].includes(u.pathname) || /^\/(?:assistant|quiz-public)(?:\/|$)/.test(u.pathname) || (u.pathname==='/settings'&&options.rfPrimaryOnly===true)){
+    if(['/subscription/card-change','/subscription/freeze','/subscription/winback','/nurture/offers/restore'].includes(u.pathname) || /^\/(?:assistant|quiz-public)(?:\/|$)/.test(u.pathname) || (u.pathname==='/settings'&&options.rfPrimaryOnly===true)){
       const ready=await readiness(0);
       if(options.signal&&options.signal.aborted)throw new DOMException('Aborted','AbortError');
       if(!ready||ready.peer_seq<returnBarrier)throw new Error('Feature server is not ready');
