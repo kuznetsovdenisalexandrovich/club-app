@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v764';
+window.CLUB_BUILD_ID = 'app-v765';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10414,6 +10414,7 @@ html[data-theme=light] .connection-help{--ch-panel:#f5eee7;--ch-text:#302b35;--c
 <div class="blob blob-2"></div>
 <div class="blob blob-3"></div>
 
+<button type="button" id="restore-access-button" hidden onclick="openSubManage()"><span class="restore-access-copy">Восстановить доступ</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <div class="level-card" id="level-card" style="display:none" onclick="openStepsPopup()">
   <div class="level-card-top">
     <span class="level-card-title" id="level-card-title">Регистрация</span>
@@ -17580,7 +17581,7 @@ function appSyncNavigation(){
   document.documentElement.toggleAttribute('data-tg-native-back',hasNativeTgBack());
   const active=document.querySelector('.view.active');const name=active?.id.replace(/^view-/,'')||'portal';
   const slot=document.getElementById(name==='games'?'games-level-slot':'app-level-slot');
-  for(const id of ['level-card','reward-level-badge']){
+  for(const id of ['level-card','reward-level-badge','restore-access-button']){
     const el=document.getElementById(id);if(!el)continue;
     if(!el._homeAnchor){el._homeAnchor=document.createComment(id+' home');el.before(el._homeAnchor)}
     if(slot&&el.parentElement!==slot)slot.append(el);
@@ -19333,6 +19334,7 @@ async function loadProfile() {
       }
     } catch(e){}
 
+    setRestoreAccessOffer(u.found ? u.restoration : null);
     if (!u.found) {
       isMember = false;
       markProfileReady();   // профиль не пришёл — но ждать его больше нечего
@@ -20121,6 +20123,7 @@ function closeSubManage(){
 async function loadSubStatus(){
   try {
     subStatus = await apiRequest(`${API_URL}/subscription/status?telegram_id=${telegramId}`, {}, 10000);
+    setRestoreAccessOffer(subStatus.restoration);
     renderSubManage();
   } catch (e) {
     // Показываем реальную причину, а не глухое "не получилось": без неё непонятно,
@@ -25505,11 +25508,34 @@ function continueClubRegistration(){
   else openTgAccess('channel');
 }
 
+let restoreAccessOffer = null;
+let restoreAccessExpiry = null;
+function setRestoreAccessOffer(offer){
+  clearTimeout(restoreAccessExpiry);
+  restoreAccessOffer = offer?.allowed === true ? offer : null;
+  // The backend deadline is Moscow time; never keep an expired offer on an open screen.
+  const raw=String(restoreAccessOffer?.until||'');
+  const until=raw ? Date.parse(/[Zz]|[+-]\d{2}:\d{2}$/.test(raw)?raw:raw+'+03:00') : NaN;
+  if(!Number.isFinite(until)||until<=Date.now())restoreAccessOffer=null;
+  else restoreAccessExpiry=setTimeout(()=>setRestoreAccessOffer(restoreAccessOffer),Math.min(until-Date.now(),2147483647));
+  renderRestoreAccessButton();
+}
+function renderRestoreAccessButton(){
+  const button=document.getElementById('restore-access-button');
+  if(!button)return;
+  const eligible=!!restoreAccessOffer;
+  document.documentElement.toggleAttribute('data-restore-access',eligible);
+  button.hidden=!eligible||levelBarMustHide();
+  const bonus=Math.max(0,Number(restoreAccessOffer?.bonus)||0);
+  button.querySelector('.restore-access-copy').textContent='Восстановить доступ'+(bonus?' +'+bonus+' баллов':'');
+}
+
 function renderLevelCard(){
   if(window.MemberProfiles)MemberProfiles.refreshSummary();
   if(typeof kqRefreshLocks==='function')kqRefreshLocks();
   syncRegistrationNext();
   renderLevelCardInner();
+  renderRestoreAccessButton();
   window.ClubPremium?.refreshGoal();
   syncLevelGap();   // v404: бар мог сменить высоту (строка-предупреждение) или спрятаться
   renderReserveTiles();   // v406: к этому моменту площадка и telegramId известны
@@ -49274,6 +49300,24 @@ html[data-tg-native-back][data-games-category="quizzes"] .kq-local-back{display:
 #gg-root .kq-share-round:focus-visible,#gg-root .kq-share-text:focus-visible{outline:2px solid var(--gg-ink-3);outline-offset:3px}
 @media(max-width:360px){html[data-games-category="quizzes"] #gg-root .gg-head-title{font-size:24px}#gg-root .gg-head-acts{gap:6px}#gg-root .kq-stream-tile .kq-stream-name{font-size:13px;padding-left:10px;padding-right:10px}}
 </style>
+
+<style id="restore-access-style">
+#restore-access-button{position:relative;display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:64px;padding:17px 18px;border:1px solid rgba(255,255,255,.82);border-radius:22px;background:linear-gradient(135deg,rgba(255,244,221,.78),rgba(255,173,100,.46) 58%,rgba(255,221,186,.64));color:#71330e;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(191,88,17,.14),0 6px 26px rgba(238,132,46,.24),0 0 18px rgba(255,175,79,.16);backdrop-filter:blur(22px) saturate(145%);-webkit-backdrop-filter:blur(22px) saturate(145%);font:700 15px/1.4 var(--gg-font-body,system-ui);cursor:pointer;text-align:left;transition:box-shadow .2s,transform .2s}
+#restore-access-button[hidden]{display:none!important}
+#restore-access-button .restore-access-copy{flex:1;text-align:center;text-wrap:balance}
+#restore-access-button svg{width:18px;height:18px;flex:none;opacity:.8}
+#restore-access-button:hover{box-shadow:inset 0 1px 0 #fff9,0 8px 30px #f18a3955,0 0 22px #ffa34b33}
+#restore-access-button:active{transform:translateY(1px)}
+#restore-access-button:focus-visible{outline:2px solid #d56b23;outline-offset:4px}
+[data-theme="dark"] #restore-access-button{color:#ffe6c8;border-color:rgba(255,203,148,.44);background:linear-gradient(130deg,rgba(174,100,49,.35),rgba(121,63,29,.46) 58%,rgba(230,146,69,.19));box-shadow:inset 0 1px 0 rgba(255,230,196,.24),inset 0 -1px 0 rgba(255,188,115,.1),0 6px 30px rgba(241,132,44,.16),0 0 24px rgba(247,141,49,.12)}
+html[data-restore-access] #level-card,html[data-restore-access] #reward-level-badge,html[data-restore-access] #ci-progress,html[data-restore-access] #bonus-bar{display:none!important}
+html[data-restore-access] #app-level-slot.ci-level-joined,html[data-restore-access] #games-level-slot.ci-level-joined{gap:0}
+html[data-restore-access]:has(#bonus-bar.on) #app-shell>header{display:flex!important}
+html[data-restore-access]:has(#bonus-bar.on) #app-level-slot{margin:8px 0 24px}
+html[data-app-layer] #restore-access-button,html[data-games-category] #restore-access-button{display:none!important}
+@media(prefers-reduced-motion:reduce){#restore-access-button{transition:none}}
+</style>
+
 </body>
 
 </html>
