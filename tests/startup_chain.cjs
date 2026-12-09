@@ -52,3 +52,23 @@ for(const platform of ['tg','vk'])test(platform+' session stops after its deadli
 });
 
 test('inline SDK exactly matches vendored source and has no blocking fetch',()=>{const source=require('fs').readFileSync(require('path').join(__dirname,'../telegram-web-app.js'),'utf8');assert(html.includes('<script id="club-telegram-sdk">\n'+source+'\n</script>'));assert(!html.includes('<script src="telegram-web-app.js"'));});
+
+test('profile editor defers home-only jobs and still loads identity/settings',async()=>{
+ const calls=[],c={Promise,appStartParamRaw:()=> 'profile_edit',startLiveWatch:()=>calls.push('live'),document:{getElementById:()=>null},window:{}};
+ for(const name of ['loadAppSettings','loadProfile','loadContinueWidget','loadNews','loadWidgetMonth','loadSavedSlugs','loadCards','loadRaffle','loadDigestBlock','loadStories'])c[name]=()=>{calls.push(name);return Promise.resolve()};
+ vm.createContext(c);vm.runInContext(slice('let portalDataPending=','function startApp(){'),c);
+ const start=html.indexOf('  const boot = Promise.allSettled(',html.indexOf('function startApp(){')),end=html.indexOf('\n  const cap',start);
+ await vm.runInContext('(async()=>{'+html.slice(start,end)+';await boot;})()',c);assert.deepEqual(calls,['loadAppSettings','loadProfile']);
+ await c.loadPortalData();assert(calls.includes('loadNews'));
+});
+test('hidden access watcher is quiet and foreground checks do not overlap',async()=>{
+ const listeners={},timers=[],calls=[];let release;
+ const c={window:{},document:{hidden:true,addEventListener:(k,fn)=>listeners[k]=fn},accessRestricted:false,telegramId:123,API_URL:'https://test',sessionHeaders:()=>({}),AbortController,setTimeout,clearTimeout,setInterval:fn=>{timers.push(fn);return 1},fetch:()=>{calls.push(1);return new Promise(r=>release=r)}};
+ vm.createContext(c);vm.runInContext(slice('function startAccessWatch(){','function actionIdent(){'),c);c.startAccessWatch();timers[0]();assert.equal(calls.length,0);
+ c.document.hidden=false;listeners.visibilitychange();timers[0]();assert.equal(calls.length,1);release({});await flush();timers[0]();assert.equal(calls.length,2);release({});await flush();
+});
+test('permission read deadline covers a stalled response body',async()=>{
+ const timers=new Map();let seq=0;
+ const c={telegramId:123,botCanWrite:true,API_URL:'https://test',AbortController,DOMException,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id),fetch:async(url,opts)=>({json:()=>new Promise((resolve,reject)=>opts.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError'))))})};
+ vm.createContext(c);vm.runInContext(slice('async function loadBotAccess(){','function botAccessTell('),c);const pending=c.loadBotAccess();await flush();assert.equal([...timers.values()][0].ms,5000);[...timers.values()][0].fn();await pending;assert.equal(c.botCanWrite,true);assert.equal(timers.size,0);
+});

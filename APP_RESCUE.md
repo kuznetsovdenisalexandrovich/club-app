@@ -652,3 +652,13 @@ on network failure. The account prompt reuses its verified response rather than
 requesting it twice, and checks visibility at 500ms after splash. No paid access,
 film entitlement, routing, native navigation or rescue delivery rules changed.
 Visual checks: isolated real CSS/renderer, 320/390/1440, light/dark.
+
+## 2026-12-10 — app-v769: lean profile entry and dismiss controls
+
+Profile-edit deep links defer the home feed until home opens. Access watch is
+quiet while hidden, never overlaps, and aborts after 12s. Permission reads have
+a 5s deadline including body parsing; failures preserve known permission.
+No authentication, access enforcement, consent, media or rescue rules removed.
+Dismiss buttons use centered SVG circles; original handlers retained.
+Validation: 56 startup/rescue/profile/payment checks; isolated real renderers
+at 390/1024/1440 in both themes.
