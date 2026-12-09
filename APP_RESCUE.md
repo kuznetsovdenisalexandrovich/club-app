@@ -642,3 +642,13 @@ The standalone player and exact inline fallback are synchronized. No routing,
 access, evidence threshold or extra rescue delivery is changed. Regression starts
 with a progressed video at1188s, injects delayed reset pause, resumes beyond1190s
 and verifies genuine/explicit pause plus bounded exhaustion. Rollback to15e6a17.
+
+
+## 2026-12-10 — app-v768: consent window
+
+Consent dialog is compact in both themes; close remains refusal to continue,
+never consent. Film checks show a loading dialog immediately and retain retry
+on network failure. The account prompt reuses its verified response rather than
+requesting it twice, and checks visibility at 500ms after splash. No paid access,
+film entitlement, routing, native navigation or rescue delivery rules changed.
+Visual checks: isolated real CSS/renderer, 320/390/1440, light/dark.
