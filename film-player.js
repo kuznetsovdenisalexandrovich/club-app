@@ -262,7 +262,9 @@
       this.mediaListeners=[];
       if(this.hls){this.hls.destroy();this.hls=null;}
       const fresh=!this.video;
+      this.awaitingSourceStart=!fresh&&this.wantsPlay;
       const v=this.video||(this.video=document.createElement('video'));
+      this.resetPauseExpected=!fresh&&!v.paused;
       if(!fresh){v.pause();v.removeAttribute('src');v.load();}
       v.controls=this.started;v.playsInline=true;v.preload='metadata';
       v.poster=this.options.poster||'';v.setAttribute('playsinline','');v.setAttribute('aria-label',this.options.text('funnel.title'));
@@ -285,9 +287,13 @@
         restorePosition();this.emit('loaded');if(!this.wantsPlay)this.status('');
       });
       on('durationchange',restorePosition);
-      on('canplay',restorePosition);
+      on('canplay',()=>{
+        restorePosition();
+        if(this.awaitingSourceStart&&this.wantsPlay&&v.paused)this.play();
+      });
       on('play',()=>{this.lifecycle('play_requested');this.wantsPlay=true;this.arm();});
       on('playing',()=>{
+        this.awaitingSourceStart=false;
         this.started=true;v.controls=true;this.start.hidden=true;this.start.disabled=false;
         this.wantsPlay=true;this.status('');this.emit('play');this.progress();
       });
@@ -303,7 +309,18 @@
         }
         this.restoreSeekTarget=null;this.emit('pause');this.clearTimers();this.arm();
       });
-      on('pause',()=>{if(!v.paused||v.error)return;this.lifecycle('paused');this.wantsPlay=false;this.clearTimers();this.sourceWaitStarted=null;this.showStart();this.emit('pause');});
+      on('pause',()=>{
+        const resetPause=this.resetPauseExpected;this.resetPauseExpected=false;
+        if(!v.paused||v.error)return;
+        // pause()/load() enqueue events. They can arrive on the replacement
+        // listeners while native playback is still pending, with paused=true.
+        // Consume only the event from our own pause(), not a later user pause.
+        // Explicit action('pause') also clears intent before any queued event.
+        if(resetPause&&this.awaitingSourceStart&&this.wantsPlay){
+          this.diagnostic('milestone',{reason:'source_reset_pause'});this.arm();return;
+        }
+        this.lifecycle('paused');this.wantsPlay=false;this.clearTimers();this.sourceWaitStarted=null;this.showStart();this.emit('pause');
+      });
       on('ended',()=>{if(!v.ended)return;this.wantsPlay=false;this.clearTimers();this.position=v.currentTime;this.diagnostic('ended');this.emit('stop');});
       on('error',()=>{
         const code=v.error&&v.error.code||0;

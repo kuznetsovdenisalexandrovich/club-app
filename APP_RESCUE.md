@@ -628,3 +628,17 @@ POST freeze/winback, как card-change, идут только к подтвер
 ## 2026-12-09 — персональные предложения возвращения
 
 `return_offer` и `restore_offer` открывают только предложение из подписанной отслеживаемой ссылки `nt_`; без токена акция не выдаётся. Отменённая действующая подписка использует существующее восстановление с однократной скидкой; бывший участник — существующий персональный checkout. Неопределённый ответ скидки/доставки не повторяется. Аварийный адаптер обоих экранов обозначает персональное предложение, не выдаёт фильм.
+
+
+## 2026-12-10 — app-v767: source-reset pause
+
+A pause queued by our own media-element reset can arrive on the replacement
+source listeners while paused=true and its play request is pending. Previously
+that cleared wantsPlay and every watchdog, stranding otherwise playable reserve.
+Consume only that expected reset pause; preserve the bounded recovery and resume
+position, and retry the pending play when the new source becomes playable. An
+explicit pause, subsequent native pause and autoplay denial still stop playback.
+The standalone player and exact inline fallback are synchronized. No routing,
+access, evidence threshold or extra rescue delivery is changed. Regression starts
+with a progressed video at1188s, injects delayed reset pause, resumes beyond1190s
+and verifies genuine/explicit pause plus bounded exhaustion. Rollback to15e6a17.

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v766 -->
+<!-- FILE_VERSION: index-v767 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v766';
+window.CLUB_BUILD_ID = 'app-v767';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -16155,7 +16155,9 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       this.mediaListeners=[];
       if(this.hls){this.hls.destroy();this.hls=null;}
       const fresh=!this.video;
+      this.awaitingSourceStart=!fresh&&this.wantsPlay;
       const v=this.video||(this.video=document.createElement('video'));
+      this.resetPauseExpected=!fresh&&!v.paused;
       if(!fresh){v.pause();v.removeAttribute('src');v.load();}
       v.controls=this.started;v.playsInline=true;v.preload='metadata';
       v.poster=this.options.poster||'';v.setAttribute('playsinline','');v.setAttribute('aria-label',this.options.text('funnel.title'));
@@ -16178,9 +16180,13 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
         restorePosition();this.emit('loaded');if(!this.wantsPlay)this.status('');
       });
       on('durationchange',restorePosition);
-      on('canplay',restorePosition);
+      on('canplay',()=>{
+        restorePosition();
+        if(this.awaitingSourceStart&&this.wantsPlay&&v.paused)this.play();
+      });
       on('play',()=>{this.lifecycle('play_requested');this.wantsPlay=true;this.arm();});
       on('playing',()=>{
+        this.awaitingSourceStart=false;
         this.started=true;v.controls=true;this.start.hidden=true;this.start.disabled=false;
         this.wantsPlay=true;this.status('');this.emit('play');this.progress();
       });
@@ -16196,7 +16202,18 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
         }
         this.restoreSeekTarget=null;this.emit('pause');this.clearTimers();this.arm();
       });
-      on('pause',()=>{if(!v.paused||v.error)return;this.lifecycle('paused');this.wantsPlay=false;this.clearTimers();this.sourceWaitStarted=null;this.showStart();this.emit('pause');});
+      on('pause',()=>{
+        const resetPause=this.resetPauseExpected;this.resetPauseExpected=false;
+        if(!v.paused||v.error)return;
+        // pause()/load() enqueue events. They can arrive on the replacement
+        // listeners while native playback is still pending, with paused=true.
+        // Consume only the event from our own pause(), not a later user pause.
+        // Explicit action('pause') also clears intent before any queued event.
+        if(resetPause&&this.awaitingSourceStart&&this.wantsPlay){
+          this.diagnostic('milestone',{reason:'source_reset_pause'});this.arm();return;
+        }
+        this.lifecycle('paused');this.wantsPlay=false;this.clearTimers();this.sourceWaitStarted=null;this.showStart();this.emit('pause');
+      });
       on('ended',()=>{if(!v.ended)return;this.wantsPlay=false;this.clearTimers();this.position=v.currentTime;this.diagnostic('ended');this.emit('stop');});
       on('error',()=>{
         const code=v.error&&v.error.code||0;
@@ -17230,7 +17247,7 @@ function toggleTheme(){
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v766 · 09.12.2026 Предложения возвращения';
+const APP_BUILD = 'v767 · 10.12.2026 Продолжение видео';
 
 (function initTheme(){
   /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые

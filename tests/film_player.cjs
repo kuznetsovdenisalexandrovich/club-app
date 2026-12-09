@@ -231,3 +231,22 @@ setImmediate(()=>{
  Element.prototype.canPlayType=canPlay;delete ctx.navigator;
  console.log('OK bounded Android buffered-stall decoder recovery, position, pause, seek, background, iOS and unsupported guards');
 });
+
+// A source reset queues pause after the replacement listeners are installed.
+// Native loaders can still be paused while their new play promise is pending.
+const transferTrace=[];
+const transfer=new ctx.ClubFilmPlayer(new Element('div'),{sources:[{url:'https://a.test/video',type:'mp4'},{url:'https://b.test/video',type:'mp4'}],text:k=>k,onEvent:()=>{},onDiagnostic:e=>transferTrace.push(e)});
+transfer.play();transfer.video.duration=2000;transfer.video.readyState=4;transfer.video.fire('playing');transfer.video.currentTime=1188;transfer.video.fire('timeupdate');
+transfer.video.play=()=>Promise.resolve(); // Replacement load has not started yet.
+transfer.video.readyState=0;transfer.video.error={code:2};transfer.video.fire('error');transfer.video.error=null;
+transfer.video.paused=true;transfer.video.fire('pause');
+assert(transfer.wantsPlay,'A queued reset pause must not cancel source recovery');
+assert(timers.size>0,'A pending source transfer must retain a bounded watchdog');
+transfer.video.play=Element.prototype.play;transfer.video.fire('loadedmetadata');transfer.video.fire('canplay');
+assert.equal(transfer.video.currentTime,1188);assert(!transfer.video.paused,'Resume pending play when the new source is ready');
+transfer.video.readyState=4;transfer.video.fire('playing');transfer.video.currentTime=1190;transfer.video.fire('timeupdate');
+assert(transferTrace.some(e=>e.event==='recovered'));
+transfer.video.pause();assert(!transfer.wantsPlay,'Native user pause after playback still stops recovery');
+transfer.play();transfer.switchSource(true);transfer.action('pause');transfer.video.fire('canplay');assert(!transfer.wantsPlay,'Explicit pause during transfer must not restart');
+transfer.destroy();
+console.log('OK queued reset pause preserves transfer, resume position and watchdog; explicit/native user pause preserved');
