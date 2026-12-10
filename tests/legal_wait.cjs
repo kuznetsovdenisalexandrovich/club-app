@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
-const html=fs.readFileSync('index.html','utf8'),code=html.slice(html.indexOf('async function legalRequest('),html.indexOf('function legalEvent('));
+const html=fs.readFileSync('index.html','utf8'),code=html.slice(html.indexOf('async function legalRequest('),html.indexOf('// Public film confirmation is local.'));
 function env(auth,api){const c={legalAuth:auth,apiRequest:api,endpoint:'https://test/content/legal-choices',AbortController,DOMException,setTimeout:(f)=>setTimeout(f,20),clearTimeout};vm.createContext(c);vm.runInContext(code,c);return c;}
 test('deadline covers stalled session preparation and never sends after late auth',async()=>{let finish,calls=0;const c=env(()=>new Promise(r=>finish=r),()=>calls++);await assert.rejects(c.legalRequest(),e=>e.name==='AbortError');finish({platform:'tg',launch:'secret'});await new Promise(r=>setTimeout(r,5));assert.equal(calls,0);});
 test('deadline covers a wrapper ignoring abort, no automatic replay of choice',async()=>{let calls=0,signal;const c=env(async()=>({platform:'tg',launch:'secret'}),async(u,o)=>{calls++;signal=o.signal;return new Promise(()=>{});});await assert.rejects(c.legalRequest({purpose:'data',enabled:true}),e=>e.name==='AbortError');assert(signal.aborted);assert.equal(calls,1);});

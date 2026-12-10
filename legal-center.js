@@ -1,33 +1,89 @@
 /* Separate voluntary choices; closing is never consent. */
 (function(){
-const texts={title:'Данные и рассылки',filmTitle:'Перед просмотром',filmBody:'Для работы бота нужно твоё разрешение на обработку имени, юзернейма и ID аккаунта — это персональные данные.',notice:'ИП Кузнецов Денис Александрович · ИНН 616616492674. Данные аккаунта нужны для работы клуба. Отказ от рассылки не влияет на оплаченный доступ.',login:'Данные аккаунта используются для входа и доступа. Рассылка — с твоего согласия.',data:'Персональные данные и рассылка',ads:'Маркетинговые материалы',dataBody:'Имя, идентификатор аккаунта, настройки рассылки и история согласий — для доставки предложений клуба на этой площадке.',adsBody:'В том числе реклама: акции, тарифы, материалы и мероприятия клуба в ботах этой площадки. Другие каналы не подключаются.',dataCheck:'Согласен на обработку персональных данных и рассылку клуба',adsCheck:'Маркетинговые материалы, в том числе реклама — разрешаю',yes:'Даю согласие',no:'Отозвать согласие',read:'Условия',policy:'Политика обработки данных',all:'Все документы',close:'Закрыть',on:'Разрешено',off:'Не разрешено',loading:'Проверяю настройки…',saved:'Выбор сохранён',error:'Не удалось проверить выбор. Попробуй ещё раз.',watch:'Разрешить и смотреть',decline:'Не сейчас',retry:'Повторить проверку',manage:'Настроить',stats:'Статистика отказов'};
+const texts={title:'Данные и рассылки',filmTitle:'Перед просмотром',filmBody:'Для работы бота нужно твоё разрешение на обработку имени, юзернейма и ID аккаунта — это персональные данные.',notice:'ИП Кузнецов Денис Александрович · ИНН 616616492674. Данные аккаунта нужны для работы клуба. Отказ от рассылки не влияет на оплаченный доступ.',login:'Данные аккаунта используются для входа и доступа. Рассылка — с твоего согласия.',data:'Персональные данные и рассылка',ads:'Маркетинговые материалы',dataBody:'Имя, идентификатор аккаунта, настройки рассылки и история согласий — для доставки предложений клуба на этой площадке.',adsBody:'В том числе реклама: акции, тарифы, материалы и мероприятия клуба в ботах этой площадки. Другие каналы не подключаются.',dataCheck:'Согласен на обработку персональных данных',adsCheck:'Маркетинговые материалы, в том числе реклама — разрешаю',yes:'Даю согласие',no:'Отозвать согласие',read:'Условия',policy:'Политика обработки данных',all:'Все документы',close:'Закрыть',on:'Разрешено',off:'Не разрешено',loading:'Проверяю настройки…',saved:'Выбор сохранён',error:'Не удалось проверить выбор. Попробуй ещё раз.',watch:'Разрешить и смотреть',decline:'Не сейчас',retry:'Повторить проверку',manage:'Настроить',stats:'Статистика отказов'};
 for(const [k,v] of Object.entries(texts))APP_TEXTS['legalcenter.'+k]={c:'Данные и рассылки',l:v,w:'Раздел данных',i:true,t:v};
 const label=k=>t('legalcenter.'+k),base='https://kuznetsovdenisalexandrovich.github.io/club-app/legal',endpoint='https://bot.youselllikeagod-magazine.ru/content/legal-choices';
 let legalChecking=false;
 let filmBackdrop=null,modal=null,state=null,busy=false,run=0,mode='settings',continueFilm=null,identity=null,sessionPromise=null,validUntil=0,visit='',declined=false,choice={data:false,ads:false};
 function legalInitialAuth(){if(isInsideVk())return {platform:'vk',launch:vkLaunchQuery()};const launch=window.Telegram?.WebApp?.initData||new URLSearchParams(tgLaunchData()).get('tgWebAppData')||'';return launch?{platform:'tg',launch}:null;}
 async function legalAuth(){const known=legalInitialAuth();if(known){identity=known;return known;}if(identity?.platform==='web')return identity;if(!sessionPromise)sessionPromise=(async()=>{let token='';try{token=localStorage.getItem('club_legal_web')||'';}catch(e){}const d=await apiRequest('https://bot.youselllikeagod-magazine.ru/content/legal-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})},15000);try{localStorage.setItem('club_legal_web',d.token);}catch(e){}identity={platform:'web',launch:d.token};return identity;})().finally(()=>sessionPromise=null);return sessionPromise;}
-async function legalRequest(body={}){return apiRequest(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...await legalAuth(),...body})},15000);}
+async function legalRequest(body={}){
+ const controller=new AbortController();let timer;
+ // Bound the complete operation, including session/transport preparation.
+ // Aborting fetch alone cannot release a wrapper stuck before its fetch call.
+ const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new DOMException('Legal request timed out','AbortError'));},15000);});
+ const request=(async()=>{const auth=await legalAuth();if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');return apiRequest(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...auth,...body})},15000);})();
+ try{return await Promise.race([request,deadline]);}finally{clearTimeout(timer);}
+}
+// Public film confirmation is local. It never grants membership or bot mailing.
+const filmConsentVersion='2026-11-15-v1',filmLocalMemory=new Map();
+let filmSyncing=false,filmSyncAttempts=0,filmSyncFlight=null;
+function filmConsentKey(){
+ const auth=legalInitialAuth();
+ if(!auth)return 'club_film_data:'+filmConsentVersion+':web';
+ try{
+  const params=new URLSearchParams(auth.launch);
+  const id=auth.platform==='tg'?JSON.parse(params.get('user')||'{}').id:params.get('vk_user_id');
+  if(!/^[1-9][0-9]*$/.test(String(id)))return null;
+  return 'club_film_data:'+filmConsentVersion+':'+auth.platform+':'+id;
+ }catch(e){return null;}
+}
+function filmLocalChoice(){
+ const key=filmConsentKey();if(!key)return filmLocalMemory.get('session')||null;
+ let value=filmLocalMemory.get(key);
+ if(!value)try{value=JSON.parse(localStorage.getItem(key)||'null');}catch(e){}
+ return value?.version===filmConsentVersion&&value.accepted===true?value:null;
+}
+function filmStoreChoice(value,key=filmConsentKey()){
+ filmLocalMemory.set(key||'session',value);
+ if(key)try{if(value)localStorage.setItem(key,JSON.stringify(value));else localStorage.removeItem(key);}catch(e){}
+}
+function filmClearChoice(){filmStoreChoice(null);}
+async function filmSyncChoice(){
+ const key=filmConsentKey(),receipt=filmLocalChoice();
+ if(!key||!receipt?.pending||filmSyncing||filmSyncAttempts>=3||navigator.onLine===false)return;
+ filmSyncing=true;filmSyncAttempts++;
+ try{
+  // Exactly the displayed data purpose; no inferred advertising/mailing opt-in.
+  filmSyncFlight=legalRequest({purpose:'data',enabled:true,version:receipt.version,data_only:true});
+  const d=await filmSyncFlight;
+  if(key!==filmConsentKey()||filmLocalChoice()?.at!==receipt.at)return;
+  if(d?.data===true)filmStoreChoice({...receipt,pending:false},key);
+ }catch(e){
+  // Keep the explicit local choice. Retry only on the next entry/online event.
+ }finally{filmSyncing=false;filmSyncFlight=null;}
+}
+window.addEventListener('online',()=>{void filmSyncChoice()});
+window.addEventListener('pageshow',()=>{void filmSyncChoice()});
 function legalEvent(name,attempt=visit){if(!attempt)return Promise.resolve();return legalRequest({event:name,attempt}).catch(()=>{});}
 function legalEl(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;return e;}
-function legalButton(text,action,primary=false){const b=legalEl('button',text);b.type='button';b.className='legal-action'+(primary?' legal-primary':'');b.onclick=action;return b;}
+function legalButton(text,action,primary=false){const b=legalEl('button',text);if(text==='×')b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';b.type='button';b.className='legal-action'+(primary?' legal-primary':'');b.onclick=action;return b;}
 function legalLink(text,url){const a=legalEl('a',text);a.href=url;a.target='_blank';a.rel='noopener';a.onclick=e=>{e.preventDefault();openUrl(url)};return a;}
 function legalClose(record=true){legalChecking=false;if((record||declined)&&mode==='film'&&typeof stopClubFilmPreload==='function')stopClubFilmPreload();if(record&&mode==='film'&&!declined)legalEvent('dismissed');run++;continueFilm=null;if(filmBackdrop){filmBackdrop.remove();filmBackdrop=null;}if(modal){modal.close();modal.remove();modal=null;}}
-function legalDocumentUrl(p){return state?.marketing_materials?base+'/archive/2026-11-15-v1/'+(p==='ads'?'marketing':'consent')+'.html':base+'/archive/2026-11-15-mailing-v1/mailing.html';}
-function legalPurposes(){return state?.marketing_materials?['data','ads']:['data'];}
+function legalDocumentUrl(p){if(mode==='film')return base+'/archive/'+filmConsentVersion+'/consent.html';return state?.marketing_materials?base+'/archive/2026-11-15-v1/'+(p==='ads'?'marketing':'consent')+'.html':base+'/archive/2026-11-15-mailing-v1/mailing.html';}
+function legalPurposes(){if(mode==='film')return ['data'];return state?.marketing_materials?['data','ads']:['data'];}
 function legalGranted(p){return state?.marketing_materials?!!state[p]:!!state?.can_receive;}
-function legalMissingChoice(){return !choice.data||!!state?.marketing_materials&&!choice.ads;}
-function legalChoiceLabel(p){return p==='data'&&state?.marketing_materials?'Обработка персональных данных — согласен':label(p+'Check');}
-function legalRender(){if(!modal)return;modal.textContent='';const content=legalEl('div');content.className='legal-center-content';const head=legalEl('header');head.append(legalEl(mode==='film'?'p':'h2',label(mode==='film'?'filmBody':'title')),legalButton('×',()=>legalClose()));head.lastChild.setAttribute('aria-label',label('close'));content.append(head);if(mode!=='film')content.append(legalEl('p',label('notice')));
+function legalRender(){if(!modal)return;modal.textContent='';const content=legalEl('div');content.className='legal-center-content';const head=legalEl('header');head.append(mode==='film'?legalEl('p',label('filmBody')):legalEl('h2',label('title')),legalButton('×',()=>legalClose()));head.lastChild.setAttribute('aria-label',label('close'));content.append(head);if(mode!=='film')content.append(legalEl('p',label('notice')));
 if(mode==='film'){
-for(const p of legalPurposes()){const row=legalEl('div');row.className='legal-consent-row';const l=legalEl('label'),c=legalEl('input');c.type='checkbox';c.checked=choice[p];c.disabled=busy||!state;c.onchange=()=>{choice[p]=c.checked;modal.querySelector('[data-legal-watch]').disabled=busy||legalMissingChoice();};l.append(c,legalEl('span',legalChoiceLabel(p)));row.append(l,legalLink(label('read'),legalDocumentUrl(p)));content.append(row);}
-const watch=legalButton(label('watch'),legalAcceptFilm,true);watch.dataset.legalWatch='1';watch.disabled=busy||!state||legalMissingChoice();content.append(watch);const no=legalButton(label('decline'),legalRejectFilm);no.classList.add('legal-decline');no.disabled=busy||!state;content.append(no);
+for(const p of legalPurposes()){const terms=legalEl('p',label(p+'Check')+' ');terms.className='legal-consent-terms';terms.append(legalLink(label('read'),legalDocumentUrl(p)));content.append(terms);}
+const watch=legalButton(label('watch'),legalAcceptFilm,true);watch.dataset.legalWatch='1';watch.disabled=busy;content.append(watch);
 }else{
 for(const p of legalPurposes()){const section=legalEl('section');const row=legalEl('div');row.className='legal-setting-title';row.append(legalEl('h3',label(p)),legalEl('span',state?label(legalGranted(p)?'on':'off'):label('loading')));section.append(row,legalEl('p',label(p+'Body')),legalLink(label('read'),legalDocumentUrl(p)));const b=legalButton(label(legalGranted(p)?'no':'yes'),()=>legalSaveChoice(p,!legalGranted(p)),!legalGranted(p));b.disabled=busy||!state;section.append(b);content.append(section);}}
-const status=legalEl('p');status.id='legal-center-status';status.setAttribute('role','status');if(!state)status.textContent=label('loading');content.append(status);const foot=legalEl('footer');foot.append(legalLink(label('policy'),base+'/privacy.html'),legalLink(label('all'),base+'/index.html'));content.append(foot);modal.append(content);}
+const status=legalEl('p');status.id='legal-center-status';status.setAttribute('role','status');if(!state&&mode!=='film')status.textContent=label('loading');content.append(status);const foot=legalEl('footer');foot.append(legalLink(label('policy'),base+'/privacy.html'),legalLink(label('all'),base+'/index.html'));content.append(foot);modal.append(content);}
 function legalSaved(d){state=d;window.clubFilmLegalToken=d.film_token||'';validUntil=(d.can_receive??(d.data&&d.ads))?Date.now()+30000:0;}
-async function legalSaveChoice(p,on){if(busy||!state)return;const n=run;busy=true;legalRender();try{const d=await legalRequest(state.marketing_materials?{purpose:p,enabled:on,version:state.version}:{purpose:'mailing_bundle',enabled:on,version:state.mailing_version});if(n!==run)return;legalSaved(d);if(!on&&typeof filmHardStop==='function')filmHardStop();busy=false;legalRender();document.getElementById('legal-center-status').textContent=label('saved');}catch(e){if(n===run){busy=false;legalRender();document.getElementById('legal-center-status').textContent=e.message||label('error');}}finally{busy=false;}}
-async function legalAcceptFilm(){if(busy||!state||legalMissingChoice())return;busy=true;legalRender();const n=run;try{if(state.marketing_materials){for(const p of ['data','ads'])if(!state[p])legalSaved(await legalRequest({purpose:p,enabled:true,version:state.version}));}else if(!state.can_receive)legalSaved(await legalRequest({purpose:'mailing_bundle',enabled:true,version:state.mailing_version}));if(n!==run)return;legalEvent('accepted');try{const prior=sessionStorage.getItem('club_legal_pending');if(prior&&prior!==visit)legalEvent('accepted',prior);sessionStorage.removeItem('club_legal_pending');}catch(e){}const next=continueFilm;window.clubFilmAutoStart=true;legalClose(false);if(next)next();}catch(e){if(n===run){busy=false;legalRender();document.getElementById('legal-center-status').textContent=e.message||label('error');}}finally{busy=false;}}
+async function legalSaveChoice(p,on){if(busy||!state)return;const n=run;busy=true;legalRender();try{if(!on){filmClearChoice();if(filmSyncFlight)await filmSyncFlight.catch(()=>{});}const d=await legalRequest(state.marketing_materials?{purpose:p,enabled:on,version:state.version}:{purpose:'mailing_bundle',enabled:on,version:state.mailing_version});if(n!==run)return;legalSaved(d);if(!on)filmClearChoice();if(!on&&typeof filmHardStop==='function')filmHardStop();busy=false;legalRender();document.getElementById('legal-center-status').textContent=label('saved');}catch(e){if(n===run){busy=false;legalRender();document.getElementById('legal-center-status').textContent=e.message||label('error');}}finally{busy=false;}}
+function legalAcceptFilm(){
+ if(busy)return;
+ busy=true;
+ filmStoreChoice({version:filmConsentVersion,accepted:true,at:Date.now(),pending:true});
+ const next=continueFilm;
+ window.clubFilmAutoStart=true;
+ try{sessionStorage.removeItem('club_legal_pending');}catch(e){}
+ legalClose(false);busy=false;
+ // Keep the click gesture and show the public player even if all APIs are offline.
+ if(next)next();
+ void filmSyncChoice();
+}
 async function legalRejectFilm(){if(busy||!state)return;busy=true;legalRender();const n=run;try{legalSaved(await legalRequest({purpose:'mailing_bundle',enabled:false,version:state.mailing_version}));if(n!==run)return;declined=true;await legalEvent('declined');try{sessionStorage.setItem('club_legal_pending',visit);}catch(e){}legalClose(false);}catch(e){if(n===run){busy=false;legalRender();document.getElementById('legal-center-status').textContent=e.message||label('error');}}finally{busy=false;}}
 function legalShowModal(){
  if(mode==='film'){
@@ -46,27 +102,68 @@ async function legalOpen(kind='settings',next=null){
  if(kind==='film'){
   if(typeof prepareClubFilm==='function')prepareClubFilm();
   visit=crypto.randomUUID().replaceAll('-','');
-  if(window.ClubAppRescue)ClubAppRescue.mark('gate');
- }else legalShowModal();
+ }
+ legalShowModal();
+ if(kind==='film'){legalChecking=false;window.ClubAppRescue?.mark('gate');return;}
  try{
   const d=await legalRequest();if(n!==run)return;
+  if(!d||typeof d!=='object'||typeof d.can_receive!=='boolean'&&typeof d.data!=='boolean')throw new Error('Invalid legal state');
   legalSaved(d);choice={data:d.marketing_materials?d.data:(d.can_receive??(d.data&&d.ads)),ads:d.ads};
   if(kind==='film'&&(d.can_receive??(d.data&&d.ads))){
    const cb=continueFilm;legalClose(false);if(cb)cb();return;
   }
-  if(kind==='film'){legalShowModal();legalEvent('shown');}else legalRender();
+  legalRender();if(kind==='film'){window.ClubAppRescue?.mark('gate');legalEvent('shown');}
  }catch(e){
   if(n!==run)return;
+  try{window.__reportError?.('Не удалось проверить настройки согласия','stage=legal_choices; error='+(e?.name==='AbortError'?'timeout':'request_failed')+'; attempt='+(window.ClubClientDiagnostics?.parent()||'unknown'),'legal_check');}catch(_){}
   if(kind==='film'){
    // A network failure is not evidence that consent is missing.
-   if(typeof showToast==='function')showToast(label('error'));
+   document.getElementById('legal-center-status').textContent=label('error');
+   modal.querySelector('[data-legal-watch]').replaceWith(legalButton(label('retry'),()=>legalOpen(kind,next),true));
   }else{
    document.getElementById('legal-center-status').textContent=label('error');
    modal.querySelector('.legal-center-content').append(legalButton(label('retry'),()=>legalOpen(kind,next)));
   }
  }finally{if(n===run)legalChecking=false;}
 }
-window.openLegalCenter=()=>legalOpen();window.ensureClubFilmConsent=next=>{if(state&&(state.can_receive??(state.data&&state.ads))&&validUntil>Date.now())return true;if((legalChecking||modal)&&mode==='film')return false;legalOpen('film',next);return false;};
+// Data-only gate. Reuses the existing document/version and does not enable mailing.
+let dataConsentPromise=null,dataConsentDialog=null;
+window.ensureClubDataConsent=async function(entry={},checked=null){
+ let d;
+ try{d=checked||await legalRequest(entry);}catch(e){if(typeof showToast==='function')showToast('Не удалось проверить согласие. Попробуй открыть материал ещё раз.');return false;}
+ if(!d.lead_data_gate||d.data)return true;
+ if(d.data_declined){if(entry.lead_code&&typeof showToast==='function')showToast('Вы ранее отказались от обработки данных. Выбор можно изменить в разделе «Данные и рассылки».');return false;}
+ if(dataConsentPromise)return dataConsentPromise;
+ if(window.ClubAppRescue)ClubAppRescue.mark('gate');
+ if(typeof hideSplash==='function')hideSplash();
+ dataConsentPromise=new Promise(resolve=>{
+  const box=legalEl('dialog');box.id='lead-data-consent';box.className='legal-center';dataConsentDialog=box;
+  const body=legalEl('p',entry.lead_code?'Для получения материала нужно твоё согласие на обработку имени, юзернейма и ID аккаунта.':'Подтверди согласие на обработку имени, юзернейма и ID аккаунта.');
+  const doc=legalLink('Согласие на обработку персональных данных',base+'/archive/'+d.version+'/consent.html');
+  const owner=legalEl('p','ИП Кузнецов Денис Александрович. Оплаченный доступ и поддержка сохраняются независимо от ответа.');
+  const status=legalEl('p');status.setAttribute('role','status');
+  let saving=false,done=false;
+  const finish=value=>{if(done)return;done=true;box.close();box.remove();dataConsentDialog=null;dataConsentPromise=null;window.closeClubDataConsent=null;if(typeof appSyncNavigation==='function')appSyncNavigation();resolve(value);};
+  const save=async yes=>{if(saving)return;saving=true;accept.disabled=true;decline.disabled=true;close.disabled=true;status.textContent='Сохраняю выбор…';try{const saved=await legalRequest({purpose:'data',enabled:yes,version:d.version,data_only:true});legalSaved(saved);finish(yes&&saved.data);}catch(e){status.textContent='Не удалось сохранить выбор. Попробуй ещё раз.';saving=false;accept.disabled=false;decline.disabled=false;close.disabled=false;}};
+  const accept=legalButton('Даю согласие',()=>save(true),true),decline=legalButton('Не согласен',()=>save(false)),close=legalButton('×',()=>finish(false));close.setAttribute('aria-label','Закрыть');
+  const content=legalEl('div');content.className='legal-center-content';decline.classList.add('legal-decline');owner.className='legal-owner-note';const head=legalEl('header');head.append(body,close);const detail=legalEl('section');detail.className='legal-data-detail';detail.append(doc);content.append(head,detail,accept,decline,owner,status);box.append(content);box.addEventListener('cancel',e=>{e.preventDefault();if(!saving)finish(false)});
+  window.closeClubDataConsent=()=>{if(!saving)finish(false)};
+  document.body.append(box);box.showModal();if(typeof appSyncNavigation==='function')appSyncNavigation();
+ });
+ return dataConsentPromise;
+};
+
+// One account-level prompt; it never grants consent or interrupts an open film/dialog.
+let promptChecks=0,promptChecking=false;
+const promptTimer=setInterval(async()=>{
+ if(++promptChecks>120){clearInterval(promptTimer);return;}
+ if(filmLocalChoice()){clearInterval(promptTimer);return;}
+ if(promptChecking||document.hidden||typeof splashHidden==='undefined'||!splashHidden||!legalInitialAuth()||new URLSearchParams(location.search).has('view'))return;
+ if(legalChecking||modal||document.querySelector('dialog[open]')||document.querySelector('video:not([paused])')&&[...document.querySelectorAll('video')].some(v=>!v.paused))return;
+ promptChecking=true;const before=run;
+ try{const d=await legalRequest({claim_prompt:true});clearInterval(promptTimer);if(d.show_prompt&&before===run&&!legalChecking&&!modal){if(d.lead_data_gate){if(!d.data&&!d.data_declined)await window.ensureClubDataConsent({},d);}else if(!(d.can_receive??(d.data&&d.ads)))await legalOpen();}}catch(e){}finally{promptChecking=false;}
+},500);
+window.openLegalCenter=()=>legalOpen();window.ensureClubFilmConsent=next=>{if(filmLocalChoice()){void filmSyncChoice();return true;}if(state&&(state.can_receive??(state.data&&state.ads))&&validUntil>Date.now())return true;if((legalChecking||modal)&&mode==='film')return false;legalOpen('film',next);return false;};
 window.addEventListener('pagehide',()=>{let pending='';try{pending=sessionStorage.getItem('club_legal_pending')||'';}catch(e){}if(!pending||!identity)return;const body=JSON.stringify({...identity,event:'left',attempt:pending});try{navigator.sendBeacon(endpoint,new Blob([body],{type:'application/json'}));}catch(e){}});
 window.addEventListener('pageshow',()=>{let pending='';try{pending=sessionStorage.getItem('club_legal_pending')||'';}catch(e){}if(pending)legalEvent('returned',pending);});
 })();

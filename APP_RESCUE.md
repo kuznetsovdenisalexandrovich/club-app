@@ -745,3 +745,22 @@ No player/auth/rescue/consent behavior or server changes.
 2026-12-10 v784: profile failure includes the existing anonymous launch attempt and distinct reserve readiness failures (HTTP/code, decode, unready, network, timeout), without URLs or identities in transport facts. No new request, timeout extension or readiness bypass. Known owned unsigned /media/cards image in the zoom view receives at most one alternate-node retry while visible/online; signed/external URLs are unchanged, terminal errors stay visible and the loading label resets on a new open. Reproduced failed first route/recovered second and permanent failures in actual browser. Historical image key identifies prologue-ares-plus-full.jpg; historical profile930971341 remains unconfirmed at network/proxy layer. Audio key identifies sales_p04_l01_lecture 10-minute preview, decoded MP3 48k stereo; client Selectel probes failed while Railway succeeded. No inferred codec corruption or unauthorized expansion of the non-RF media route. Checklist restores all-card styling with a bounded inner scroller and continuation peek, preserving next-step emphasis and reduced motion.
 
 2026-12-10 v785: consent request has a hard15s deadline over session preparation and transport, with AbortController plus Promise.race. A wrapper ignoring abort cannot leave the modal indefinitely checking. Late auth cannot start a request; late results cannot continue film. No automatic replay of consent writes. A failed initial check replaces the disabled watch action with the existing manual retry action. The loading modal no longer marks gate ready; gate is marked only after a valid server choice state and actionable UI. Safe legal_check diagnostic includes anonymous attempt and timeout/request_failed only. Consent copy, versions, purposes and saving rules unchanged. Real inline script tested under stalled transport, late resolution, manual retry and close;16 error layouts and16 ordinary/data layouts light/dark320/390/768/1440. Telegram safe-area simulated, no physical iPhone test. Specific Instagram lead identity unknown; historical network cause unconfirmed.
+
+2026-12-10 v786: owner explicitly requested a local public-film button after the
+legal API still prevented a real lead from viewing the film. The film dialog
+renders immediately without legal session/settings reads. Explicit click stores
+a document-versioned local data choice per platform/account and continues the
+public player synchronously; close never grants. Reload uses that local choice;
+initializing the module alone never opens the film dialog. No paid access or
+server messaging permission is inferred from local storage. Background sync
+uses the existing idempotent data_only endpoint, only for the displayed data
+purpose, no advertising or mailing opt-in. Pending sync retries on entry/online,
+with a three-attempt page cap and no polling queue; no raw launch token stored.
+Manual server consent settings remain authoritative; revoke waits for an
+in-flight write and clears local permission. Storage failure keeps the choice
+in this tab, so a later reload may ask again. Public film endpoints/player and
+paid authorization unchanged. Inline and standalone legal implementation match.
+74 Node checks, 16 real HTML/CSS browser states (both themes,320/390/768/1440,
+web/TG-safe-area simulation), plus reload/account-switch in TG/VK/web. Blocking
+API fixture confirms click continues; this is not a physical iPhone test or
+a diagnosis of the historical network failure.
