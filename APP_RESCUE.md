@@ -680,3 +680,12 @@ No backend/bot changes. Legal policy work is reserved for the owner and lawyer.
 
 Remove the film consent «Не сейчас» button at the owner’s request.
 The existing close circle remains; accept/close handlers and backend rules unchanged.
+
+## 2026-12-10 — app-v773: automatic theme and appearance settings
+
+Resolve theme before first paint from existing manual preference, then Telegram
+colorScheme in Telegram, otherwise device preference. Only explicit controls save
+choices; auto follows host changes and foreground return. No network or startup
+wait added. Home-screen instructions retain their temporary dark presentation.
+Settings contain a scoped appearance selector; existing settings actions retained.
+No consent, payment, player, access or rescue behavior changes.

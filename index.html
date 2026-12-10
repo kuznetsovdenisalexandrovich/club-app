@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v772';
+window.CLUB_BUILD_ID = 'app-v773';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -3987,6 +3987,50 @@ if(window.ClubAppRescue)ClubAppRescue.mark('card_script');
      Теперь нужный SDK подгружается ПЕРЕД запуском, по признаку платформы, и
      с потолком ожидания (см. `loadPlatformSdk`). В MAX и в вебе не грузится
      ни один — там они не нужны. -->
+<script id="club-theme-controller">
+/* Resolve before first paint. Only deliberate choices write storage. */
+(function(root){
+  'use strict';
+  const key='club_app_theme', valid=v=>['auto','light','dark'].includes(v);
+  let preference='auto', held='', boundTelegram=null, media=null;
+  try{const saved=localStorage.getItem(key);if(valid(saved))preference=saved;}catch(e){}
+  try{media=root.matchMedia('(prefers-color-scheme: dark)');}catch(e){}
+  function telegram(){
+    const tg=root.Telegram?.WebApp;
+    return tg&&(tg.initData||(tg.platform&&tg.platform!=='unknown'))?tg:null;
+  }
+  function resolved(){
+    if(preference!=='auto')return preference;
+    const scheme=telegram()?.colorScheme;
+    return scheme==='dark'||scheme==='light'?scheme:(media?.matches?'dark':'light');
+  }
+  function apply(){
+    const theme=held||resolved();
+    document.documentElement.dataset.theme=theme;
+    document.documentElement.style.colorScheme=theme;
+    root.dispatchEvent(new CustomEvent('clubthemechange'));
+  }
+  function refresh(){
+    const tg=telegram();
+    if(tg&&tg!==boundTelegram){
+      try{boundTelegram?.offEvent?.('themeChanged',refresh);}catch(e){}
+      try{tg.onEvent('themeChanged',refresh);boundTelegram=tg;}catch(e){}
+    }
+    apply();
+  }
+  root.ClubTheme={
+    get preference(){return preference;},
+    get source(){return telegram()?'Telegram':'устройства';},
+    set(value){if(!valid(value))return;preference=value;try{localStorage.setItem(key,value);}catch(e){}refresh();},
+    refresh,
+    hold(theme){held=theme==='dark'?'dark':'light';apply();},
+    release(){held='';refresh();}
+  };
+  if(media){if(media.addEventListener)media.addEventListener('change',refresh);else media.addListener?.(refresh);}
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+  refresh();
+})(window);
+</script>
 <style>
 
 :root {
@@ -15673,13 +15717,75 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
   </div>
 </div>
 
+
+<style id="app-settings-appearance">
+#app-settings-overlay{box-sizing:border-box;padding:calc(var(--safe-top,env(safe-area-inset-top,0px)) + 12px) 12px max(12px,env(safe-area-inset-bottom));align-items:center}
+#app-settings-popup{box-sizing:border-box;display:flex;flex-direction:column;width:100%;max-width:480px;max-height:min(850px,100%);padding:0;border-radius:30px;border:1px solid var(--border);background:var(--bg2);color:var(--text);box-shadow:var(--sh-r,0 20px 70px #0004);overflow:hidden}
+#app-settings-popup .sched-popup-handle{flex-shrink:0;margin:12px auto 4px;opacity:.65}
+#app-settings-popup .sched-popup-header{flex-shrink:0;gap:12px;margin:0;padding:16px 22px 18px;border-bottom:1px solid var(--line)}
+#app-settings-popup .sched-popup-title{font:650 21px/1.2 var(--font-body,system-ui);letter-spacing:-.6px}
+#app-settings-popup .settings-close{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--card-bg);color:var(--text);box-shadow:var(--sh-sm);cursor:pointer}
+#app-settings-popup .settings-close svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.app-settings-content{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px;scrollbar-width:thin}
+.appearance-card{padding:18px;border:1px solid var(--border);border-radius:24px;background:var(--card-bg);box-shadow:var(--sh-sm)}
+.appearance-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.appearance-heading h3{margin:0;font:650 16px/1.3 var(--font-body,system-ui);letter-spacing:-.2px}
+.appearance-orbit{font-size:23px;line-height:1;color:var(--text-dim)}
+.theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.theme-option{position:relative;cursor:pointer;min-width:0}
+.theme-option input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.theme-option-face{display:block;padding:7px;border-radius:15px;border:1px solid var(--line);background:transparent;transition:background .15s,border-color .15s,box-shadow .15s}
+.theme-option input:checked+.theme-option-face{border-color:#9877bc;background:rgba(153,119,189,.13);box-shadow:0 0 0 1px rgba(153,119,189,.2)}
+.theme-option input:focus-visible+.theme-option-face{outline:2px solid #9877bc;outline-offset:3px}
+.theme-mini{display:block;position:relative;height:66px;overflow:hidden;border-radius:9px;border:1px solid #ffffff50;background:#e8dfd3;box-shadow:inset 0 1px 3px #0001}
+.theme-mini i{position:absolute;left:8px;top:10px;width:35%;height:4px;border-radius:4px;background:#a5917e}
+.theme-mini b{position:absolute;inset:23px 8px 17px;border-radius:5px;background:#f9f3ea;box-shadow:0 3px 6px #0001}
+.theme-mini em{position:absolute;left:8px;bottom:8px;width:50%;height:4px;border-radius:4px;background:#b499ce}
+.theme-mini-dark{background:#242237;border-color:#ffffff20}
+.theme-mini-dark i{background:#9e96b8}.theme-mini-dark b{background:#433e58}.theme-mini-dark em{background:#b499ce}
+.theme-mini-auto{background:linear-gradient(110deg,#e8dfd3 50%,#242237 50%)}
+.theme-mini-auto b{background:linear-gradient(110deg,#f9f3ea 50%,#433e58 50%)}
+.theme-option-caption{display:flex;align-items:center;justify-content:space-between;gap:2px;padding:9px 1px 2px;font:550 12px/1.3 var(--font-body,system-ui);white-space:nowrap}
+.theme-check{flex:0 0 12px;width:12px;height:12px;box-sizing:border-box;border:1px solid var(--text-faint);border-radius:50%}
+.theme-option input:checked+.theme-option-face .theme-check{border:3px solid #9877bc;background:var(--bg2)}
+#app-theme-hint{margin:13px 0 0;color:var(--text-dim);font:400 12px/1.45 var(--font-body,system-ui)}
+#app-settings-popup .sm-group-title{margin:24px 2px 10px;color:var(--text-dim);font-size:10px;letter-spacing:.11em}
+#app-settings-popup .sm-block{padding:4px 14px;border:1px solid var(--border);border-radius:20px;background:var(--card-bg);box-shadow:var(--sh-sm)}
+#app-settings-popup .sm-block>.lec-link-btn{box-sizing:border-box;min-height:48px;margin:0;padding:14px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:var(--text);box-shadow:none;text-align:left;font:500 13px/1.4 var(--font-body,system-ui)}
+#app-settings-popup .sm-block>.lec-link-btn:last-child{border-bottom:0}
+#app-settings-popup .sm-hint{margin:0;padding:0 0 14px;color:var(--text-dim);font-size:11.5px;line-height:1.5}
+[data-theme="dark"] #app-settings-popup{background:linear-gradient(145deg,#272338,#171523);border-color:#bba8da35}
+[data-theme="dark"] #app-settings-popup .appearance-card,[data-theme="dark"] #app-settings-popup .sm-block{background:#ffffff05;border-color:#c4afe422;box-shadow:inset 0 1px 0 #ffffff08,0 8px 22px #0002}
+@media(max-width:360px){#app-settings-overlay{padding-left:8px;padding-right:8px}.app-settings-content{padding:16px}#app-settings-popup .sched-popup-header{padding:14px 16px}#app-settings-popup .sched-popup-title{font-size:19px}.appearance-card{padding:14px}.theme-options{gap:6px}.theme-option-face{padding:5px}.theme-option-caption{font-size:11px}}
+@media(prefers-reduced-motion:reduce){.theme-option-face{transition:none}}
+</style>
+
 <div class="sched-popup-overlay" id="app-settings-overlay" onclick="if(event.target===this) closeAppSettingsPopup()">
-  <div class="sched-popup" id="app-settings-popup">
+  <div class="sched-popup" id="app-settings-popup" role="dialog" aria-modal="true" aria-labelledby="app-settings-title">
     <div class="sched-popup-handle"></div>
     <div class="sched-popup-header">
-      <div class="sched-popup-title">Настройки приложения</div>
-      <button class="icon-btn" onclick="closeAppSettingsPopup()">✕</button>
+      <div class="sched-popup-title" id="app-settings-title">Настройки приложения</div>
+      <button class="icon-btn settings-close" aria-label="Закрыть настройки" onclick="closeAppSettingsPopup()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </div>
+    <div class="app-settings-content">
+    <section class="appearance-card" aria-labelledby="appearance-title">
+      <div class="appearance-heading"><h3 id="appearance-title">Оформление</h3><span class="appearance-orbit" aria-hidden="true">◐</span></div>
+      <div class="theme-options" role="radiogroup" aria-labelledby="appearance-title" aria-describedby="app-theme-hint">
+        <label class="theme-option">
+          <input type="radio" name="app-theme" value="auto" onchange="if(this.checked)setAppTheme(this.value)">
+          <span class="theme-option-face"><span class="theme-mini theme-mini-auto" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-option-caption">Авто<span class="theme-check" aria-hidden="true"></span></span></span>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="app-theme" value="light" onchange="if(this.checked)setAppTheme(this.value)">
+          <span class="theme-option-face"><span class="theme-mini theme-mini-light" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-option-caption">Светлая<span class="theme-check" aria-hidden="true"></span></span></span>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="app-theme" value="dark" onchange="if(this.checked)setAppTheme(this.value)">
+          <span class="theme-option-face"><span class="theme-mini theme-mini-dark" aria-hidden="true"><i></i><b></b><em></em></span><span class="theme-option-caption">Тёмная<span class="theme-check" aria-hidden="true"></span></span></span>
+        </label>
+      </div>
+      <p id="app-theme-hint">По теме устройства</p>
+    </section>
     <!-- ⚠️ ТРИ ГРУППЫ ВМЕСТО ПЛОСКОГО СПИСКА ИЗ ВОСЬМИ ОДИНАКОВЫХ КНОПОК.
          Разные по смыслу вещи (вид приложения, уведомления, спасательные доступы)
          выглядели одинаково и читались подряд, как один длинный столбик -->
@@ -15709,6 +15815,7 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       <!-- Видна ТОЛЬКО в ВК и только тем, у кого телеграм ещё не привязан -->
       <button class="lec-link-btn access-btn" id="acc-tg-link" style="display:none" onclick="closeAppSettingsPopup();linkTelegramFromVk()" data-text="settings.tg_link">Подключить Telegram</button>
       <div class="sm-hint" id="acc-tg-link-hint" style="display:none" data-text="settings.tg_link_hint">Занятия идут и в Telegram. Кнопка откроет бота — он узнает тебя и сам выдаст вход в канал и чат.</div>
+    </div>
     </div>
   </div>
 </div>
@@ -17244,32 +17351,35 @@ function appSyncChrome(){
   const color=dark?'#222320':'#eee8df';
   try{tg.setHeaderColor(color);tg.setBackgroundColor(color);tg.setBottomBarColor?.(color);}catch(e){}
 }
-function toggleTheme(){
-  const html = document.documentElement;
-  const next = html.dataset.theme === 'light' ? 'dark' : 'light';
-  html.dataset.theme = next;
-  applyThemeIcon(next);
-  appSyncChrome();
-  try{ localStorage.setItem('club_app_theme', next); }catch(e){}
+function syncThemeSettings(){
+  const theme=window.ClubTheme;
+  if(!theme)return;
+  document.querySelectorAll('input[name="app-theme"]').forEach(el=>{el.checked=el.value===theme.preference;});
+  const hint=document.getElementById('app-theme-hint');
+  if(hint)hint.textContent=theme.preference==='auto'?'По теме '+theme.source:'Выбор сохранён на этом устройстве';
 }
+function setAppTheme(value){window.ClubTheme.set(value);}
+function toggleTheme(){
+  setAppTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+}
+function syncAppTheme(){
+  applyThemeIcon(document.documentElement.dataset.theme);
+  appSyncChrome();
+  syncThemeSettings();
+}
+window.addEventListener('clubthemechange',syncAppTheme);
 
 /* ══ ВЕРСИЯ СБОРКИ ═══════════════════════════════════════════════════════════
    ⚠️ ПРОСТАВЛЯЕТСЯ ПРИ КАЖДОЙ ВЫДАЧЕ. Без неё «выехал файл или нет» каждый раз
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v772 · 10.12.2026 Закрытие окна согласия';
+const APP_BUILD = 'v773 · 10.12.2026 Автоматическая тема';
 
-(function initTheme(){
-  /* ⚠️ СВЕТЛАЯ ПО УМОЛЧАНИЮ (25.08.2026). [stated] Denis: «все стартовые
-     экраны начинаются с тёмной темы — давай сделаем светлую по умолчанию».
-     Меняется ТОЛЬКО значение для тех, кто ещё не выбирал: у всех, кто хоть раз
-     переключал тему, выбор сохранён и останется прежним. */
-  let saved = 'light';
-  try{ saved = localStorage.getItem('club_app_theme') || 'light'; }catch(e){}
-  document.documentElement.dataset.theme = saved;
-  document.addEventListener('DOMContentLoaded', () => applyThemeIcon(saved));
-})();
+// SDK is inline before the controller; refresh also supports a late host bridge.
+window.ClubTheme.refresh();
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',syncAppTheme,{once:true});
+else syncAppTheme();
 let telegramId = null;
 let allLectures = [];
 
@@ -21109,6 +21219,7 @@ function homeAddBlock(key){
 }
 
 function openAppSettingsPopup(){
+  syncThemeSettings();
   document.getElementById('app-settings-overlay').classList.add('open');
   liteSyncButton();
   // ⚠️ СОСТАВ СЧИТАЕМ ПРИ ОТКРЫТИИ, А НЕ ОДИН РАЗ ПРИ СТАРТЕ: привязка телеграма
@@ -38805,8 +38916,7 @@ function proceedPastHomeScreenInstructions(){
   document.getElementById('web-add-home-screen-screen').style.display = 'none';
   // Возвращаем тему, которая была до этого экрана (см. её принудительное затемнение)
   if (addHomeThemeBefore){
-    document.documentElement.dataset.theme = addHomeThemeBefore;
-    applyThemeIcon(addHomeThemeBefore);
+    window.ClubTheme.release();
     addHomeThemeBefore = '';
   }
   proceedToWebLogin();
@@ -38865,8 +38975,7 @@ function startWebSession(){
      а картинки шагов нарисованы под тёмный фон. Выбор человека не затираем —
      запоминаем и возвращаем, когда экран уходит */
   addHomeThemeBefore = document.documentElement.dataset.theme || 'light';
-  document.documentElement.dataset.theme = 'dark';
-  applyThemeIcon('dark');
+  window.ClubTheme.hold('dark');
   document.getElementById('web-add-home-screen-screen').style.display = 'flex';
   hideSplash();
 }
@@ -39199,6 +39308,7 @@ try { liteApply(); liteBootStart(); } catch(e){}
 try { watchPlayerOverlays(); } catch(e){}
 
 loadPlatformSdk().then(async function(){
+  window.ClubTheme.refresh();
   // Consent and other late inline modules must exist before guest startup.
   if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
   /* ⚠️ СНАЧАЛА ТЕЛЕГРАМНАЯ НАСТРОЙКА, ПОТОМ ЗАПУСК. Порядок именно такой:
