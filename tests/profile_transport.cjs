@@ -17,3 +17,13 @@ test('inline and external RF transport stay identical',()=>{const s=fs.readFileS
 test('profile alert sanitizes all phase facts',()=>{const c={};vm.createContext(c);vm.runInContext(html.slice(html.indexOf('function profileTransportDetails('),html.indexOf('// One bounded retry')),c);const detail=c.profileTransportDetails({profileAttempts:[[{node:'selectel',phase:'headers',ms:5,http:200,url:'SECRET'},{node:'private',phase:'request'},{node:'timeweb',phase:'SECRET'}]]});assert(detail.includes('headers'));assert(!detail.includes('SECRET'));assert(!detail.includes('private'));});
 
 test('return restoration is sent only once to verified primary, never reserve',async()=>{const calls=[];const t=env(async(url,o)=>{calls.push(url);if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:true,node:'selectel',own_seq:1,peer_seq:1});throw new Error('lost response')});await assert.rejects(t.request('https://primary.test/nurture/offers/restore',{method:'POST',headers:{'Idempotency-Key':'return-test'},body:'{}'}));assert.equal(calls.filter(u=>u.includes('/nurture/offers/restore')).length,1);assert(!calls.some(u=>u.includes('reserve.test')));});
+
+for(const [reason,response] of [
+ ['readiness_http',()=>new Response('',{status:502})],
+ ['readiness_decode',()=>new Response('<html>bad proxy</html>')],
+ ['readiness_network',()=>{throw new TypeError('secret URL')}],
+ ['readiness_unready',()=>json({ready:false})]
+])test('reserve readiness retains '+reason+' without issuing unsafe fallback',async()=>{
+ let reads=0;const t=env(async(url,o)=>{if(url.endsWith('/rf/readiness'))return response();reads++;return pending(o.signal)});
+ await assert.rejects(t.request('https://primary.test/users/me?bootstrap=1'),e=>{assert(e.rfTrace.some(f=>f.phase===reason));assert(!JSON.stringify(e.rfTrace).includes('secret'));return true;});assert.equal(reads,1);
+});

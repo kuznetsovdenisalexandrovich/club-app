@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v783 -->
+<!-- FILE_VERSION: index-v784 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v783';
+window.CLUB_BUILD_ID = 'app-v784';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10597,18 +10597,13 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
 @media(max-width:360px){.ci-sheet:has(.ci-steps){padding:22px 14px 16px}.ci-steps .ci-step{gap:10px;padding:10px}.ci-steps .ci-step strong{font-size:13px}.ci-steps .ci-step small{font-size:11px}.ci-steps-heading{padding-right:52px}}
 </style>
 <style id="introduction-next-step">
-/* Keep finished steps quiet and focus the next available action. */
+/* Consistent cards; bounded list leaves a visible continuation. */
 .ci-sheet:has(.ci-steps){display:flex;flex-direction:column;overflow:hidden}
 .ci-sheet:has(.ci-steps) #ci-body{display:flex;flex-direction:column;min-height:0}
 .ci-steps-heading{flex:none}
-.ci-steps{overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:8px;margin:-8px;scrollbar-width:thin}
+.ci-steps{max-height:min(52dvh,420px);grid-auto-rows:max-content;overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:8px;margin:-8px;scrollbar-width:thin}
 .ci-steps .ci-step{flex:none;position:relative}
-.ci-steps .ci-step-done{grid-template-columns:20px minmax(0,1fr);padding:10px 12px;min-height:44px;border-radius:13px;background:transparent;box-shadow:none;border-color:transparent}
-.ci-steps .ci-step-done .ci-step-icon{width:20px;height:20px;background:transparent;border-radius:0}
-.ci-steps .ci-step-done strong{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ci-steps .ci-step-done small,.ci-steps .ci-step-done b{display:none}
 .ci-steps .ci-step-next:before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;border:1px solid #e4ab7880;box-shadow:0 0 12px #e6a66c35,inset 0 0 10px #edb67c15;opacity:.5;animation:ci-next-glow 3.6s ease-in-out infinite}
-[data-theme="dark"] .ci-steps .ci-step-done{background:transparent;border-color:transparent;box-shadow:none}
 [data-theme="dark"] .ci-steps .ci-step-next:before{border-color:#f6bf8c80;box-shadow:0 0 12px #e5a06030,inset 0 0 10px #edb67c12}
 @keyframes ci-next-glow{0%,100%{opacity:.35}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.ci-steps .ci-step-next:before{animation:none;opacity:.6}}
@@ -17099,17 +17094,18 @@ function createRFParallelTransport(config){
     }
     finally{done=true;clearTimeout(timer);if(parent)parent.removeEventListener('abort',abort);}
   }
-  const healthPending=[null,null];
+  const healthPending=[null,null],healthDetails=[null,null];
   function readiness(index){
     if(healthPending[index])return healthPending[index];
     healthPending[index]=(async()=>{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
       try{
         const r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal:controller.signal});
-        if(!r.ok)return null;
-        const d=await r.json();
+        if(!r.ok){healthDetails[index]={phase:'readiness_http',http:r.status};return null;}
+        let d;try{d=await r.json();}catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_decode',http:r.status};return null;}
+        healthDetails[index]={phase:'readiness_unready',http:r.status};
         return d.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq) ? d : null;
-      }catch(e){return null;}
+      }catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_network',http:0};return null;}
       finally{clearTimeout(timer);}
     })().finally(()=>{healthPending[index]=null;});
     return healthPending[index];
@@ -17164,6 +17160,7 @@ function createRFParallelTransport(config){
         fact(target,'readiness');
         const ready=await readiness(target);
         if(finished)return;
+        if(!ready&&healthDetails[target])fact(target,healthDetails[target].phase,healthDetails[target].http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
         send(target);
@@ -17577,7 +17574,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v783 · 10.12.2026 Шаги знакомства';
+const APP_BUILD = 'v784 · 10.12.2026 Карточки и диагностика';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -19853,7 +19850,7 @@ async function loadProfileData() {
       track(profileResponseReceived?'profile_render_failed':'profile_load_failed',category,status);
       const diagnostics=window.ClubClientDiagnostics;
       if(diagnostics){diagnostics.emit({attempt:diagnostics.parent(),kind:'transport',event:'failed',route:'unknown',http:status,error:errorName,outcome:status?'http':category==='timeout'?'timeout':category==='network'?'network':category==='invalid_response'?'decode':'unknown'});diagnostics.probe();}
-      if(typeof window.__reportError==='function')window.__reportError(profileResponseReceived?'Не удалось отобразить профиль':'Не удалось загрузить профиль','category='+category+'; error='+errorName+'; endpoint=users/me/bootstrap'+profileTransportDetails(e),status?'profile_http_'+status:'profile_'+category);
+      if(typeof window.__reportError==='function')window.__reportError(profileResponseReceived?'Не удалось отобразить профиль':'Не удалось загрузить профиль','category='+category+'; error='+errorName+'; endpoint=users/me/bootstrap; attempt='+(diagnostics?diagnostics.parent():'unknown')+profileTransportDetails(e),status?'profile_http_'+status:'profile_'+category);
     }
     const profileError=document.getElementById('sub-name');
     profileError.textContent='Не удалось загрузить профиль. ';
@@ -19864,7 +19861,7 @@ async function loadProfileData() {
 }
 
 function profileTransportDetails(error){
-  const allowed=new Set(['request','headers','body','readiness','readiness_failed','barrier','ready','aborted','network','caller_abort','deadline']);
+  const allowed=new Set(['request','headers','body','readiness','readiness_failed','readiness_http','readiness_decode','readiness_unready','readiness_timeout','readiness_network','barrier','ready','aborted','network','caller_abort','deadline']);
   const attempts=error&&(error.profileAttempts||[error.rfTrace]);
   if(!Array.isArray(attempts))return '';
   const safe=attempts.slice(0,2).map(rows=>Array.isArray(rows)?rows.slice(0,12).filter(x=>x&&['selectel','timeweb'].includes(x.node)&&allowed.has(x.phase)).map(x=>({node:x.node,phase:x.phase,ms:Math.max(0,Math.min(60000,Number(x.ms)||0)),http:Math.max(0,Math.min(599,Number(x.http)||0))})):[]);
@@ -43392,6 +43389,17 @@ function zoomReset(){
   zoomApply();
 }
 
+function cardImageFallbackUrl(value){
+  try{
+    const u=new URL(value,document.baseURI);
+    const primary='https://selectel-api.youselllikeagod-magazine.ru';
+    const reserve='https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net';
+    if(u.search||u.hash||u.username||u.password||!/^\/media\/cards\/[a-zA-Z0-9_.-]+\.(?:jpg|jpeg|png|webp)$/.test(u.pathname))return '';
+    if(!['https://api.youselllikeagod-magazine.ru',primary,reserve].includes(u.origin))return '';
+    return (u.origin===primary?reserve:primary)+u.pathname;
+  }catch(_){return '';}
+}
+
 function openCardZoom(url){
   if (!url) return;
   // Палец вёл карточку в сторону — это был свайп, а не тап. Без этой проверки
@@ -43407,9 +43415,14 @@ function openCardZoom(url){
   // Полная версия весит около полумегабайта — без индикатора выглядело бы
   // так, будто увеличение не сработало
   const load = document.getElementById('zoom-loading');
-  if (load) load.style.display = (img.src === url && img.complete) ? 'none' : '';
+  if (load){load.textContent='Загружаем…';load.style.display = (img.src === url && img.complete && img.naturalWidth) ? 'none' : '';}
   img.onload = function(){ if (load) load.style.display = 'none'; measureZoom(); };
-  img.onerror = function(){ if (load) load.textContent = 'Не удалось загрузить'; };
+  let recovered=false;
+  img.onerror = function(){
+    const fallback=!recovered&&!document.hidden&&navigator.onLine!==false&&ov.classList.contains('open')?cardImageFallbackUrl(img.src):'';
+    if(fallback){recovered=true;img.src=fallback;return;}
+    if(load){load.style.display='';load.textContent='Не удалось загрузить. Закрой и открой карту ещё раз.';}
+  };
   img.src = url;
 
   const hint = document.getElementById('zoom-hint');
@@ -48872,6 +48885,11 @@ window.ClubIntroduction = (function(){
     requestAnimationFrame(()=>{
       const list=document.querySelector('#ci-overlay .ci-steps'),target=list?.querySelector('.ci-step-next');
       if(target){const a=list.getBoundingClientRect(),b=target.getBoundingClientRect();list.scrollTop+=b.top-a.top+b.height/2-list.clientHeight/2;}
+      if(list&&list.scrollHeight>list.clientHeight+2){
+        const bottom=list.getBoundingClientRect().bottom-8;
+        const edge=Array.from(list.children).find(c=>c.getBoundingClientRect().bottom>=bottom);
+        if(edge){const rect=edge.getBoundingClientRect(),shown=bottom-rect.top;if(shown<20||shown>rect.height-18)list.scrollTop+=32-shown;}
+      }
     });
   }
   async function doStep(id){

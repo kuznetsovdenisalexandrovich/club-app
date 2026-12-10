@@ -41,17 +41,18 @@ function createRFParallelTransport(config){
     }
     finally{done=true;clearTimeout(timer);if(parent)parent.removeEventListener('abort',abort);}
   }
-  const healthPending=[null,null];
+  const healthPending=[null,null],healthDetails=[null,null];
   function readiness(index){
     if(healthPending[index])return healthPending[index];
     healthPending[index]=(async()=>{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
       try{
         const r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal:controller.signal});
-        if(!r.ok)return null;
-        const d=await r.json();
+        if(!r.ok){healthDetails[index]={phase:'readiness_http',http:r.status};return null;}
+        let d;try{d=await r.json();}catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_decode',http:r.status};return null;}
+        healthDetails[index]={phase:'readiness_unready',http:r.status};
         return d.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq) ? d : null;
-      }catch(e){return null;}
+      }catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_network',http:0};return null;}
       finally{clearTimeout(timer);}
     })().finally(()=>{healthPending[index]=null;});
     return healthPending[index];
@@ -106,6 +107,7 @@ function createRFParallelTransport(config){
         fact(target,'readiness');
         const ready=await readiness(target);
         if(finished)return;
+        if(!ready&&healthDetails[target])fact(target,healthDetails[target].phase,healthDetails[target].http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
         send(target);

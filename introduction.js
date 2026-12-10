@@ -66,6 +66,11 @@ window.ClubIntroduction = (function(){
     requestAnimationFrame(()=>{
       const list=document.querySelector('#ci-overlay .ci-steps'),target=list?.querySelector('.ci-step-next');
       if(target){const a=list.getBoundingClientRect(),b=target.getBoundingClientRect();list.scrollTop+=b.top-a.top+b.height/2-list.clientHeight/2;}
+      if(list&&list.scrollHeight>list.clientHeight+2){
+        const bottom=list.getBoundingClientRect().bottom-8;
+        const edge=Array.from(list.children).find(c=>c.getBoundingClientRect().bottom>=bottom);
+        if(edge){const rect=edge.getBoundingClientRect(),shown=bottom-rect.top;if(shown<20||shown>rect.height-18)list.scrollTop+=32-shown;}
+      }
     });
   }
   async function doStep(id){
