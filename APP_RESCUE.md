@@ -689,3 +689,12 @@ choices; auto follows host changes and foreground return. No network or startup
 wait added. Home-screen instructions retain their temporary dark presentation.
 Settings contain a scoped appearance selector; existing settings actions retained.
 No consent, payment, player, access or rescue behavior changes.
+
+## 2026-12-10 — app-v774: profile and directory visual review
+
+Profile uses existing god-signs PNG attribute sprite. Premium glass pulse is CSS
+opacity only, three cycles; hidden views pause and lite/reduced-motion disable it.
+Directory has a search row, spaced section controls, compact previews and original
+profile navigation/access. Full profiles retain complete text. Neutral close
+controls and theme-aware PDF export sheet; checkout render spacing only.
+No player, legal, billing or access logic changed.
