@@ -59,9 +59,14 @@ window.ClubIntroduction = (function(){
   }
   async function steps(){
     if(!active()&&!await ciLoad())return;
-    const ordered=state.steps.slice(),plan=ordered.findIndex(s=>s.action==='plan'),home=ordered.findIndex(s=>s.action==='home');
+    const ordered=state.steps.filter(s=>!['channel','chat'].includes(s.action)),plan=ordered.findIndex(s=>s.action==='plan'),home=ordered.findIndex(s=>s.action==='home');
     if(plan>=0&&home>=0&&plan>home){const item=ordered.splice(plan,1)[0];ordered.splice(home,0,item);}
-    ciShow('<div class="ci-steps-heading"><div class="ci-eyebrow">Необязательно · в любом порядке</div><h2>Знакомство с клубом</h2></div><div class="ci-steps">'+ordered.map(s=>'<button class="ci-step '+(s.done?'ci-step-done':'ci-step-todo')+'" data-ci="step" data-id="'+esc(s.id)+'"><span class="ci-step-icon" aria-hidden="true">'+(s.done?'<svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>':'<svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>')+'</span><span class="ci-step-copy"><strong>'+esc(s.title)+'</strong><small>'+esc(s.description)+'</small></span><b>'+(s.done?'Готово':'+'+s.reward)+'</b></button>').join('')+'</div>');
+    const next=ordered.find(s=>!s.done);
+    ciShow('<div class="ci-steps-heading"><div class="ci-eyebrow">Необязательно · в любом порядке</div><h2>Знакомство с клубом</h2></div><div class="ci-steps">'+ordered.map(s=>'<button class="ci-step '+(s.done?'ci-step-done':'ci-step-todo')+(s===next?' ci-step-next':'')+'" title="'+esc(s.title)+'" aria-label="'+esc(s.title+(s.done?' — выполнено':''))+'" data-ci="step" data-id="'+esc(s.id)+'"><span class="ci-step-icon" aria-hidden="true">'+(s.done?'<svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>':'<svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>')+'</span><span class="ci-step-copy"><strong>'+esc(s.title)+'</strong><small>'+esc(s.description)+'</small></span><b>'+(s.done?'Готово':'+'+s.reward)+'</b></button>').join('')+'</div>');
+    requestAnimationFrame(()=>{
+      const list=document.querySelector('#ci-overlay .ci-steps'),target=list?.querySelector('.ci-step-next');
+      if(target){const a=list.getBoundingClientRect(),b=target.getBoundingClientRect();list.scrollTop+=b.top-a.top+b.height/2-list.clientHeight/2;}
+    });
   }
   async function doStep(id){
     const s=state.steps.find(x=>x.id===id);if(!s)return;
