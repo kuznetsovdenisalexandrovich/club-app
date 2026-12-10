@@ -725,3 +725,19 @@ access-diagnostics.js is an independent inline script AFTER rescue and BEFORE SD
 The admin-only report separates client claims from verified TG/VK/session identities. It records auth/profile/guest/paywall transitions, HTTP status, API host, observed ID and member/paused evidence. Session reasons include expired/revoked/invalid_signature. Raw signatures, tokens, URLs, contacts and error strings are never persisted. The entry session token remains only in current page memory for verifying rejection if normal auth has already removed localStorage. No access/payment/consent changes. Capability only allows bounded writes and is NOT proof of identity.
 
 Admin: POST /access-diagnostics/cases {user_id}, GET /access-diagnostics/cases/{case_id}. For an unrecognized device, the initial personalized link is necessary; subsequent reloads in the same browser are captured until expiry. Old app builds, missing HTML or an unreachable collector cannot be diagnosed from absence of records alone.
+
+2026-12-10 v781: stream tile images use native lazy loading and async decoding.
+Previously a single image error set visibility:hidden permanently; a successful
+later load did not reset it. One visible/online retry per element, capped at12
+per page, restores visibility on load. One shared IntersectionObserver exists
+only while failures are pending; no polling or image requests in hidden/offline
+screens. Removed/replaced elements are discarded. Own static images get a fresh
+retry URL; external signed URLs remain unchanged. Actual browser HTTP200 with
+truncated PNG reproduces the old blank tile and the new successful decode;
+permanent404/corrupt200 stop after two requests, title remains usable. Native
+hidden-library test makes zero image requests until opened. Existing grouped
+image fade is exercised. This does not establish why historical attempt
+3643198d-016a-4a4c-b74e-2492515223f3 failed: retained ring has only boot; historical
+HTTP200/hidden fact cannot distinguish an interrupted body, decoder failure or
+page lifecycle. Current public PNG matches local bytes and all chunk CRCs.
+No player/auth/rescue/consent behavior or server changes.

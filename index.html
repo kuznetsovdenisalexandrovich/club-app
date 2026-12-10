@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v780 -->
+<!-- FILE_VERSION: index-v781 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v780';
+window.CLUB_BUILD_ID = 'app-v781';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17530,7 +17530,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v780 · 10.12.2026 Диагностика входа';
+const APP_BUILD = 'v781 · 10.12.2026 Восстановление обложек';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -29389,6 +29389,75 @@ async function copyInviteText(text){
   }
 }
 
+// Stream covers: one recovery per element, at most 12 per page. No polling.
+// A hidden/offline screen must not turn a failed cover into background traffic.
+var streamCoverRecovery;
+function streamCoverFailed(img){
+  img.style.visibility = 'hidden';
+  if (!streamCoverRecovery) {
+    const seen = new WeakSet(), pending = new Map();
+    let budget = 12, observer;
+    function forget(node){
+      const state = pending.get(node);
+      if (state && state.timer) clearTimeout(state.timer);
+      pending.delete(node);
+      if (observer) observer.unobserve(node);
+      if (!pending.size && observer) { observer.disconnect(); observer = null; }
+    }
+    function eligible(node){
+      if (document.hidden || navigator.onLine === false || !node.isConnected) return false;
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 &&
+        r.top < window.innerHeight && r.left < window.innerWidth;
+    }
+    function resume(){
+      pending.forEach((state, node) => {
+        if (!node.isConnected || node.getAttribute('src') !== state.src) { forget(node); return; }
+        if (state.timer || !eligible(node)) return;
+        state.timer = setTimeout(() => {
+          state.timer = null;
+          if (!node.isConnected || node.getAttribute('src') !== state.src) { forget(node); return; }
+          if (!eligible(node)) return;
+          forget(node);
+          let src = state.src;
+          try {
+            const url = new URL(src, document.baseURI);
+            // Bypass a cached incomplete 200 only for our static images;
+            // external signed URLs must keep their exact parameters.
+            if (url.origin === location.origin && /\/images\//.test(url.pathname)) {
+              url.searchParams.set('cover_retry', String(Date.now())); src = url.href;
+            }
+          } catch (_) {}
+          node.src = src;
+        }, 800);
+      });
+    }
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    // Older WebViews without IntersectionObserver still recover on scrolling.
+    if (!window.IntersectionObserver) window.addEventListener('scroll', resume, {passive:true,capture:true});
+    streamCoverRecovery = {
+      loaded: forget,
+      failed(node){
+        forget(node);
+        if (seen.has(node) || budget <= 0 || !node.getAttribute('src')) return;
+        seen.add(node); budget--;
+        pending.set(node, {src:node.getAttribute('src'), timer:null});
+        if (window.IntersectionObserver) {
+          if (!observer) observer = new IntersectionObserver(resume);
+          observer.observe(node);
+        }
+        resume();
+      }
+    };
+  }
+  streamCoverRecovery.failed(img);
+}
+function streamCoverLoaded(img){
+  if (streamCoverRecovery) streamCoverRecovery.loaded(img);
+  img.style.visibility = '';
+}
+
 async function loadStreams() {
   const el = document.getElementById('streams-row');
   const watchLaterTile = `
@@ -29432,8 +29501,8 @@ async function loadStreams() {
     const streams = await streamsPromise;
     el.insertAdjacentHTML('beforeend', streams.map(s => `
       <div class="stream-tile fade-rise" onclick="openStream(${jsArg(s.stream_key)})">
-        <img class="stream-tile-img" ${s.image_url ? `src="${escapeHtml(s.image_url)}"` : 'style="visibility:hidden" data-nofade'} alt=""
-             onerror="this.style.visibility='hidden'">
+        <img class="stream-tile-img" loading="lazy" decoding="async" ${s.image_url ? `src="${escapeHtml(s.image_url)}"` : 'style="visibility:hidden" data-nofade'} alt=""
+             onload="streamCoverLoaded(this)" onerror="streamCoverFailed(this)">
         <div class="stream-tile-title">${escapeHtml(s.title || s.stream_key)}</div>
       </div>
     `).join(''));
