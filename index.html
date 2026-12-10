@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v779 -->
+<!-- FILE_VERSION: index-v780 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v779';
+window.CLUB_BUILD_ID = 'app-v780';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -252,6 +252,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
    platform='vk';launch=raw;target=(/^[A-Za-z0-9_-]+$/.test(location.hash.slice(1))?location.hash.slice(1):'')||query.get('startapp')||params.get('vk_ref')||'';
    botUrl='https://vk.me/club232119632';return true;
   });
+  if(/^ad_/.test(target))target='';
   if(/^vkjoin_/.test(target))target='vk_access';
   if(!/^[A-Za-z0-9_-]{0,160}$/.test(target))target='';
   disabled=query.has('view');
@@ -410,6 +411,70 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
  arm();
 })(window,document);
 
+
+
+</script>
+<script>
+/* ACCESS_DIAGNOSTICS_V1: opt-in, bounded, never participates in access decisions. */
+(function(w,d){
+ 'use strict';
+ var key='club_access_diagnostics_v1', ticket='', expiry=0, events=[], sends=0, timer=null, busy=false, began=Date.now();
+ var nativeFetch=w.fetch&&w.fetch.bind(w), attempt=w.crypto&&w.crypto.randomUUID?w.crypto.randomUUID():'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'.replace(/x/g,function(){return Math.floor(Math.random()*16).toString(16);}), context=function(){return {};};
+ var pattern=/^[a-f0-9]{12}_[a-f0-9]{32}$/;
+ function arm(value){
+  if(!pattern.test(value||''))return;
+  if(ticket!==value){ticket=value;expiry=Date.now()+72*3600000;try{localStorage.setItem(key,JSON.stringify({ticket:ticket,expires:expiry}));}catch(ignore){}}
+ }
+ function route(raw){if(/^ad_/.test(raw||'')){arm(raw.slice(3));if(!events.length)snapshot('entry','boot');return '';}return raw;}
+ try{
+  var stored=JSON.parse(localStorage.getItem(key)||'null');
+  if(stored&&stored.expires>Date.now()&&stored.expires<=Date.now()+72*3600000&&pattern.test(stored.ticket)){ticket=stored.ticket;expiry=stored.expires;}
+  else if(stored)localStorage.removeItem(key);
+  var q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1));
+  arm(q.get('access_probe'));
+  route(q.get('startapp')||h.get('tgWebAppStartParam')||new URLSearchParams(h.get('tgWebAppData')||'').get('start_param')||location.hash.slice(1).split('&')[0]);
+  if(q.has('access_probe')){var url=new URL(location.href);url.searchParams.delete('access_probe');history.replaceState(null,'',url.href);}
+ }catch(ignore){}
+ var entryToken='';try{if(ticket)entryToken=localStorage.getItem('club_session_token')||'';}catch(ignore){}
+ function native(){
+  var h=new URLSearchParams(location.hash.slice(1)),tg=w.Telegram&&w.Telegram.WebApp;
+  var tgData=tg&&tg.initData||h.get('tgWebAppData')||'',vk='';
+  [location.search,location.hash].some(function(part){var raw=(part||'').replace(/^[#?]/,'');if(raw.indexOf('?')>=0)raw=raw.slice(raw.indexOf('?')+1);var p=new URLSearchParams(raw);if(p.get('vk_user_id')&&p.get('sign')){vk=raw;return true;}return false;});
+  var user;try{user=JSON.parse(new URLSearchParams(tgData).get('user')||'null');}catch(ignore){}
+  return {tg_data:tgData,vk_query:vk,native_tg:positive(user&&user.id),native_vk:positive(new URLSearchParams(vk).get('vk_user_id')),platform:tgData?'tg':vk?'vk':'web'};
+ }
+ function positive(id){return Number.isSafeInteger(Number(id))&&Number(id)>0?Number(id):null;}
+ function snapshot(stage,reason,fields){
+  if(!ticket||expiry<Date.now()||events.length>=32)return;
+  var c={};try{c=context()||{};}catch(ignore){}
+  var r={seq:events.length+1,ms:Math.min(86400000,Date.now()-began),stage:stage,reason:reason,http:0,observed_id:null,found:null,member:null,paused:null};
+  fields=Object.assign({},c,fields||{});
+  ['found','member','paused'].forEach(function(k){if(typeof fields[k]==='boolean')r[k]=fields[k];});
+  if(fields.observed_id!=null&&Number.isSafeInteger(Number(fields.observed_id)))r.observed_id=Number(fields.observed_id);
+  if(Number.isInteger(fields.http)&&fields.http>=0&&fields.http<=599)r.http=fields.http;
+  r.api_host=/^(primary|reserve)$/.test(fields.api_host)?fields.api_host:'unknown';
+  events.push(r);if(!timer&&!busy&&sends<8)timer=setTimeout(flush,1500);
+ }
+ function flush(){
+  if(timer)clearTimeout(timer);timer=null;
+  if(!ticket||expiry<Date.now()||!events.length||busy||sends>=8||!nativeFetch)return;
+  var n=native(),c={};try{c=context()||{};}catch(ignore){}
+  var token='';try{token=localStorage.getItem('club_session_token')||'';}catch(ignore){}
+  var sessionSource=token?'current':entryToken?'entry':'none';
+  var headers={'Content-Type':'application/json'};if(token||entryToken)headers['X-Session-Token']=token||entryToken;
+  var payload=Object.assign(n,{ticket:ticket,attempt:attempt,build:w.CLUB_BUILD_ID,standalone:!!(w.navigator.standalone||(w.matchMedia&&w.matchMedia('(display-mode: standalone)').matches)),session_present:!!token,session_source:sessionSource,events:events.slice()});
+  var ctrl=new AbortController(),timeout=setTimeout(function(){ctrl.abort();},6000),sent=events.length;
+  busy=true;sends++;
+  // Match the app API host using a fixed first-party allowlist; no peer race.
+  var origin=c.api_host==='reserve'?'https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net':'https://selectel-api.youselllikeagod-magazine.ru';
+  nativeFetch(origin+'/access-diagnostics/record',{method:'POST',headers:headers,credentials:'include',body:JSON.stringify(payload),keepalive:true,signal:ctrl.signal}).then(function(r){if(r.status===404||r.status===429){ticket='';try{localStorage.removeItem(key);}catch(ignore){}}}).catch(function(){}).then(function(){clearTimeout(timeout);busy=false;if(events.length>sent&&sends<8&&!timer)timer=setTimeout(flush,1500);});
+ }
+ w.ClubAccessDiagnostics={record:snapshot,route:route,configure:function(fn){context=fn;},flush:flush};
+ if(!events.length)snapshot('entry','boot');
+ w.addEventListener('pagehide',function(){snapshot('closed','manual');flush();});
+ d.addEventListener('visibilitychange',function(){if(d.hidden){snapshot('hidden','manual');flush();}});
+})(window,document);
+/* END_ACCESS_DIAGNOSTICS_V1 */
 </script>
 <script>
 /* Inline critical card defaults; source: card-motion.js. Verified by startup tests. */
@@ -17465,7 +17530,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v779 · 10.12.2026 Проверка доступа';
+const APP_BUILD = 'v780 · 10.12.2026 Диагностика входа';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -19543,6 +19608,7 @@ async function loadProfileData() {
   if (!telegramId) return;
   let profileResponseReceived=false;
   const requestedProfileId=String(telegramId);
+  window.ClubAccessDiagnostics?.record('profile','request',{observed_id:telegramId});
   try {
     const u = await requestProfileBootstrap(`${API_URL}/users/me?telegram_id=${telegramId}&bootstrap=1`);
     if(String(telegramId)!==requestedProfileId)return;
@@ -19553,6 +19619,7 @@ async function loadProfileData() {
     // Access is server evidence, independent of optional profile rendering.
     isPaused=!!u.found&&!!u.paused;
     isMember=!!u.found&&!!u.is_member&&!isPaused;
+    window.ClubAccessDiagnostics?.record('profile',!u.found?'not_found':isPaused?'paused':isMember?'member':'nonmember',{observed_id:telegramId,found:u.found,member:!!u.is_member,paused:!!u.paused});
     pausedUntil=u.paused_until||'';
     markProfileReady();
     if(typeof u.found==='boolean'&&window.ClubAppRescue)ClubAppRescue.mark('profile');
@@ -19735,6 +19802,7 @@ async function loadProfileData() {
       const status=Math.max(0,Math.min(599,Number(e&&e.status)||0));
       const category=status?'http':e&&e.code==='invalid_response'?'invalid_response':e&&e.name==='AbortError'?'timeout':!profileResponseReceived&&e&&e.name==='TypeError'?'network':profileResponseReceived?'render':'unknown';
       const errorName=/^(TypeError|ReferenceError|SyntaxError|RangeError|AbortError|Error)$/.test(e&&e.name||'')?e.name:'unknown';
+      window.ClubAccessDiagnostics?.record('profile',category==='invalid_response'?'unknown':category,{observed_id:telegramId,http:status});
       track(profileResponseReceived?'profile_render_failed':'profile_load_failed',category,status);
       const diagnostics=window.ClubClientDiagnostics;
       if(diagnostics){diagnostics.emit({attempt:diagnostics.parent(),kind:'transport',event:'failed',route:'unknown',http:status,error:errorName,outcome:status?'http':category==='timeout'?'timeout':category==='network'?'network':category==='invalid_response'?'decode':'unknown'});diagnostics.probe();}
@@ -35133,6 +35201,7 @@ function showFunnelScreen(){
     if (shellHidden && typeof enterDemoMode === 'function') enterDemoMode({deferContent:true});
   }
   if(!window.ensureClubFilmConsent||!ensureClubFilmConsent(showFunnelScreen))return;
+  window.ClubAccessDiagnostics?.record('guest',isMember?'member':telegramId?'nonmember':'missing');
   /* ⚠️ ПЛЕЕР СТАВИМ СРАЗУ (14.08.2026). Свой постер с кнопкой был нужен, пока
      я собирался запускать фильм командой — тогда наш клик имел смысл. Теперь
      запускает сам плеер (ради звука), и наш постер стал лишним нажатием перед
@@ -36151,6 +36220,7 @@ function dismissAccessRecovery(){
   if(accessRecoveryMode==='session')exitDemoToLogin();
 }
 function openAccessRecovery(mode,failed){
+  window.ClubAccessDiagnostics?.record('recovery',failed?'auth_failed':'profile_pending');
   ++accessRecoverySerial;accessRecoveryMode=mode;
   document.getElementById('paywall-overlay').classList.remove('open');
   document.getElementById('access-recovery-overlay').classList.add('open');
@@ -36175,6 +36245,7 @@ function openPaywall(){
     openAccessRecovery('profile');return;
   }
   if (isPaused){ openPauseSheet(); return; }   // v427: второй подписки на паузе не продаём
+  window.ClubAccessDiagnostics?.record('paywall',appDemoMode?'demo':telegramId?'nonmember':'missing');
   document.getElementById('paywall-login').hidden=!!currentPlatform();
   document.getElementById('paywall-overlay').classList.add('open');
   track('paywall_hit');
@@ -36193,6 +36264,7 @@ function startStoragePollOnce(){
    участник в демо видел бы свою карту участника вместо гостевой */
 var appDemoMode = false;
 function enterDemoMode(options){
+  window.ClubAccessDiagnostics?.record('guest','demo');
   if(window.ClubAppRescue)ClubAppRescue.mark('guest');
   appDemoMode = true;
   // Карта за тест могла закэшироваться до входа в демо — участницкой
@@ -38023,11 +38095,13 @@ async function startTgSessionFallback(){
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data: data })
     });
+    window.ClubAccessDiagnostics?.record('auth',r.ok?'ok':'http',{http:r.status});
     const d = await r.json().catch(() => ({}));
     if (r.ok && d.found){
       tgAuthWhy = '';
       if (d.session_token) rememberSessionToken(d.session_token);
       telegramId = Number(d.telegram_id) || d.telegram_id;
+      window.ClubAccessDiagnostics?.record('identity','tg',{observed_id:telegramId});
       flushPendingAttribution();
       startApp();
       return true;
@@ -38039,6 +38113,7 @@ async function startTgSessionFallback(){
       ? ('сервер не нашёл участника' + (d.detail ? ': ' + d.detail : ''))
       : ('сервер ответил ' + r.status + (d.detail ? ': ' + d.detail : ''));
   } catch(e){
+    window.ClubAccessDiagnostics?.record('auth',e&&e.name==='AbortError'?'timeout':'network');
     /* сюда попадает обрыв сети и заблокированный запрос — самая частая
        причина разового сбоя на мобильном интернете */
     try{window.ClubNonrf?.show(e)}catch(ignore){}
@@ -38097,14 +38172,17 @@ async function startMaxSession(){
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data: maxLaunchData() })
     });
+    window.ClubAccessDiagnostics?.record('auth',r.ok?'ok':'http',{http:r.status});
     const data = await r.json().catch(() => ({}));
     if (r.ok && data.found){
       if (data.session_token) rememberSessionToken(data.session_token);
       telegramId = Number(data.telegram_id) || data.telegram_id;
+      window.ClubAccessDiagnostics?.record('identity','max',{observed_id:telegramId});
       startApp();
       return true;
     }
-  } catch(e){}
+  } catch(e){
+    window.ClubAccessDiagnostics?.record('auth',e&&e.name==='AbortError'?'timeout':'network');}
   return false;   // не узнали — обычный вход по телефону, привязка случится сама
 }
 
@@ -38133,14 +38211,17 @@ async function startVkSession(){
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: vkLaunchQuery() })
     });
+    window.ClubAccessDiagnostics?.record('auth',r.ok?'ok':'http',{http:r.status});
     const data = await r.json().catch(() => ({}));
     if (r.ok && data.found){
       if (data.session_token) rememberSessionToken(data.session_token);
       telegramId = Number(data.telegram_id) || data.telegram_id;
+      window.ClubAccessDiagnostics?.record('identity','vk',{observed_id:telegramId});
       startApp();
       return true;
     }
-  } catch(e){try{window.ClubNonrf?.show(e)}catch(ignore){}} finally {clearTimeout(timer);}
+  } catch(e){
+    window.ClubAccessDiagnostics?.record('auth',e&&e.name==='AbortError'?'timeout':'network');try{window.ClubNonrf?.show(e)}catch(ignore){}} finally {clearTimeout(timer);}
   return false;
 }
 
@@ -38969,17 +39050,20 @@ async function proceedToWebLogin(recoverySerial){
      присылает ссылку, и человек сразу внутри, без телефона и кода */
   if (await webLinkLogin()) return;
   const hadSession=!!savedSessionToken();
+  window.ClubAccessDiagnostics?.record('auth','request');
   try {
     if (freshGuestDebug) throw new Error('свежий гость: сессию не пробуем');
     const r = await fetch(`${API_URL}/auth/me`, {
       credentials: 'include', headers: sessionHeaders(),
     });
+    window.ClubAccessDiagnostics?.record('auth',r.ok?'ok':'http',{http:r.status});
     if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
     if (r.ok) {
       const data = await r.json();
       if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
       if(!data.telegram_id)throw new Error('Invalid session response');
       telegramId = Number(data.telegram_id) || data.telegram_id;
+      window.ClubAccessDiagnostics?.record('identity','web',{observed_id:telegramId});
       // Сервер мог выдать новый токен — запоминаем, если пришёл
       rememberSessionToken(data.session_token);
       appDemoMode=false;
@@ -38997,6 +39081,7 @@ async function proceedToWebLogin(recoverySerial){
     }else throw new Error('Session temporarily unavailable');
   } catch (e) {
     if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
+    window.ClubAccessDiagnostics?.record('auth','network');
     if(!freshGuestDebug){openAccessRecovery('session',true);hideSplash();return;}
   }
   // Настройки нужны ДО показа экрана: от них зависит, спрашивать код или пускать по номеру
@@ -44111,7 +44196,12 @@ function sendSellerTouch(){
   track('seller_touch', sellerTouch.bot + '|' + sellerTouch.step);
 }
 
+window.ClubAccessDiagnostics?.configure(function(){return {api_host:API_URL.includes('selectel-api.')?'primary':API_URL.includes('twc1.net')?'reserve':'unknown',observed_id:telegramId,member:isMember,paused:isPaused,found:financeProfile&&String(financeProfile.id)===String(telegramId)?financeProfile.found:null};});
 function appStartParamRaw(){
+  const raw=appStartParamUnfiltered();
+  return window.ClubAccessDiagnostics?window.ClubAccessDiagnostics.route(raw):raw;
+}
+function appStartParamUnfiltered(){
   // Внутри Telegram
   try {
     const p = window.Telegram?.WebApp?.initDataUnsafe?.start_param;

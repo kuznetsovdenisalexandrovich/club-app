@@ -717,3 +717,11 @@ session recovery. Real CSS/markup inspected in both themes at320/390/768/1440,
 web and TG safe-area simulation; native Back closes the recovery through the
 existing layer dispatcher. Not a physical test of Maria's Android device.
 Rollback: revert this frontend release to edb9586/app-v778. No data migration.
+
+
+## app-v780: targeted access evidence
+access-diagnostics.js is an independent inline script AFTER rescue and BEFORE SDK. No marker means no diagnostic requests or timers. ad_<capability> is normalized to an empty business/rescue route; it NEVER grants access. Browser access_probe is removed from the URL after capture. Marker expires in 72 hours; server permits 6 launches per case, client 32 events and 8 uploads per launch. No interval polling, startup awaits or external dependencies.
+
+The admin-only report separates client claims from verified TG/VK/session identities. It records auth/profile/guest/paywall transitions, HTTP status, API host, observed ID and member/paused evidence. Session reasons include expired/revoked/invalid_signature. Raw signatures, tokens, URLs, contacts and error strings are never persisted. The entry session token remains only in current page memory for verifying rejection if normal auth has already removed localStorage. No access/payment/consent changes. Capability only allows bounded writes and is NOT proof of identity.
+
+Admin: POST /access-diagnostics/cases {user_id}, GET /access-diagnostics/cases/{case_id}. For an unrecognized device, the initial personalized link is necessary; subsequent reloads in the same browser are captured until expiry. Old app builds, missing HTML or an unreachable collector cannot be diagnosed from absence of records alone.
