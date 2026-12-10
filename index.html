@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v775';
+window.CLUB_BUILD_ID = 'app-v776';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4623,7 +4623,7 @@ body.onboarding-bar-visible header{margin-bottom:106px}
 .points-value{font-family:var(--disp);font-weight:700;font-size:44px;line-height:1;color:var(--warm)}
 .points-caption{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint);margin-top:6px}
 .points-hint{font-size:12.5px;color:var(--text-dim);line-height:1.5;margin-top:12px}
-.sm-slider-row{margin-top:14px}
+.sm-slider-row{margin:18px 0 16px;padding:8px 0;min-height:36px;display:flex;align-items:center}
 /* ══ ПОЛЗУНОК — ТОТ ЖЕ МАТЕРИАЛ, ЧТО И БАР УРОВНЯ ═════════════
    Был голый `accent-color` — то есть системный ползунок браузера,
    разный на каждой платформе и чужой остальному приложению.
@@ -4631,7 +4631,7 @@ body.onboarding-bar-visible header{margin-bottom:106px}
    общего селектора нет, а склейка через запятую убивает правило
    целиком в обоих браузерах.
    Заполнение слева рисуется градиентом по `--p` — процент ставит JS. */
-.sm-slider{width:100%;height:9px;margin:0;-webkit-appearance:none;appearance:none;
+.sm-slider{display:block;flex:1;min-width:0;width:100%;height:20px;margin:0;-webkit-appearance:none;appearance:none;
   background:transparent;cursor:pointer}
 .sm-slider::-webkit-slider-runnable-track{height:9px;border-radius:6px;
   background:linear-gradient(90deg,var(--warm) 0%,var(--warm) var(--p,0%),
@@ -4655,10 +4655,12 @@ body.onboarding-bar-visible header{margin-bottom:106px}
              #d8cec2 var(--p,0%),#d8cec2 100%);
   box-shadow:inset 4px 5px 9px rgba(100,78,60,.16),inset -4px -4px 8px rgba(255,255,255,.55)}
 [data-theme="light"] .sm-slider::-moz-range-track{background:#d8cec2}
+[data-theme] .sm-slider::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--slider-fill,var(--warm)) 0%,var(--slider-fill,var(--warm)) var(--p,0%),var(--card2) var(--p,0%),var(--card2) 100%)}
+[data-theme] .sm-slider::-moz-range-progress{background:var(--slider-fill,var(--warm))}
 .sm-slider-row{position:relative}
 .sm-slider-cap{position:absolute;top:-4px;bottom:12px;width:2px;background:var(--warm);opacity:.65;pointer-events:none}
 .sm-slider-cap span{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:700;color:var(--warm);white-space:nowrap}
-.sm-slider-value{font-size:13px;color:var(--text);text-align:center;margin-top:8px}
+.sm-slider-value{line-height:1.55;overflow-wrap:anywhere;font-size:13px;color:var(--text);text-align:center;margin-top:8px}
 .reward-item{display:flex;align-items:center;gap:14px;padding:16px 4px;border-bottom:1px solid var(--line)}
 .reward-item:last-child{border-bottom:none}
 .reward-item.locked{opacity:.5}
@@ -17436,7 +17438,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v775 · 10.12.2026 Условия скидки';
+const APP_BUILD = 'v776 · 10.12.2026 Ползунки скидки';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -43349,7 +43351,12 @@ function smSliderFill(el){
   const min = Number(el.min || 0), max = Number(el.max || 100);
   const v = Number(el.value || 0);
   const pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
-  el.style.setProperty('--p', pct.toFixed(1) + '%');
+  el.style.setProperty('--p', Math.max(0,Math.min(100,pct)).toFixed(1) + '%');
+  const stops=[[44,179,107],[224,190,53],[238,135,49],[224,69,69]];
+  const severity=el.id==='cf-less-slider' ? 100-pct : pct;
+  const position=Math.max(0,Math.min(1,severity/100))*3, index=Math.min(2,Math.floor(position)), mix=position-index;
+  const rgb=stops[index].map((value,i)=>Math.round(value+(stops[index+1][i]-value)*mix));
+  el.style.setProperty('--slider-fill', `rgb(${rgb.join(',')})`);
 }
 
 /* ⚠️ ЗНАК ПО ИМЕНИ, А НЕ «МОЙ». Прежняя функция всегда брала бога из
