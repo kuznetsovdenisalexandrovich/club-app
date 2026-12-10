@@ -669,3 +669,9 @@ Restore original film consent labels (including permission statement, «Усло
 «Разрешить и смотреть», «Не сейчас»); remove added heading. Consent text is
 plain full-width text without checkbox/border. Data-only gate also has no heading.
 Consent requests, refusal and close behavior, launch, routes and media unchanged.
+
+## 2026-12-10 — app-v771: presentation only
+
+Owner clarified scope: remove mailing wording from the film consent statement;
+keep existing consent and messaging rules, requests, buttons and handlers.
+No backend/bot changes. Legal policy work is reserved for the owner and lawyer.
