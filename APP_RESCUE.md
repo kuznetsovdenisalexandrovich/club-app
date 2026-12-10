@@ -764,3 +764,24 @@ paid authorization unchanged. Inline and standalone legal implementation match.
 web/TG-safe-area simulation), plus reload/account-switch in TG/VK/web. Blocking
 API fixture confirms click continues; this is not a physical iPhone test or
 a diagnosis of the historical network failure.
+
+
+2026-12-11 — independent startup acknowledgement route (app787 / bot312)
+Normal rescue still uses authenticated RF bot transport. A verified response now
+returns a purpose-bound opaque HMAC capability for this attempt, valid for24h.
+Railway /app-rescue-ack accepts only token, ready/closed and sequence, forwards
+once to the HA-selected RF bot, and returns success only after durable RF commit.
+No Telegram/VK identity, launch signature, profile, content URL, or user text is
+sent through this relay. It neither creates attempts nor invokes delivery.
+RF /content/app-rescue/ack preserves terminal sequence ordering and claimed
+sending/handled outcomes. Replays are harmless; expired/forged tokens rejected.
+Ready uses a single bounded relay fallback after1.5s or a direct transport error;
+healthy ready sends no extra request. Closed starts both routes immediately with
+keepalive, no preflight, SDK or module import. Eight relay calls/page maximum,
+8s deadline, no stored capability, worker or new polling. A successful relay
+stops remaining direct retries. Plain browser and unsigned launches unchanged.
+Requires receipt of at least one authenticated response for this attempt; cannot
+prove recovery when HTML/JS never executes, browser kills all work, or both routes
+fail. TSPU/carrier blocking remains a hypothesis, not a confirmed diagnosis.
+Bot312 must be on bothRF targets and Railway endpoint verified before app787.
+Rollback app787 first; earlier clients ignore ack_token. No database migration.

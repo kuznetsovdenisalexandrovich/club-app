@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v786 -->
+<!-- FILE_VERSION: index-v787 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v786';
+window.CLUB_BUILD_ID = 'app-v787';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -294,13 +294,36 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   if(r){diagQueue.push(r);persistDiagnostics();}
  }
  w.addEventListener('online',scheduleDiagnostics);
+ // One opaque acknowledgement route, independent of SDK/main/non-RF modules.
+ // It can only suppress an existing watchdog, never request delivery.
+ var ackToken='',ackAttempt='',ackPending=null,ackSends=0;
+ function relayAck(item){
+  if(!item||item.sent||item.done||item.payload.attempt!==attempt||item.payload.seq!==sequence)return;
+  item.needed=true;
+  if(ackAttempt!==attempt||!ackToken||ackSends>=8)return;
+  item.sent=true;ackSends++;
+  var ctrl=w.AbortController?new AbortController():null;
+  var timeout=setTimeout(function(){if(ctrl)ctrl.abort();},8000);
+  nativeFetch('https://club-bot-production-2b38.up.railway.app/app-rescue-ack',{
+   method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',
+   body:JSON.stringify({token:ackToken,event:item.payload.event,seq:item.payload.seq}),
+   keepalive:true,signal:ctrl?ctrl.signal:undefined
+  }).then(function(r){if(!r.ok)throw Error('ack');return r.json();}).then(function(data){
+   if(data&&data.status==='recorded')item.done=true;
+  }).catch(function(){}).then(function(){clearTimeout(timeout);});
+ }
  function signal(event,reason){
   if(disabled||!nativeFetch||!signedLaunch())return Promise.resolve(null);
   evidence('startup',event);
   var requestAttempt=attempt;
   var payload={launch:signedLaunch(),platform:platform,attempt:attempt,target:target,event:event,seq:++sequence,reason:reason||'',marks:Object.keys(marks),stage_ms:Object.assign({},stageTimes),elapsed_ms:Math.min(86400000,Math.max(0,Date.now()-startedAt)),build:window.CLUB_BUILD_ID};
   if(w.ClubClientDiagnostics&&w.ClubClientDiagnostics.resources)payload.resources=w.ClubClientDiagnostics.resources();
-  var tries=0;
+  var tries=0,terminal=(event==='ready'||event==='closed')?{payload:payload,done:false,sent:false,needed:false}:null,ackTimer=null;
+  if(terminal){
+   ackPending=terminal;
+   if(event==='closed')relayAck(terminal);
+   else ackTimer=setTimeout(function(){relayAck(terminal);},1500);
+  }
   function sendAttempt(){
    tries++;
    var began=Date.now(),http=0,responseReason='',timedOut=false;
@@ -311,6 +334,11 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
    return (w.ClubNonrf&&w.ClubNonrf.active()?w.ClubNonrf.request:nativeFetch)(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),keepalive:true,signal:ctrl?ctrl.signal:undefined});
   }
   return send().then(function(r){if(r.status===422&&!legacySchema){legacySchema=true;return send();}return r;}).then(function(r){http=r.status||200;try{var value=r.headers&&r.headers.get('X-Club-Rescue-Reason');if(/^(maintenance_busy|maintenance_halted)$/.test(value||''))responseReason=value;}catch(e){}if(!r.ok){var err=new Error('rescue_signal');err.retryable=r.status===429||r.status>=500;throw err;}return r.json();}).then(function(data){
+   if(terminal){terminal.done=true;if(ackTimer)clearTimeout(ackTimer);}
+   if(data&&requestAttempt===attempt&&/^[a-f0-9]{40}\.[a-f0-9]{64}$/.test(data.ack_token||'')){
+    ackToken=data.ack_token;ackAttempt=requestAttempt;
+    if(ackPending&&ackPending.needed)relayAck(ackPending);
+   }
    recordTransport(payload,tries,began,http,'ok',responseReason);scheduleDiagnostics();
    if(data&&requestAttempt===attempt){
     if((platform==='tg'&&/^https:\/\/t\.me\/youselllikeagod_bot\?start=apprescue_[A-Za-z0-9_-]{20,32}$/.test(data.bot_url||''))||(platform==='vk'&&/^https:\/\/vk\.me\/club[0-9]+$/.test(data.bot_url||''))){botUrl=data.bot_url;if(botLink)botLink.href=botUrl;}
@@ -328,14 +356,16 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
    }
    return data;
   }).catch(function(err){
+   if(terminal&&(!err||err.retryable!==false))relayAck(terminal);
+   else if(terminal){terminal.done=true;if(ackTimer)clearTimeout(ackTimer);}
    recordTransport(payload,tries,began,http,timedOut?'timeout':http?(http>=400?'http':'decode'):'network',responseReason);
    evidence('transport',event,{http:http,duration:Date.now()-began,outcome:timedOut?'timeout':http?(http>=400?'http':'decode'):'network'});
    try{if(w.ClubClientDiagnostics)w.ClubClientDiagnostics.probe();}catch(e){}
    // A busy restore/state barrier can reject a healthy page's acknowledgement.
    // Retry only terminal observations, never delivery requests. Same seq/body;
    // newer state or a different target invalidates every outstanding retry.
-   if((event==='ready'||event==='closed')&&tries<3&&(!err||err.retryable!==false)&&requestAttempt===attempt&&payload.seq===sequence){
-    setTimeout(function(){if(requestAttempt===attempt&&payload.seq===sequence)sendAttempt();},tries===1?1250:3000);
+   if((event==='ready'||event==='closed')&&!(terminal&&terminal.done)&&tries<3&&(!err||err.retryable!==false)&&requestAttempt===attempt&&payload.seq===sequence){
+    setTimeout(function(){if(requestAttempt===attempt&&payload.seq===sequence&&!(terminal&&terminal.done))sendAttempt();},tries===1?1250:3000);
    }
    if(statusNode)statusNode.textContent='Сервис сейчас не отвечает. Перезагрузи страницу или открой бота.';
    return null;

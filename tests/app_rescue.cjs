@@ -1,20 +1,20 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
 const first=html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1];
-function setup({signed=true,fetchFailure=false,hidden=false,vk=false,legacy=false,reply=null,diagReply=null,storage=null}={}){
- const timers=new Map(),events={},docEvents={},calls=[],nodes=[],diagCalls=[];let id=0;
+function setup({signed=true,fetchFailure=false,hidden=false,vk=false,legacy=false,reply=null,diagReply=null,storage=null,ackReply=null,ackToken=false}={}){
+ const timers=new Map(),events={},docEvents={},calls=[],nodes=[],diagCalls=[],ackCalls=[];let id=0;
  const create=tag=>({tag,style:{},children:[],textContent:'',setAttribute(){},appendChild(n){this.children.push(n);return n;},remove(){this.removed=true;}});
  const root=create('html'),body=create('body');
  const d={body,documentElement:root,hidden:hidden,createElement:tag=>{const n=create(tag);nodes.push(n);return n;},addEventListener:(e,f)=>docEvents[e]=f};
  const w={location:{hash:signed?'#tgWebAppData='+encodeURIComponent('auth_date=1&user=%7B%22id%22%3A123%7D&start_param=film'):'',search:'?startapp=film',reload(){}},
   crypto:{randomUUID:()=> '12345678-abcd-1234-abcd-123456789abc'},
-  fetch:async(url,opts)=>{if(url.endsWith('/health')||url==='https://kuznetsovdenisalexandrovich-club-bot-9e57.twc1.net/')return {ok:true,json:async()=>({service:'club-bot',role:'main',db_ok:true})};if(fetchFailure)throw Error('offline');const data=JSON.parse(opts.body);if(url.endsWith('/diagnostics')){diagCalls.push(data);return diagReply?diagReply(data):{ok:true,json:async()=>({status:'recorded',stored:data.records.length,discarded:0})};}calls.push(data);if(reply)return reply(data);if(legacy&&('stage_ms' in data||data.marks.includes('html')))return {ok:false,status:422};return {ok:true,json:async()=>({status:data.event==='failed'?'sent':'boot',kind:'video',bot_url:'https://t.me/youselllikeagod_bot?start=apprescue_abcdefghijklmnopqrstuvwx'})};},
+  fetch:async(url,opts)=>{if(url.endsWith('/app-rescue-ack')){ackCalls.push({url,opts,data:JSON.parse(opts.body)});return ackReply?ackReply():{ok:true,json:async()=>({status:'recorded'})};}if(url.endsWith('/health')||url==='https://kuznetsovdenisalexandrovich-club-bot-9e57.twc1.net/')return {ok:true,json:async()=>({service:'club-bot',role:'main',db_ok:true})};if(fetchFailure)throw Error('offline');const data=JSON.parse(opts.body);if(url.endsWith('/diagnostics')){diagCalls.push(data);return diagReply?diagReply(data):{ok:true,json:async()=>({status:'recorded',stored:data.records.length,discarded:0})};}calls.push(data);if(reply)return reply(data);if(legacy&&('stage_ms' in data||data.marks.includes('html')))return {ok:false,status:422};return {ok:true,json:async()=>({ack_token:ackToken?'a'.repeat(40)+'.'+'b'.repeat(64):'',status:data.event==='failed'?'sent':'boot',kind:'video',bot_url:'https://t.me/youselllikeagod_bot?start=apprescue_abcdefghijklmnopqrstuvwx'})};},
   addEventListener:(e,f)=>events[e]=f};
  if(storage)w.localStorage=storage;
  if(vk){w.location.hash='#film';w.location.search='?vk_user_id=123&sign=synthetic&vk_ref=other';}
  Object.assign(w,{window:w,document:d,URL,AbortController,URLSearchParams,Promise,Math,location:w.location,setTimeout:(f,ms)=>{timers.set(++id,{f,ms});return id;},clearTimeout:id=>timers.delete(id)});
  vm.createContext(w);vm.runInContext(first,w);
- return {w,d,calls,diagCalls,nodes,timers,events,docEvents,async deadline(){const t=[...timers.values()].find(t=>t.ms===35000);assert(t);t.f();await flush();}};
+ return {w,d,calls,diagCalls,ackCalls,nodes,timers,events,docEvents,async deadline(){const t=[...timers.values()].find(t=>t.ms===35000);assert(t);t.f();await flush();}};
 }
 async function flush(){for(let i=0;i<40;i++)await Promise.resolve();}
 test('rescue is inline and runs before dependencies',()=>{assert.match(first,/APP_RESCUE_V1/);assert(html.indexOf('APP_RESCUE_V1')<html.indexOf('/* Inline critical card defaults;'));});
@@ -139,4 +139,41 @@ test('content snapshot retains terminal retry after a lost shell-ready',async()=
  s.w.ClubAppRescue.mark('content');await flush();reject=false;
  for(const t of [...s.timers.values()].filter(t=>t.ms===1250))t.f();await flush();
  assert.equal(s.calls.at(-1).event,'ready');assert(s.calls.at(-1).marks.includes('content'));
+});
+
+const ackCapability='a'.repeat(40)+'.'+'b'.repeat(64);
+function tokenReply(data){return {ok:true,status:200,json:async()=>({status:data.event,ack_token:ackCapability})};}
+test('lost ready uses independent opaque route, never forwards launch or delivery',async()=>{
+ const s=setup({reply:d=>{if(d.event==='ready')throw Error('blocked');return tokenReply(d);}});await flush();
+ s.w.ClubAppRescue.mark('gate');await flush();assert.equal(s.ackCalls.length,1);
+ assert.deepEqual(Object.keys(s.ackCalls[0].data).sort(),['event','seq','token']);
+ assert.equal(s.ackCalls[0].data.event,'ready');assert.equal(s.ackCalls[0].opts.credentials,'omit');
+ assert.equal(s.ackCalls[0].opts.keepalive,true);assert.match(s.ackCalls[0].opts.headers['Content-Type'],/^text\/plain/);
+ assert(!JSON.stringify(s.ackCalls).includes('auth_date'));
+ fireTimer(s,1250);await flush();assert.equal(s.ackCalls.length,1);
+});
+test('healthy ready adds no relay request; closed uses both before WebView disappears',async()=>{
+ const s=setup({ackToken:true});await flush();s.w.ClubAppRescue.mark('gate');await flush();
+ assert.equal(s.ackCalls.length,0);s.events.pagehide();assert.equal(s.ackCalls.length,1);await flush();
+ assert(s.calls.some(d=>d.event==='closed'));assert.equal(s.ackCalls[0].data.event,'closed');
+});
+test('slow main ready is hedged without waiting for its eight second timeout',async()=>{
+ const s=setup({reply:d=>d.event==='ready'?new Promise(()=>{}):tokenReply(d)});await flush();
+ s.w.ClubAppRescue.mark('gate');fireTimer(s,1500);await flush();assert.equal(s.ackCalls.length,1);
+});
+test('late boot receipt releases pending closed, but never a superseded target',async()=>{
+ let resolve;const s=setup({reply:d=>d.event==='boot'?new Promise(r=>resolve=()=>r(tokenReply(d))):new Promise(()=>{})});
+ await flush();s.events.pagehide();assert.equal(s.ackCalls.length,0);resolve();await flush();assert.equal(s.ackCalls.length,1);
+ const t=setup({ackToken:true});await flush();t.w.ClubAppRescue.target('meeting_123');t.events.pagehide();
+ assert.equal(t.ackCalls.length,1);await flush();assert.equal(t.ackCalls.length,2);
+});
+test('no token, unsigned, failed and authorization rejection never use relay',async()=>{
+ const s=setup({reply:d=>d.event==='ready'?{ok:false,status:401}:tokenReply(d)});await flush();s.w.ClubAppRescue.mark('gate');await flush();assert.equal(s.ackCalls.length,0);
+ const f=setup({ackToken:true});await flush();await f.deadline();assert.equal(f.ackCalls.length,0);
+ const u=setup({signed:false,ackToken:true});u.events.pagehide();await flush();assert.equal(u.ackCalls.length,0);
+});
+test('relay unavailable cannot create a loop or claim a film send',async()=>{
+ const s=setup({ackToken:true,ackReply:()=>{throw Error('relay offline')}});await flush();
+ for(let i=0;i<20;i++){s.events.pagehide();await flush();}
+ assert.equal(s.ackCalls.length,8);assert(!s.nodes.some(n=>n.textContent.includes('уже отправлено')));
 });
