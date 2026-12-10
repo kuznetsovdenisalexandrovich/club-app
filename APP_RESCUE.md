@@ -662,3 +662,10 @@ No authentication, access enforcement, consent, media or rescue rules removed.
 Dismiss buttons use centered SVG circles; original handlers retained.
 Validation: 56 startup/rescue/profile/payment checks; isolated real renderers
 at 390/1024/1440 in both themes.
+
+## 2026-12-10 — app-v770: restore original consent wording
+
+Restore original film consent labels (including permission statement, «Условия»,
+«Разрешить и смотреть», «Не сейчас»); remove added heading. Consent text is
+plain full-width text without checkbox/border. Data-only gate also has no heading.
+Consent requests, refusal and close behavior, launch, routes and media unchanged.
