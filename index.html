@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v784 -->
+<!-- FILE_VERSION: index-v785 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v784';
+window.CLUB_BUILD_ID = 'app-v785';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17574,7 +17574,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v784 · 10.12.2026 Карточки и диагностика';
+const APP_BUILD = 'v785 · 10.12.2026 Проверка согласия';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -48586,7 +48586,14 @@ let legalChecking=false;
 let filmBackdrop=null,modal=null,state=null,busy=false,run=0,mode='settings',continueFilm=null,identity=null,sessionPromise=null,validUntil=0,visit='',declined=false,choice={data:false,ads:false};
 function legalInitialAuth(){if(isInsideVk())return {platform:'vk',launch:vkLaunchQuery()};const launch=window.Telegram?.WebApp?.initData||new URLSearchParams(tgLaunchData()).get('tgWebAppData')||'';return launch?{platform:'tg',launch}:null;}
 async function legalAuth(){const known=legalInitialAuth();if(known){identity=known;return known;}if(identity?.platform==='web')return identity;if(!sessionPromise)sessionPromise=(async()=>{let token='';try{token=localStorage.getItem('club_legal_web')||'';}catch(e){}const d=await apiRequest('https://bot.youselllikeagod-magazine.ru/content/legal-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})},15000);try{localStorage.setItem('club_legal_web',d.token);}catch(e){}identity={platform:'web',launch:d.token};return identity;})().finally(()=>sessionPromise=null);return sessionPromise;}
-async function legalRequest(body={}){return apiRequest(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...await legalAuth(),...body})},15000);}
+async function legalRequest(body={}){
+ const controller=new AbortController();let timer;
+ // Bound the complete operation, including session/transport preparation.
+ // Aborting fetch alone cannot release a wrapper stuck before its fetch call.
+ const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new DOMException('Legal request timed out','AbortError'));},15000);});
+ const request=(async()=>{const auth=await legalAuth();if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');return apiRequest(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...auth,...body})},15000);})();
+ try{return await Promise.race([request,deadline]);}finally{clearTimeout(timer);}
+}
 function legalEvent(name,attempt=visit){if(!attempt)return Promise.resolve();return legalRequest({event:name,attempt}).catch(()=>{});}
 function legalEl(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;return e;}
 function legalButton(text,action,primary=false){const b=legalEl('button',text);if(text==='×')b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';b.type='button';b.className='legal-action'+(primary?' legal-primary':'');b.onclick=action;return b;}
@@ -48623,22 +48630,23 @@ async function legalOpen(kind='settings',next=null){
  if(kind==='film'){
   if(typeof prepareClubFilm==='function')prepareClubFilm();
   visit=crypto.randomUUID().replaceAll('-','');
-  if(window.ClubAppRescue)ClubAppRescue.mark('gate');
  }
  legalShowModal();
  try{
   const d=await legalRequest();if(n!==run)return;
+  if(!d||typeof d!=='object'||typeof d.can_receive!=='boolean'&&typeof d.data!=='boolean')throw new Error('Invalid legal state');
   legalSaved(d);choice={data:d.marketing_materials?d.data:(d.can_receive??(d.data&&d.ads)),ads:d.ads};
   if(kind==='film'&&(d.can_receive??(d.data&&d.ads))){
    const cb=continueFilm;legalClose(false);if(cb)cb();return;
   }
-  legalRender();if(kind==='film')legalEvent('shown');
+  legalRender();if(kind==='film'){window.ClubAppRescue?.mark('gate');legalEvent('shown');}
  }catch(e){
   if(n!==run)return;
+  try{window.__reportError?.('Не удалось проверить настройки согласия','stage=legal_choices; error='+(e?.name==='AbortError'?'timeout':'request_failed')+'; attempt='+(window.ClubClientDiagnostics?.parent()||'unknown'),'legal_check');}catch(_){}
   if(kind==='film'){
    // A network failure is not evidence that consent is missing.
    document.getElementById('legal-center-status').textContent=label('error');
-   modal.querySelector('.legal-center-content').append(legalButton(label('retry'),()=>legalOpen(kind,next)));
+   modal.querySelector('[data-legal-watch]').replaceWith(legalButton(label('retry'),()=>legalOpen(kind,next),true));
   }else{
    document.getElementById('legal-center-status').textContent=label('error');
    modal.querySelector('.legal-center-content').append(legalButton(label('retry'),()=>legalOpen(kind,next)));
