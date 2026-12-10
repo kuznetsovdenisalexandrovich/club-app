@@ -675,3 +675,8 @@ Consent requests, refusal and close behavior, launch, routes and media unchanged
 Owner clarified scope: remove mailing wording from the film consent statement;
 keep existing consent and messaging rules, requests, buttons and handlers.
 No backend/bot changes. Legal policy work is reserved for the owner and lawyer.
+
+## 2026-12-10 — app-v772: single dismiss control
+
+Remove the film consent «Не сейчас» button at the owner’s request.
+The existing close circle remains; accept/close handlers and backend rules unchanged.
