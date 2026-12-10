@@ -698,3 +698,22 @@ Directory has a search row, spaced section controls, compact previews and origin
 profile navigation/access. Full profiles retain complete text. Neutral close
 controls and theme-aware PDF export sheet; checkout render spacing only.
 No player, legal, billing or access logic changed.
+
+
+## 2026-12-10 — app-v779: unknown access is not a guest
+
+Protected routes that reach openPaywall before an identity-bound profile arrives
+now show a bounded profile check/retry, not a purchase. Concurrent profile loads
+share one in-flight request per identity; validated membership is assigned before
+optional rendering. Invalid membership fields remain unknown. A late response
+after close/account change cannot reopen the gate. Confirmed guests and paused
+accounts retain existing server rules; no content authorization is bypassed.
+Browser auth/me network/5xx errors preserve the saved token and show recovery;
+only401 clears it. An expired saved session opens login instead of the guest film.
+Successful login resets demo mode. Browser paywall offers the existing member login.
+No new polling, payment requests, rescue sends, or changes to consent/player.
+Tests cover slow/error/stale profiles, request sharing, render errors and browser
+session recovery. Real CSS/markup inspected in both themes at320/390/768/1440,
+web and TG safe-area simulation; native Back closes the recovery through the
+existing layer dispatcher. Not a physical test of Maria's Android device.
+Rollback: revert this frontend release to edb9586/app-v778. No data migration.

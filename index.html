@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v767 -->
+<!-- FILE_VERSION: index-v779 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v778';
+window.CLUB_BUILD_ID = 'app-v779';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11561,6 +11561,30 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
 </div>
 
 <!-- Пейволл-алерт -->
+<style>
+#access-recovery-overlay{z-index:951;align-items:center;padding:calc(16px + var(--safe-top,env(safe-area-inset-top,0px))) 16px calc(16px + env(safe-area-inset-bottom,0px));box-sizing:border-box}
+#access-recovery-popup{width:100%;max-width:420px;padding:24px;border-radius:26px;box-sizing:border-box;text-align:left;max-height:100%;overflow:auto}
+.access-recovery-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:16px}
+.access-recovery-head h2{flex:1;min-width:0;margin:6px 0 0;font:700 21px/1.3 var(--disp);color:var(--text)}
+#access-recovery-popup p{margin:0 0 24px;color:var(--text-dim);font-size:15px;line-height:1.55}
+#access-recovery-popup .ui-close-control{position:static;flex:0 0 40px;width:40px;height:40px;margin:0}
+#access-recovery-action{width:100%;min-height:48px;margin:0;white-space:normal}
+#access-recovery-action[hidden]{display:none}
+#paywall-login[hidden],#access-recovery-login[hidden]{display:none}
+#paywall-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:12px}
+#access-recovery-login{display:block;width:100%;margin:14px 0 0;padding:10px;border:0;background:none;min-height:44px}
+</style>
+<div class="sched-popup-overlay" id="access-recovery-overlay" onclick="if(event.target===this) dismissAccessRecovery()">
+  <section class="sched-popup" id="access-recovery-popup" role="dialog" aria-modal="true" aria-labelledby="access-recovery-title">
+    <div class="access-recovery-head">
+      <h2 id="access-recovery-title">Проверяем доступ</h2>
+      <button type="button" class="ui-close-control" aria-label="Закрыть" onclick="dismissAccessRecovery()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <p id="access-recovery-text" role="status">Загружаем твою подписку…</p>
+    <button type="button" id="access-recovery-action" class="lec-link-btn access-btn" onclick="retryAccessRecovery()">Проверить ещё раз</button>
+    <button type="button" id="access-recovery-login" class="payment-help-link" hidden onclick="closeAccessRecovery();exitDemoToLogin()">Войти заново</button>
+  </section>
+</div>
 <!-- ⚠️ ПЕЙВОЛ ВСЕГДА ОТКРЫВАЕТСЯ ПОВЕРХ ЧЕГО-ТО (18.09.2026). У всех попапов
      семейства `sched-popup-overlay` один `z-index:200`, и порядок решает место в
      разметке — а пейвол лежит В НАЧАЛЕ файла, то есть проигрывал КАЖДОМУ попапу
@@ -11575,7 +11599,10 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
     <div style="font-size:13px;color:var(--text-dim);margin-bottom:20px" data-text="pay.a3">Этот контент доступен только участникам клуба</div>
     <button class="lec-link-btn access-btn" onclick="closePaywall();openAccessPage()">Открыть доступ</button>
     <button class="lec-link-btn access-btn" style="background:transparent;border:1px solid var(--border);color:var(--text)" onclick="closePaywall();openClubInfoPage()">Узнать подробнее</button>
-    <button type="button" class="payment-help-link" style="border:0;background:none;padding:10px;min-height:44px" onclick="closePaywall()">Вернуться к материалу</button>
+    <div id="paywall-footer">
+      <button type="button" id="paywall-login" class="payment-help-link" style="border:0;background:none;padding:10px;min-height:44px" hidden onclick="closePaywall();exitDemoToLogin()">Уже в клубе? Войти</button>
+      <button type="button" class="payment-help-link" style="border:0;background:none;padding:10px;min-height:44px" onclick="closePaywall()">Вернуться к материалу</button>
+    </div>
   </div>
 </div>
 
@@ -17438,7 +17465,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = 'v778 · 10.12.2026 Скидка до рубля';
+const APP_BUILD = 'v779 · 10.12.2026 Проверка доступа';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -19505,15 +19532,29 @@ let profileFailureReports = 0;
 const profileVisitsStarted=new Set();
 async function loadProfile() {
   if (!telegramId) return;
+  // Routes and explicit retries share the current read; no extra startup poll.
+  const id=String(telegramId);
+  const pending=loadProfile.pending||(loadProfile.pending=new Map());
+  if(pending.has(id))return pending.get(id);
+  const request=loadProfileData();pending.set(id,request);
+  try{return await request;}finally{if(pending.get(id)===request)pending.delete(id);}
+}
+async function loadProfileData() {
+  if (!telegramId) return;
   let profileResponseReceived=false;
   const requestedProfileId=String(telegramId);
   try {
     const u = await requestProfileBootstrap(`${API_URL}/users/me?telegram_id=${telegramId}&bootstrap=1`);
     if(String(telegramId)!==requestedProfileId)return;
-    if(!u||typeof u.found!=='boolean'){const err=new Error('Invalid profile response');err.code='invalid_response';throw err;}
+    if(!u||typeof u.found!=='boolean'||(u.found&&typeof u.is_member!=='boolean')){const err=new Error('Invalid profile response');err.code='invalid_response';throw err;}
     profileResponseReceived=true;
     try{window.ClubNonrf?.close()}catch(ignore){}
     financeProfile={id:requestedProfileId,found:u.found,member:!!u.is_member,paused:!!u.paused};
+    // Access is server evidence, independent of optional profile rendering.
+    isPaused=!!u.found&&!!u.paused;
+    isMember=!!u.found&&!!u.is_member&&!isPaused;
+    pausedUntil=u.paused_until||'';
+    markProfileReady();
     if(typeof u.found==='boolean'&&window.ClubAppRescue)ClubAppRescue.mark('profile');
     if(u.found&&!profileVisitsStarted.has(String(telegramId))){
       const visitId=String(telegramId);profileVisitsStarted.add(visitId);
@@ -36088,8 +36129,53 @@ async function rsResume(){
   }
 }
 
+let accessRecoverySerial=0;
+let accessRecoveryMode='profile';
+function renderAccessRecovery(state){
+  const copy={pending:['Проверяем доступ','Загружаем твою подписку…'],failed:['Не удалось проверить доступ','Не получили ответ сервера. Это не означает, что подписка закончилась. Повторно оплачивать клуб не нужно.'],ready:['Доступ подтверждён','Подписка активна. Вернись к материалу и открой его ещё раз.']};
+  const value=copy[state];
+  document.getElementById('access-recovery-title').textContent=value[0];
+  document.getElementById('access-recovery-text').textContent=value[1];
+  const button=document.getElementById('access-recovery-action');
+  button.hidden=state==='pending';button.disabled=state==='pending';
+  button.textContent=state==='ready'?'Вернуться к материалу':'Проверить ещё раз';
+  button.onclick=state==='ready'?closeAccessRecovery:retryAccessRecovery;
+  document.getElementById('access-recovery-login').hidden=state!=='failed'||!!currentPlatform();
+}
+function closeAccessRecovery(){
+  ++accessRecoverySerial;
+  document.getElementById('access-recovery-overlay').classList.remove('open');
+}
+function dismissAccessRecovery(){
+  closeAccessRecovery();
+  if(accessRecoveryMode==='session')exitDemoToLogin();
+}
+function openAccessRecovery(mode,failed){
+  ++accessRecoverySerial;accessRecoveryMode=mode;
+  document.getElementById('paywall-overlay').classList.remove('open');
+  document.getElementById('access-recovery-overlay').classList.add('open');
+  renderAccessRecovery(failed?'failed':'pending');
+  if(!failed)void retryAccessRecovery();
+}
+async function retryAccessRecovery(){
+  const serial=++accessRecoverySerial,mode=accessRecoveryMode,id=String(telegramId);
+  renderAccessRecovery('pending');
+  if(mode==='session'){await proceedToWebLogin(serial);return;}
+  try{await loadProfile();}catch(ignore){}
+  if(serial!==accessRecoverySerial||id!==String(telegramId))return;
+  const profile=financeProfile&&String(financeProfile.id)===id?financeProfile:null;
+  if(!profile){renderAccessRecovery('failed');return;}
+  if(profile.paused){closeAccessRecovery();openPauseSheet();return;}
+  if(profile.found&&profile.member){renderAccessRecovery('ready');return;}
+  closeAccessRecovery();openPaywall();
+}
 function openPaywall(){
+  const known=financeProfile&&String(financeProfile.id)===String(telegramId);
+  if(!appDemoMode&&((telegramId&&!known)||isMember)){
+    openAccessRecovery('profile');return;
+  }
   if (isPaused){ openPauseSheet(); return; }   // v427: второй подписки на паузе не продаём
+  document.getElementById('paywall-login').hidden=!!currentPlatform();
   document.getElementById('paywall-overlay').classList.add('open');
   track('paywall_hit');
 }
@@ -38820,6 +38906,8 @@ function sessionHeaders(){
 
 function finishWebLogin(id, token){
   ++loginDeliveryGeneration;
+  appDemoMode=false;
+  closeAccessRecovery();
   rememberSessionToken(token);
   // ЧИСЛО, А НЕ СТРОКА: в базе telegram_id — bigint, и строка в теле POST-запроса
   // роняла запрос на сервере (Postgres не сравнивает bigint с текстом). В
@@ -38866,7 +38954,7 @@ async function webLinkLogin(){
   }
 }
 
-async function proceedToWebLogin(){
+async function proceedToWebLogin(recoverySerial){
   // Не внутри Telegram — проверяем, есть ли уже действующая веб-сессия (кука с прошлого
   // входа). Если нет — показываем форму входа по номеру телефона (SMS-код) — не через
   // Telegram Login Widget: закон 406-ФЗ запрещает иностранные сервисы авторизации на
@@ -38880,24 +38968,37 @@ async function proceedToWebLogin(){
      02.10: для тех, у кого приложение не открывается внутри мессенджера, — бот
      присылает ссылку, и человек сразу внутри, без телефона и кода */
   if (await webLinkLogin()) return;
+  const hadSession=!!savedSessionToken();
   try {
     if (freshGuestDebug) throw new Error('свежий гость: сессию не пробуем');
     const r = await fetch(`${API_URL}/auth/me`, {
       credentials: 'include', headers: sessionHeaders(),
     });
+    if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
     if (r.ok) {
       const data = await r.json();
+      if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
+      if(!data.telegram_id)throw new Error('Invalid session response');
       telegramId = Number(data.telegram_id) || data.telegram_id;
       // Сервер мог выдать новый токен — запоминаем, если пришёл
       rememberSessionToken(data.session_token);
+      appDemoMode=false;
+      closeAccessRecovery();
       if (isStandaloneWebApp()) reportHomeScreenAdded();
       startApp();
       return;
     }
     // Сессия больше не действует (истекла или вытеснена входом с другого
     // устройства) — убираем мёртвый токен, иначе он поедет и в следующий раз
-    if (r.status === 401) forgetSessionToken();
-  } catch (e) {}
+    if (r.status === 401){
+      forgetSessionToken();
+      if(hadSession)funnelSuppressed=true;
+      closeAccessRecovery();
+    }else throw new Error('Session temporarily unavailable');
+  } catch (e) {
+    if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
+    if(!freshGuestDebug){openAccessRecovery('session',true);hideSplash();return;}
+  }
   // Настройки нужны ДО показа экрана: от них зависит, спрашивать код или пускать по номеру
   await loadAppSettings();
 
