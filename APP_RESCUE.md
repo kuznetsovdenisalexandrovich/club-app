@@ -791,3 +791,9 @@ The prior v787 release retained v786 in player/profile/resource reports, so thos
 labels could not establish that a viewer ran cached code. Regression executes
 both current and future build declarations; no startup, consent or playback
 behavior changed.
+
+2026-12-11 v789: native/manifest fallback passes its diagnostic callback to the
+legacy player. Only the existing pair of advancing time samples sends one
+recovered event to that original attempt; legacy diagnostics keep their own
+lifecycle. loaded/play/seek jumps never resolve it, and disposal clears the
+parent. No extra playback retries, source changes or consent changes.

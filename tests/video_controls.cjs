@@ -10,7 +10,27 @@ test('failed fresh player cannot overwrite saved position with zero',()=>{const 
 test('storage failure prevents reload and position loss',()=>{const s=recovery({blocked:true}),button={};s.c.reloadFilmAndContinue(button);assert.equal(s.count(),0);assert(button.textContent.includes('сохранить'));});
 test('recovery marker is ignored on another launch route',()=>{const s=recovery();s.c.reloadFilmAndContinue({});s.c.location.href='https://app.test/?start=pay_x';assert.equal(s.c.filmReloadState(),null);});
 test('automatic reload runs only once, in foreground and online',()=>{const s=recovery();s.c.document={hidden:false};s.c.navigator={onLine:true};assert.equal(s.c.tryAutoReloadFilm(),true);assert.equal(s.c.tryAutoReloadFilm(),false);assert.equal(s.count(),1);for(const [hidden,onLine] of [[true,true],[false,false]]){const x=recovery();x.c.document={hidden};x.c.navigator={onLine};assert.equal(x.c.tryAutoReloadFilm(),false);assert.equal(x.count(),0);}});
-test('legacy recovery requires advancing time samples, not loaded/play or a seek jump',()=>{let now=1000;const events=[];const start=html.indexOf('function filmHandlePlayback('),end=html.indexOf('  filmMsgCount++;',start);const c={funnelPlayerReady:true,filmDone:false,filmLegacyDiagnostic:e=>events.push(e),filmLegacySample:null,filmLegacyFrame:false,Date:{now:()=>now},Number,Math};vm.createContext(c);vm.runInContext(html.slice(start,end)+'}',c);c.filmHandlePlayback({method:'loaded'},false);c.filmHandlePlayback({method:'play'},false);assert(!events.some(e=>e.event==='frame'));c.filmHandlePlayback({method:'time',time:1},false);now=2000;c.filmHandlePlayback({method:'time',time:300},false);assert(!events.some(e=>e.event==='frame'));now=3000;c.filmHandlePlayback({method:'time',time:301},false);assert.equal(events.filter(e=>e.event==='frame').length,1);});
+test('legacy recovery requires advancing time samples, not loaded/play or a seek jump',()=>{let now=1000;const events=[];const start=html.indexOf('function filmHandlePlayback('),end=html.indexOf('  filmMsgCount++;',start);const c={funnelPlayerReady:true,filmDone:false,filmLegacyDiagnostic:e=>events.push(e),filmLegacySample:null,filmLegacyFrame:false,filmLegacyRecovery:null,Date:{now:()=>now},Number,Math};vm.createContext(c);vm.runInContext(html.slice(start,end)+'}',c);c.filmHandlePlayback({method:'loaded'},false);c.filmHandlePlayback({method:'play'},false);assert(!events.some(e=>e.event==='frame'));c.filmHandlePlayback({method:'time',time:1},false);now=2000;c.filmHandlePlayback({method:'time',time:300},false);assert(!events.some(e=>e.event==='frame'));now=3000;c.filmHandlePlayback({method:'time',time:301},false);assert.equal(events.filter(e=>e.event==='frame').length,1);});
 
 test('paywall closes CSS expansion without removing its control',async()=>{const {c}=controls(),target=new El();c.mountClubVideoFullscreen(target);const b=target.children[0];await b.onclick({stopPropagation(){}});c.closeClubVideoFullscreen(target);assert(!target.classes.has('club-video-expanded'));assert(target.clubRemoveFullscreen);c.removeClubVideoFullscreen(target);assert.equal(target.clubRemoveFullscreen,null);});
 test('closed surface cannot expand after a delayed rejected native request',async()=>{const {c}=controls(),target=new El();let reject;target.requestFullscreen=()=>new Promise((_,r)=>reject=r);const cleanup=c.addClubVideoFullscreen(target);const request=target.children[0].onclick({stopPropagation(){}});cleanup();reject(Error('denied'));await request;assert(!target.classes.has('club-video-expanded'));});
+
+test('legacy advancement resolves inherited failure once; loaded/play/seek and disposal never fake recovery',()=>{
+ let now=1000;const frames=[],recoveries=[];
+ const start=html.indexOf('function filmHandlePlayback('),end=html.indexOf('  filmMsgCount++;',start);
+ const c={funnelPlayerReady:true,filmDone:false,filmLegacyDiagnostic:e=>frames.push(e),filmLegacyRecovery:e=>recoveries.push(e),filmLegacySample:null,filmLegacyFrame:false,Date:{now:()=>now},Number,Math};
+ vm.createContext(c);vm.runInContext(html.slice(start,end)+'}',c);
+ for(const method of ['loaded','play'])c.filmHandlePlayback({method},false);
+ c.filmHandlePlayback({method:'time',time:1},false);now=2000;c.filmHandlePlayback({method:'time',time:300},false);assert.equal(recoveries.length,0);
+ now=3000;c.filmHandlePlayback({method:'time',time:301},false);
+ assert.equal(recoveries.length,1);assert.equal(recoveries[0].event,'recovered');assert.equal(recoveries[0].position,301);assert.equal(c.filmLegacyRecovery,null);
+ now=4000;c.filmHandlePlayback({method:'time',time:302},false);assert.equal(recoveries.length,1);
+ c.filmLegacyRecovery=()=>{throw Error('disposed parent reused')};c.filmNativeGeneration=0;c.filmNative=null;
+ vm.runInContext(html.slice(html.indexOf('function filmNativeDispose(){'),html.indexOf('function preferredFilmSources(')),c);c.filmNativeDispose();assert.equal(c.filmLegacyRecovery,null);
+});
+test('all three native fallback paths pass the original diagnostic; direct legacy creates no parent',()=>{
+ const s=html.slice(html.indexOf('function startFunnelFilm(){'),html.indexOf('function startBoomstreamFilm('));
+ assert.equal((s.match(/startBoomstreamFilm\(diagnostic\)/g)||[]).length,3);
+ assert(s.includes('startBoomstreamFilm(); return;'));
+ assert(html.includes("filmLegacyRecovery=typeof previousDiagnostic==='function'?previousDiagnostic:null;"));
+});

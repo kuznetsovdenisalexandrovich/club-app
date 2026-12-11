@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v788 -->
+<!-- FILE_VERSION: index-v789 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v788';
+window.CLUB_BUILD_ID = 'app-v789';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -35433,7 +35433,7 @@ function prepareClubFilm(){
 
 function filmEdition(){ const id=new URLSearchParams(location.search).get('film_edition')||''; return /^[a-f0-9]{32}$/.test(id)?id:''; }
 var filmResolvedEdition='';
-var filmLegacyDiagnostic=null,filmLegacySample=null,filmLegacyFrame=false;
+var filmLegacyDiagnostic=null,filmLegacySample=null,filmLegacyFrame=false,filmLegacyRecovery=null;
 function filmNameKey(){
   const raw=appStartParamRaw();const key=raw.match(/(?:^|-)namedfilm_(v[0-9]{1,30})$/);
   return key?key[1]:'';
@@ -35514,6 +35514,7 @@ function resumeReloadedFilm(){
 setTimeout(resumeReloadedFilm,0);
 
 function filmNativeDispose(){
+  filmLegacyRecovery=null;
   if(filmLegacyDiagnostic){filmLegacyDiagnostic({event:'closed'});filmLegacyDiagnostic=null;}
   ++filmNativeGeneration;
   filmNativeLoading = false;
@@ -35585,7 +35586,7 @@ function startFunnelFilm(){
         onAlternative:filmEdition()?null:function(){
           if(generation!==filmNativeGeneration)return;
           diagnostic({event:'closed',reason:'legacy_fallback'});
-          filmNativeDispose();filmSeekDone=false;slot.replaceChildren();startBoomstreamFilm();
+          filmNativeDispose();filmSeekDone=false;slot.replaceChildren();startBoomstreamFilm(diagnostic);
         },
         onEvent:function(d){ filmHandlePlayback(d, true); },
         onDiagnostic:diagnostic,
@@ -35597,7 +35598,7 @@ function startFunnelFilm(){
           setTimeout(function(){
             if(generation!==filmNativeGeneration)return;
             diagnostic({event:'closed',reason:'legacy_fallback'});
-            filmNativeDispose();filmSeekDone=false;slot.replaceChildren();startBoomstreamFilm();
+            filmNativeDispose();filmSeekDone=false;slot.replaceChildren();startBoomstreamFilm(diagnostic);
           },0);
         }
       });
@@ -35612,12 +35613,12 @@ function startFunnelFilm(){
       if (filmEdition()){
         const retry=document.createElement('button'); retry.className='native-film-start'; retry.textContent=t('film.try_again');
         retry.onclick=function(){slot.replaceChildren();startFunnelFilm();}; slot.appendChild(retry);addFilmReloadButton(slot);
-      } else startBoomstreamFilm();
+      } else startBoomstreamFilm(diagnostic);
     }).finally(function(){ clearTimeout(timeout); if (generation === filmNativeGeneration) filmNativeLoading = false; });
 }
 
-function startBoomstreamFilm(){
-  if(!window.ensureClubFilmConsent||!ensureClubFilmConsent(startBoomstreamFilm))return;
+function startBoomstreamFilm(previousDiagnostic){
+  if(!window.ensureClubFilmConsent||!ensureClubFilmConsent(()=>startBoomstreamFilm(previousDiagnostic)))return;
   window.clubFilmAutoStart=false;
   const slot = document.getElementById('funnel-film-slot');
   const cover = document.getElementById('funnel-film');
@@ -35635,6 +35636,7 @@ function startBoomstreamFilm(){
   // ⚠️ `allow="autoplay; fullscreen"` — прямое требование их документации,
   // без него плеер не отдаёт часть событий и не уходит в полный экран
   filmLegacyDiagnostic=filmDiagnostics('film',()=>true);filmLegacySample=null;filmLegacyFrame=false;
+  filmLegacyRecovery=typeof previousDiagnostic==='function'?previousDiagnostic:null;
   slot.innerHTML = '<iframe src="' + BOOMSTREAM_ORIGIN + '/' + FUNNEL_FILM_CODE
     + '" allow="autoplay; fullscreen" frameborder="0" scrolling="no"></iframe>';
   /* Заглушка — тем же кадром, что и постер: он уже в кэше, ждать нечего */
@@ -35759,7 +35761,14 @@ function filmHandlePlayback(d, native){
     if(d.method==='time'&&Number.isFinite(d.time)){
       const now=Date.now(),prev=filmLegacySample;
       if(!filmLegacyFrame&&prev&&now-prev.at>=250&&d.time>prev.position&&d.time-prev.position<=(now-prev.at)/1000+2){
-        filmLegacyFrame=true;filmLegacyDiagnostic({event:'frame',reason:'legacy_progress',position:Math.max(0,Math.min(86400,Math.floor(d.time)))});
+        filmLegacyFrame=true;
+        const evidence={reason:'legacy_progress',position:Math.max(0,Math.min(86400,Math.floor(d.time)))};
+        filmLegacyDiagnostic({event:'frame',...evidence});
+        // Close the original failure only after real legacy advancement; merely
+        // mounting, loading or pressing Play is not proof of recovery.
+        if(typeof filmLegacyRecovery==='function'){
+          filmLegacyRecovery({event:'recovered',server:'other',...evidence});filmLegacyRecovery=null;
+        }
       }
       filmLegacySample={at:now,position:d.time};
     }
