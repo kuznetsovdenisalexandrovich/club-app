@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v801 -->
+<!-- FILE_VERSION: index-v802 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v801';
+window.CLUB_BUILD_ID = 'app-v802';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4677,6 +4677,16 @@ body.onboarding-bar-visible header{margin-bottom:106px}
 .club-info-gradient{position:absolute;left:0;right:0;bottom:0;height:64px;background:linear-gradient(to bottom, transparent, var(--card) 78%);display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px}
 .club-info-fade-wrap.expanded .club-info-gradient{display:none}
 .club-info-readmore{font-size:12px;font-weight:700;color:var(--warm)}
+
+#view-access #access-buttons{display:grid;gap:14px}
+#view-access #access-buttons .access-btn{min-height:48px;padding:12px 16px;margin:0!important;font-size:15px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;scroll-margin-block:24px}
+#view-access #server-payment-status{display:grid;gap:14px;min-width:0;font-size:14px;line-height:1.5}
+#view-access #server-payment-status:empty{display:none}
+#view-access #server-payment-status .empty{padding:0;text-align:left;font-size:14px;line-height:1.5;color:var(--text-dim)}
+#view-access #server-payment-status p{margin:0}
+#view-access #access-buttons .access-btn{color:var(--warm)}
+#view-access #access-buttons .payment-help-secondary{background:transparent;color:var(--text-dim);box-shadow:none;font-weight:500}
+
 .access-intro{font-size:13px;line-height:1.6;color:var(--text-dim);margin-bottom:18px}
 .access-btn{flex:none;width:100%;justify-content:center;margin-bottom:10px;text-align:center;display:block}
 .payment-help-link{text-align:center;font-size:12.5px;color:var(--text-dim);text-decoration:underline;cursor:pointer;margin-top:8px}
@@ -11750,8 +11760,8 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 
   <!-- ── Получить доступ (персональные ссылки на оплату) ── -->
   <div class="view" id="view-access">
-    <div class="section-label" style="display:flex;align-items:center;gap:8px">
-      <span onclick="accessNavigateBack()" class="access-back" style="cursor:pointer;font-size:16px">←</span>
+    <div class="section-label" style="display:flex;align-items:center;gap:14px">
+      <button onclick="accessNavigateBack()" class="access-back ui-close-control" type="button" aria-label="Назад"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <span>Получить доступ</span>
     </div>
     <div class="card">
@@ -18264,6 +18274,7 @@ async function refreshScreenData(name, force){
 }
 
 function switchView(name, preserveGame) {
+  if(name!=='access')accessPageEpoch++;
   if(name!=='reviews')window.ClubReviews?.stop();
   bwClose();
   libraryTargetLecture=null;
@@ -37004,6 +37015,7 @@ function preparePurchasePage(){
     if(layer.el.id==='dgs')closeDigest();else if(layer.el.id==='quiz-overlay')closeQuiz();else layer.dismiss();
   }
 }
+var accessPageEpoch=0;
 async function openAccessPage(direct){
   const financeStart=appStartParam();
   if(['card','karta','subscription'].includes(financeStart)&&(!financeProfile||financeProfile.id!==String(telegramId))){openFinanceEntry(financeStart);return;}
@@ -37012,6 +37024,8 @@ async function openAccessPage(direct){
   rememberPurchaseReturn();
   preparePurchasePage();
   switchView('access');
+  const epoch=++accessPageEpoch;
+  const current=()=>epoch===accessPageEpoch&&document.getElementById('view-access').classList.contains('active');
   track('access_open');
   const el = document.getElementById('access-buttons');
   el.innerHTML = '<div class="loading">Готовим ссылки...</div>';
@@ -37031,13 +37045,14 @@ async function openAccessPage(direct){
 
   try {
     const provider = await paymentProviderConfig();
+    if(!current())return;
     if (provider.regular === 'server') {
       renderServerPaymentChoices();
       // access_open уже записан до выбора провайдера.
       return;
     }
   } catch(e) {
-    el.innerHTML = accessLinksErrorHtml();
+    if(current())el.innerHTML = accessLinksErrorHtml();
     return;
   }
 
@@ -37046,8 +37061,9 @@ async function openAccessPage(direct){
      которая не упирается в его молчание */
   if (direct === true) {
     const fb = await payFallbackLinks();
+    if(!current())return;
     if (fb) { renderAccessButtons(fb); track('pay_fallback_links', 'direct'); return; }
-    el.innerHTML = accessLinksErrorHtml();
+    if(current())el.innerHTML = accessLinksErrorHtml();
     return;
   }
 
@@ -37058,7 +37074,7 @@ async function openAccessPage(direct){
       body: JSON.stringify({ ...actionIdent(), action: 'get_payment_links', params: {} })
     });
   } catch (e) {
-    el.innerHTML = accessLinksErrorHtml();
+    if(current())el.innerHTML = accessLinksErrorHtml();
     return;
   }
 
@@ -37072,22 +37088,26 @@ async function openAccessPage(direct){
      ПРОДОЛЖАЕМ ждать бота: ответит — его полный набор заменит запасной */
   let fallbackShown = false;
   for (let i = 0; i < 26; i++) {
+    if(!current())return;
     await new Promise(r => setTimeout(r, 1500));
+    if(!current())return;
     if (i === 6 && !fallbackShown) el.innerHTML = '<div class="loading">Бот собирает ссылки под тебя, ещё чуть-чуть…</div>';
     if (i === 7 && !fallbackShown) {
       const fb = await payFallbackLinks();
+      if(!current())return;
       if (fb) { renderAccessButtons(fb); fallbackShown = true; track('pay_fallback_links'); }
     }
     try {
       const r = await fetch(`${API_URL}/app/action?${actionIdentQuery()}&action=get_payment_links`);
       const data = await r.json();
+      if(!current())return;
       if (data.status === 'done' && data.result) {
         renderAccessButtons(data.result);
         return;
       }
     } catch (e) {}
   }
-  if (fallbackShown) return;
+  if (!current() || fallbackShown) return;
   el.innerHTML = accessLinksErrorHtml();
 }
 
@@ -37131,11 +37151,11 @@ async function copyPaymentTrouble(){
   try{await navigator.clipboard.writeText(PAYMENT_TROUBLE_TEXT);showToast('Текст скопирован');}
   catch(e){showToast('Скопируй текст сообщения над кнопкой');}
 }
-function accessLinksErrorHtml(promo=false){
+function accessLinksErrorHtml(promo=false,plan=""){
   track('access_open', 'links_late');
   return `<div class="empty" style="line-height:1.5">Не удалось получить ссылку на оплату. Можно попробовать ещё раз или написать Денису.</div>`
-    + `<button class="lec-link-btn access-btn" style="width:100%;margin-top:10px" onclick="${promo?'promoOpen()':'openAccessPage()'}">${escapeHtml(t('access.links_retry'))}</button>`
-    + `<button class="lec-link-btn access-btn" style="width:100%;margin-top:10px" onclick="openSupportDm(PAYMENT_TROUBLE_TEXT)">Написать Денису</button>`
+    + `<button class="lec-link-btn access-btn" style="width:100%;margin-top:10px" onclick="${promo?'promoOpen()':(['trial','monthly','lifetime'].includes(plan)?"chooseServerPayment('"+plan+"')":'openAccessPage()')}">${escapeHtml(t('access.links_retry'))}</button>`
+    + `<button class="lec-link-btn access-btn payment-help-secondary" style="width:100%;margin-top:10px" onclick="openSupportDm(PAYMENT_TROUBLE_TEXT)">Написать Денису</button>`
     + (isInsideVk()?`<p style="line-height:1.5;user-select:text">${escapeHtml(PAYMENT_TROUBLE_TEXT)}</p><button class="lec-link-btn access-btn" style="width:100%;margin-top:10px" onclick="copyPaymentTrouble()">Скопировать текст</button>`:'');
 }
 
@@ -37156,24 +37176,32 @@ function reportCheckoutFailure(error,plan){
 let serverPaymentBusy=false;
 function renderServerPaymentChoices(){
   const el=document.getElementById('access-buttons');
-  el.innerHTML=[['trial','Тест-драйв (1р./3 дня)'],['monthly','База (990р./мес.)'],['lifetime',"Вечный (19'990 разовый платёж)"]].map(([plan,label])=>`<button class="lec-link-btn access-btn" data-payment-plan="${plan}" onclick="chooseServerPayment('${plan}')">${label}</button>`).join('')+'<div id="server-payment-status" role="status"></div>';
+  el.innerHTML=[['trial','Тест-драйв (1р./3 дня)'],['monthly','База (990р./мес.)'],['lifetime',"Вечный (19'990 разовый платёж)"]].map(([plan,label])=>`<button class="lec-link-btn access-btn" data-payment-plan="${plan}" ${serverPaymentBusy?'disabled':''} onclick="chooseServerPayment('${plan}')">${label}</button>`).join('')+'<div id="server-payment-status" role="status">'+(serverPaymentBusy?'Готовим ссылку…':'')+'</div>';
 }
 async function chooseServerPayment(plan){
   if(serverPaymentBusy)return;
   serverPaymentBusy=true;
   const status=document.getElementById('server-payment-status');
+  const epoch=accessPageEpoch;
+  const current=()=>epoch===accessPageEpoch&&status===document.getElementById('server-payment-status')&&document.getElementById('view-access').classList.contains('active');
   const buttons=Array.from(document.querySelectorAll('[data-payment-plan]'));
   buttons.forEach(b=>b.disabled=true);
   if(status)status.textContent='Готовим ссылку…';
   try{
     const links=await personalPaymentLinks(plan);
+    if(!current())return;
     window._paymentLinks=[{link:links[plan+'_link']}];
     if(status)status.textContent='Ссылка готова';
     goToPayment(0);
   }catch(e){
     reportCheckoutFailure(e,plan);
-    if(status)status.innerHTML='<p>Не удалось подготовить этот тариф. Можно выбрать его ещё раз или другой вариант.</p>'+accessLinksErrorHtml();
-  }finally{serverPaymentBusy=false;buttons.forEach(b=>b.disabled=false);}
+    if(current())status.innerHTML=accessLinksErrorHtml(false,plan);
+  }finally{
+    serverPaymentBusy=false;buttons.forEach(b=>b.disabled=false);
+    document.querySelectorAll('[data-payment-plan]').forEach(b=>b.disabled=false);
+    const latest=document.getElementById('server-payment-status');
+    if(latest&&latest!==status)latest.textContent='';
+  }
 }
 
 function renderAccessButtons(result){

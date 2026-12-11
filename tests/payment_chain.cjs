@@ -39,7 +39,7 @@ test('ambiguous network result is not automatically replayed',async()=>{const s=
 test('425 rejection before execution can safely use reserve',async()=>{const s=setup('route');assert((await s.c.personalPaymentLinks('monthly')).monthly_link);assert.equal(s.provider(),1);assert.equal(s.calls.filter(x=>x.url.includes('checkouts')).length,2);});
 test('payment screen makes no order until selection and suppresses double clicks',async()=>{
  const c=setup('ok').c,status={textContent:'',innerHTML:''},el={innerHTML:''},buttons=[{},{}];let finish,calls=0,opened=0;
- Object.assign(c,{window:{},document:{getElementById:id=>id==='server-payment-status'?status:el,querySelectorAll:()=>buttons},personalPaymentLinks:()=>{calls++;return new Promise(r=>finish=r)},goToPayment:()=>opened++,accessLinksErrorHtml:()=>'<button>Help</button>'});
+ Object.assign(c,{window:{},document:{getElementById:id=>id==='view-access'?{classList:{contains:()=>true}}:id==='server-payment-status'?status:el,querySelectorAll:()=>buttons},personalPaymentLinks:()=>{calls++;return new Promise(r=>finish=r)},goToPayment:()=>opened++,accessLinksErrorHtml:()=>'<button>Help</button>'});
  vm.runInContext(html.slice(html.indexOf('const checkoutFailuresReported='),html.indexOf('function renderAccessButtons(result)')),c);
  c.renderServerPaymentChoices();assert.equal(calls,0);assert(el.innerHTML.includes('monthly'));
  const pending=c.chooseServerPayment('monthly');await c.chooseServerPayment('monthly');assert.equal(calls,1);assert(buttons.every(b=>b.disabled));finish({monthly_link:'https://demo.payform.ru/link'});await pending;assert.equal(opened,1);assert(buttons.every(b=>!b.disabled));
@@ -70,4 +70,18 @@ test('checkout diagnostics omit secrets, deduplicate failures and cannot block r
  c.reportCheckoutFailure(error,'trial');c.reportCheckoutFailure(error,'trial');assert.equal(reports.length,1);
  assert(reports[0][1].includes('http=403'));assert(!JSON.stringify(reports).includes('PRIVATE'));
  c.window.__reportError=()=>{throw Error('offline')};assert.doesNotThrow(()=>c.reportCheckoutFailure({...error,checkoutTrace:{phase:'request'}},'monthly'));
+});
+
+test('leaving payment before response never opens a late checkout',async()=>{
+ const c=setup('ok').c;let finish,opened=0,active=true;const status={textContent:'',innerHTML:''},buttons=[{}];
+ Object.assign(c,{window:{},document:{getElementById:id=>id==='view-access'?{classList:{contains:()=>active}}:status,querySelectorAll:()=>buttons},personalPaymentLinks:()=>new Promise(r=>finish=r),goToPayment:()=>opened++});
+ vm.runInContext(html.slice(html.indexOf('const checkoutFailuresReported='),html.indexOf('function renderAccessButtons(result)')),c);
+ const pending=c.chooseServerPayment('trial');active=false;c.accessPageEpoch++;finish({trial_link:'https://demo.payform.ru/link'});await pending;assert.equal(opened,0);assert.equal(buttons[0].disabled,false);
+});
+test('reopened payment screen is released after old response without navigation',async()=>{
+ const c=setup('ok').c;let finish,opened=0,status={textContent:''};const buttons=[{}],container={innerHTML:''};
+ Object.assign(c,{window:{},document:{getElementById:id=>id==='view-access'?{classList:{contains:()=>true}}:id==='server-payment-status'?status:container,querySelectorAll:()=>buttons},personalPaymentLinks:()=>new Promise(r=>finish=r),goToPayment:()=>opened++});
+ vm.runInContext(html.slice(html.indexOf('const checkoutFailuresReported='),html.indexOf('function renderAccessButtons(result)')),c);
+ const pending=c.chooseServerPayment('monthly');c.accessPageEpoch++;status={textContent:'Готовим ссылку…'};c.renderServerPaymentChoices();assert(container.innerHTML.includes('disabled'));
+ finish({monthly_link:'https://demo.payform.ru/link'});await pending;assert.equal(opened,0);assert.equal(buttons[0].disabled,false);assert.equal(status.textContent,'');
 });
