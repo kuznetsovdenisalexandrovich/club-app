@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v815';
+window.CLUB_BUILD_ID = 'app-v816';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -8276,6 +8276,16 @@ html[data-tg-native-back] .cv-back{display:none!important}
 .pf-go.some{opacity:.8}
 /* v396: пилюля «Мой уровень» вместо счётчика и кнопок */
 .pf-dock.pf-lvdock{flex-direction:column;align-items:stretch;gap:8px;padding:10px 10px 10px;white-space:normal;width:calc(100% - 32px);max-width:440px}
+#view-plan{padding-bottom:calc(140px + env(safe-area-inset-bottom,0px))}
+#plan-field .pf-node{max-width:min(280px,calc(100vw - 64px));white-space:normal;overflow-wrap:anywhere;text-align:center}
+#plan-save-notice{scroll-margin-bottom:140px;display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-top:20px;font-size:14px;line-height:1.5;color:var(--text-dim)}
+#plan-save-notice button,.plan-load-error button{min-height:44px}
+.plan-load-error{display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+.plan-load-error p{margin:0}
+#plan-field .pf-lvrow{gap:12px;flex-wrap:wrap}
+#plan-field .pf-lvrow .pf-lv{white-space:normal;overflow:visible;text-overflow:clip;min-height:44px;line-height:1.3}
+#plan-field .pf-askrow{gap:16px;margin-top:16px}
+#plan-field .pf-askrow button{min-height:44px}
 .pf-lvlabel{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#98908a;text-align:center}
 .pf-lvrow{display:flex;gap:6px}
 /* v410: на узких экранах (до 350px) подписи пилюли уровня не влезали в кнопки */
@@ -30264,9 +30274,8 @@ let planPhasesLoaded = false;
 async function loadPlanPhases(){
   if (planPhasesLoaded) return;
   try {
-    const r = await fetch(`${API_URL}/phases`);
-    if (r.ok){
-      const rows = await r.json();
+    const rows = await apiRequest(`${API_URL}/phases`);
+    if (Array.isArray(rows)){
       if (rows.length) PLAN_PHASES = rows.map(function(p){ return { key:p.key, name:p.label }; });
       planPhasesLoaded = true;
     }
@@ -30280,6 +30289,12 @@ let planAnswers  = null;    // { problems, level, depth, note } либо null
    не приехали» и «плана нет» — оба `planAnswers === null`. Экран плана
    принимал первое за второе и открывал анкету поверх шага знакомства */
 let planAnswersLoaded = false;
+let planAnswersError = false;
+let planAnswerRevision = 0;
+let planSaveFlight = null;
+let planSaveFailed = false;
+let planFieldEpoch = 0;
+let planFieldHideTimer = null;
 let planStep     = 0;
 let planDraft    = { problems: [], expanded: [], level: '', depth: '', note: '' };
 
@@ -30288,8 +30303,8 @@ async function loadPlanProblems(){
   const phases = loadPlanPhases();
   if (!planProblems.length){
     try {
-      const r = await fetch(`${API_URL}/problems`);
-      if (r.ok) planProblems = await r.json();
+      const rows = await apiRequest(`${API_URL}/problems`);
+      if (Array.isArray(rows)) planProblems = rows;
     } catch(e){}
   }
   await phases;
@@ -30309,6 +30324,8 @@ function planGuestSave(answers){
 }
 
 async function loadPlanAnswers(){
+  const revision = planAnswerRevision;
+  planAnswersError = false;
   /* ⚠️⚠️ ОТМЕТКУ СТАВИМ ВО ВСЕХ ИСХОДАХ, ВКЛЮЧАЯ НЕУДАЧНЫЕ. Она значит
      «СПРАШИВАТЬ БОЛЬШЕ НЕ НАДО», а не «ответ получен». Раньше выход по
      «нет telegram_id» (гость в вебе), по коду ответа и по исключению
@@ -30322,12 +30339,12 @@ async function loadPlanAnswers(){
        вкладки. При опознании (вход, подписка на бота) её надо будет перенести
        на сервер — точка переноса `planGuestAnswers()` */
     if (!telegramId){ planAnswers = planGuestAnswers(); return; }
-    const r = await fetch(`${API_URL}/plan-answers/${telegramId}`);
-    if (!r.ok) return;
-    const d = await r.json();
+    const d = await apiRequest(`${API_URL}/plan-answers/${telegramId}`);
+    if (revision !== planAnswerRevision) return;
     planAnswers = d.exists ? { problems: d.problems || [], level: d.level || '',
                                depth: d.depth || '', note: d.note || '' } : null;
   } catch(e){
+    if (revision === planAnswerRevision) planAnswersError = true;
     console.warn('[личный план] ответы не приехали:', e && e.message || e);
   } finally {
     planAnswersLoaded = true;
@@ -31142,7 +31159,9 @@ function openPlanFull(){
   renderPlanScreen();
 }
 
+function retryPlanAnswers(){planAnswersLoaded=false;planAnswersError=false;renderPlanScreen();}
 function renderPlanScreen(){
+  if (!document.getElementById('view-plan')?.classList.contains('active')) return;
   const el = document.getElementById('plan-inner');
   if (!el) return;
   // Ответы ещё не спрашивали — сначала спросим, потом решим, что показывать
@@ -31158,6 +31177,10 @@ function renderPlanScreen(){
         renderPlanScreen();
       });
     }
+    return;
+  }
+  if (planAnswersError && !planHasAnything()){
+    el.innerHTML = '<div class="plan-load-error"><p>Маршрут пока не загрузился.</p><button type="button" class="lec-link-btn" onclick="retryPlanAnswers()">Попробовать ещё раз</button></div>';
     return;
   }
   if (!planHasAnything()){
@@ -31190,6 +31213,7 @@ function renderPlanScreen(){
   el.innerHTML = planMapHtml(planAnswersSafe())
     + '<div class="payment-help-link" style="margin-top:16px" onclick="startPlanQuiz()">'
     + (planHasThemes() ? 'Пересобрать план →' : 'Добавить свои темы →') + '</div>';
+  planSaveNotice();
 }
 
 /* ── Анкета ──────────────────────────────────────────────────────────────── */
@@ -31208,7 +31232,7 @@ async function startPlanQuiz(){
   planDraft = { problems: [], expanded: [], level: 'mid', depth: '', note: '' };
   switchView('plan');
   await loadPlanProblems();
-  renderPlanQuestion();
+  if (planQuizOpen && document.getElementById('view-plan')?.classList.contains('active')) renderPlanQuestion();
 }
 
 /* ══ Поле выбора тем ═══════════════════════════════════════════════════════
@@ -31807,6 +31831,13 @@ let pfAim = null;   // точка мира, к которой подводим �
 /* ВО СКОЛЬКО УМЕНЬШИТЬ ПОЛЕ, ЧТОБЫ РАСПУСТИВШИЙСЯ БУКЕТ ВЛЕЗ В ЭКРАН.
    Считаем по той же коробке, что и наводка: нажатая тема плюс всё, что из неё
    выросло. Влезает как есть — масштаб единица, поле не дёргается почём зря. */
+let pfViewport = {top:190,bottom:694,center:442};
+function pfMeasureViewport(){
+  const hud=document.querySelector('#plan-field .pf-hud'),dock=document.querySelector('#plan-field .pf-dock');
+  const top=(hud?.offsetHeight||190)+16;
+  const bottom=Math.max(top+120,innerHeight-(dock?.offsetHeight||100)-(dock?parseFloat(getComputedStyle(dock).bottom)||0:30)-16);
+  pfViewport={top,bottom,center:(top+bottom)/2};
+}
 function pfFitZoom(list, v){
   if (!pfFocus || !pfPos[pfFocus]) return 1;
   const s = pfSizes[pfFocus] || {w:150,h:42};
@@ -31814,7 +31845,7 @@ function pfFitZoom(list, v){
   let minY = pfPos[pfFocus].y, maxY = pfPos[pfFocus].y + s.h;
   let n = 0;
   list.forEach(function(k){
-    if (!pfPos[k] || !v.from || v.from[k] !== pfFocus) return;
+    if (!pfPos[k] || !v.cluster || v.cluster[k] !== v.cluster[pfFocus]) return;
     const sk = pfSizes[k] || {w:150,h:42};
     n++;
     minX = Math.min(minX, pfPos[k].x);   maxX = Math.max(maxX, pfPos[k].x + sk.w);
@@ -31824,7 +31855,7 @@ function pfFitZoom(list, v){
   const vw = (typeof innerWidth === 'number' && innerWidth) ? innerWidth : 390;
   const vh = (typeof innerHeight === 'number' && innerHeight) ? innerHeight : 844;
   const roomW = Math.max(120, vw - 32);
-  const roomH = Math.max(160, vh - PF_CAM_TOP - PF_CAM_BOT);
+  const roomH = Math.max(160, pfViewport.bottom - pfViewport.top - 24);
   const z = Math.min(roomW / Math.max(1, maxX - minX), roomH / Math.max(1, maxY - minY));
   return Math.max(PF_ZOOM_MIN, Math.min(1, +z.toFixed(3)));
 }
@@ -31850,15 +31881,16 @@ function pfCamTarget(list, v){
   let minX = fx - s.w/2, maxX = fx + s.w/2;
   let minY = fy - s.h/2, maxY = fy + s.h/2;
   list.forEach(function(k){
-    if (!pfPos[k] || !v.from || v.from[k] !== pfFocus) return;
+    if (!pfPos[k] || !v.cluster || v.cluster[k] !== v.cluster[pfFocus]) return;
     const sk = pfSizes[k] || {w:150,h:42};
     minX = Math.min(minX, pfPos[k].x);   maxX = Math.max(maxX, pfPos[k].x + sk.w);
     minY = Math.min(minY, pfPos[k].y);   maxY = Math.max(maxY, pfPos[k].y + sk.h);
   });
   const vw = (typeof innerWidth === 'number' && innerWidth) ? innerWidth : 390;
   const vh = (typeof innerHeight === 'number' && innerHeight) ? innerHeight : 844;
-  const shiftX = Math.max(0, vw / 2 - s.w / 2 - 24);
-  const shiftY = Math.max(0, Math.min(vh * 0.44 - PF_CAM_TOP, vh * 0.56 - PF_CAM_BOT) - s.h / 2);
+  const fitZoom = pfFitZoom(list, v);
+  const shiftX = Math.max(0, (vw / 2 - 24) / fitZoom - s.w / 2);
+  const shiftY = Math.max(0, ((pfViewport.bottom - pfViewport.top) / 2 - 12) / fitZoom - s.h / 2);
   let tx = (minX + maxX) / 2, ty = (minY + maxY) / 2;
   tx = Math.max(fx - shiftX, Math.min(fx + shiftX, tx));
   ty = Math.max(fy - shiftY, Math.min(fy + shiftY, ty));
@@ -32017,9 +32049,11 @@ function pfRenderTimed(){
     els[k] = el;
   });
   pfEls = els;
-
+  const fieldEpoch = planFieldEpoch;
   requestAnimationFrame(function(){
+    if (fieldEpoch !== planFieldEpoch || !pfFieldOpen) return;
     list.forEach(function(k){ pfSizes[k] = { w: els[k].offsetWidth, h: els[k].offsetHeight }; });
+    pfMeasureViewport();
     pfRelax(list, roots, v);
 
     // Дальние капсулы трогаются позже ближних: волна расходится от места тапа,
@@ -32040,6 +32074,15 @@ function pfRenderTimed(){
       pfAim = pfCamTarget(list, v);
       pfZoomTo = pfFitZoom(list, v);
       pfCamOn = true;
+    } else if (list.length) {
+      const boxes = list.filter(k => pfPos[k]).map(k => ({...pfPos[k], ...(pfSizes[k] || {w:150,h:42})}));
+      if (boxes.length) {
+        const left=Math.min(...boxes.map(b=>b.x)),right=Math.max(...boxes.map(b=>b.x+b.w));
+        const top=Math.min(...boxes.map(b=>b.y)),bottom=Math.max(...boxes.map(b=>b.y+b.h));
+        pfAim={x:(left+right)/2,y:(top+bottom)/2};
+        pfZoomTo=Math.max(PF_ZOOM_MIN,Math.min(1,(innerWidth-32)/Math.max(1,right-left),(pfViewport.bottom-pfViewport.top-24)/Math.max(1,bottom-top)));
+        pfCamOn=true;
+      }
     }
     pfGlows(v);
     pfDirBlobs(v);
@@ -32078,12 +32121,14 @@ function pfHintPaint(n, roots){
   lead.textContent = String(t(key) || '').replace('{n}', n);
 }
 async function pfRetry(){
+  const epoch = planFieldEpoch;
   const empty = document.getElementById('pf-empty');
   if (empty) empty.style.display = 'none';
   const wait = document.getElementById('pf-wait');
   if (wait) wait.style.display = 'flex';
   try { planProblems = []; await loadPlanProblems(); } catch(e){}
   try { if (!allLectures.length) await loadLibrary(); } catch(e){}
+  if (epoch !== planFieldEpoch) return;
   if (wait) wait.style.display = 'none';
   planFieldReset();
 }
@@ -32169,7 +32214,7 @@ function pfAnimFrame(){
 
   if (pfCamOn && !pfDragging && pfAim){
     pfCamX = innerWidth/2 - pfAim.x * pfZoom;
-    pfCamY = innerHeight*0.44 - pfAim.y * pfZoom;
+    pfCamY = pfViewport.center - pfAim.y * pfZoom;
     /* ⚠️ ЦЕЛЬ ОБРЕЗАЕМ ТЕМИ ЖЕ ГРАНИЦАМИ, ЧТО И САМ СДВИГ. Иначе у края поля
        (и всегда при уменьшенном масштабе, где мир занимает меньше экрана)
        камера целится туда, куда её всё равно не пустит зажим в pfApply:
@@ -32317,12 +32362,17 @@ function pfWire(){
 }
 
 async function openPlanField(){
+  const epoch = ++planFieldEpoch;
+  const current = () => epoch === planFieldEpoch && document.getElementById('view-plan')?.classList.contains('active');
   await loadPlanProblems();
+  if (!current()) return;
   /* v397: ТЕМЫ БЕЗ ЗАНЯТИЙ НА ПОЛЕ НЕ ПОКАЗЫВАЮТСЯ (planProblemsWithContent
      смотрит в allLectures), а библиотека грузится при первом заходе на её
      вкладку. С v396 шаг «Собрать карту» открывает поле прямо с главной — и оно
      рисовалось пустым, пока занятия не приедут ([stated] Denis 28.09) */
   if (!allLectures.length){ try { await loadLibrary(); } catch(e){} }
+  if (!current()) return;
+  clearTimeout(planFieldHideTimer);
   const f = document.getElementById('plan-field');
   if (!f) return;
   pfPos = {}; pfSizes = {}; pfDraw = {}; pfVel = {};
@@ -32351,11 +32401,12 @@ async function openPlanField(){
   if (wait) wait.style.display = 'flex';
   f.classList.add('show');
   planFieldChrome(true);
-  requestAnimationFrame(function(){ f.classList.add('in'); });
+  requestAnimationFrame(function(){ if (current()) f.classList.add('in'); });
 
   /* Два кадра, а не один: первый ставит стили, второй их рисует */
   requestAnimationFrame(function(){
     requestAnimationFrame(function(){
+      if (!current()) return;
       try { pfRender(); } finally {
         if (wait) wait.style.display = 'none';
       }
@@ -32424,6 +32475,8 @@ function planFieldReset(){
 }
 
 function hidePlanField(){
+  const epoch = ++planFieldEpoch;
+  clearTimeout(planFieldHideTimer);
   const f = document.getElementById('plan-field');
   if (!f) return;
   try { const ab = document.getElementById('pf-askbox'); if (ab) ab.classList.remove('open'); } catch(e){}
@@ -32431,7 +32484,7 @@ function hidePlanField(){
   pfStopAnim();
   f.classList.remove('in');
   // Ждём, пока погаснет, и только потом убираем — иначе экран щёлкал бы
-  setTimeout(function(){ f.classList.remove('show'); }, 380);
+  planFieldHideTimer = setTimeout(function(){ if (epoch === planFieldEpoch) f.classList.remove('show'); }, 380);
 }
 
 function closePlanField(){
@@ -32490,6 +32543,7 @@ function pfAskClose(save){
 }
 
 function renderPlanQuestion(){
+  if (!document.getElementById('view-plan')?.classList.contains('active')) return;
   const el = document.getElementById('plan-inner');
   if (!el) return;
   const total = 4;
@@ -32621,8 +32675,37 @@ async function planSendNoteToDenis(text){
   }
 }
 
+function planSaveNotice(){
+  document.getElementById('plan-save-notice')?.remove();
+  if (!planSaveFailed || !document.getElementById('view-plan')?.classList.contains('active')) return;
+  document.getElementById('plan-inner')?.insertAdjacentHTML('beforeend','<div id="plan-save-notice" role="status"><span>Маршрут готов. Сохранить его в аккаунте пока не удалось.</span><button type="button" class="lec-link-btn" onclick="savePersonalPlan()">Сохранить ещё раз</button></div>');
+}
+async function savePersonalPlan(){
+  if (!telegramId || !planAnswers) return;
+  const revision = planAnswerRevision;
+  const payload = JSON.stringify({telegram_id:telegramId,...planAnswers});
+  if (planSaveFlight){
+    const previous = planSaveFlight;
+    await previous;
+    if (revision !== planAnswerRevision) return;
+    if (previous.payload === payload) return;
+  }
+  planSaveFailed = false; planSaveNotice();
+  const flight = (async()=>{
+    try { await apiRequest(`${API_URL}/plan-answers`,{method:'POST',headers:{'Content-Type':'application/json'},body:payload}); }
+    catch(e){ if (revision === planAnswerRevision) planSaveFailed = true; }
+    finally { if (revision === planAnswerRevision) planSaveNotice(); }
+  })();
+  flight.payload = payload; planSaveFlight = flight;
+  await flight;
+  if (planSaveFlight === flight) planSaveFlight = null;
+}
+
 async function finishPlanQuiz(){
   planQuizOpen = false;
+  planAnswerRevision++;
+  planAnswersLoaded = true;
+  planAnswersError = false;
   onbDone('plan');
   const noteEl = document.getElementById('plan-note');
   planDraft.note = noteEl ? noteEl.value.trim() : (planDraft.note || '').trim();   // v396: вопрос из капсулы
@@ -32641,15 +32724,7 @@ async function finishPlanQuiz(){
   if (!builtPath) placeholderBuildPathStep();
   // Сохраняем после показа: план человек уже видит, а сеть подождёт
   if (!telegramId) planGuestSave(planAnswers);
-  if (telegramId){
-    fetch(`${API_URL}/plan-answers`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        telegram_id: telegramId, problems: planAnswers.problems,
-        level: planAnswers.level, depth: planAnswers.depth, note: planAnswers.note,
-      })
-    }).catch(function(){});
-  }
+  if (telegramId) savePersonalPlan();
 }
 
 function openPersonalPlan(){
