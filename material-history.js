@@ -52,15 +52,15 @@
  function label(x){let s=labels[x.kind];if(x.kind==='lecture')return s+' '+(x.platform==='vk'?'VK':'Telegram');if(x.position>0&&['audio','bonus','meeting','learning'].includes(x.kind)){const sec=Math.floor(x.position);s+=' · '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}return s;}
  function render(){
   const recent=available(),x=recent[0],title=document.getElementById('continue-title'),kicker=document.getElementById('continue-kicker');if(!title||!kicker)return false;
-  if(!x){if(!items.length)return false;title.textContent='Выбрать следующий материал';kicker.textContent='Библиотека';document.getElementById('continue-recent')?.replaceChildren();listSignature='';const bar=document.getElementById('continue-progress-wrap');if(bar)bar.style.display='none';return true;}
+  if(!x){if(!items.length)return false;title.textContent='Выбрать следующий материал';kicker.textContent='Библиотека';document.getElementById('continue-recent')?.replaceChildren();if(document.getElementById('continue-recent'))document.getElementById('continue-recent').hidden=true;listSignature='';const bar=document.getElementById('continue-progress-wrap');if(bar)bar.style.display='none';return true;}
   title.textContent=x.title;kicker.textContent=label(x);
   const block=title.closest('[data-block="continue"]');if(block){block.hidden=false;block.style.setProperty('display','block','important');}
   const wrap=document.getElementById('continue-progress-wrap'),bar=document.getElementById('continue-progress-bar');
   const measurable=x.duration>0&&x.kind!=='lecture';if(wrap)wrap.style.display=measurable?'':'none';if(bar)bar.style.width=(measurable?Math.min(100,100*x.position/x.duration):0)+'%';
   let list=document.getElementById('continue-recent');
-  if(!list&&block){list=document.createElement('div');list.id='continue-recent';block.append(list);}
+  if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>e.stopPropagation();block.querySelector('.continue-panel').append(list);}
   const signature=JSON.stringify(recent.slice(1,3));
-  if(list&&signature!==listSignature){listSignature=signature;list.replaceChildren();for(const item of recent.slice(1,3)){const b=document.createElement('button');b.type='button';b.className='material-history-recent';b.style.cssText='display:block;text-align:left;margin:10px 0 0;padding:4px 2px;max-width:100%;white-space:normal;border:0;background:none;color:var(--text-dim);font:inherit;font-size:12px;line-height:1.45;text-decoration:none;cursor:pointer';b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item);list.append(b);}}
+  if(list&&signature!==listSignature){listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);for(const item of recent.slice(1,3)){const b=document.createElement('button');b.type='button';b.className='material-history-recent';b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item);list.append(b);}}
   return true;
  }
  let opening=false;

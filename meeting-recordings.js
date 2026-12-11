@@ -36,7 +36,7 @@ async function openMeetingRecording(id){
   if(gen!==meetingGeneration)return;
   title.textContent=data.title;body.replaceChildren();
   if(data.state==='library'){
-   for(const item of data.lectures){const b=document.createElement('button');b.className='lec-link-btn';b.style.cssText='display:block;margin:12px 0';b.textContent=item.title;b.onclick=()=>{closeMeetingRecording();openArchiveLecture(item.slug);};body.append(b);}
+   for(const item of data.lectures){const b=document.createElement('button');b.className='lec-link-btn';b.textContent=item.title;b.onclick=()=>{closeMeetingRecording();openArchiveLecture(item.slug);};body.append(b);}
    if(window.ClubAppRescue)ClubAppRescue.mark('content');return;
   }
   if(data.state==='live'){
@@ -44,11 +44,12 @@ async function openMeetingRecording(id){
   }
   if(data.state!=='recording'){body.textContent=data.state==='expired'?'Срок хранения временной записи истёк. Здесь появятся готовые занятия после публикации.':'Запись появится здесь после встречи и обработки видео.';return;}
   await filmEngineReady();
+  if(gen!==meetingGeneration)return;
   const path=API_URL+'/media/meeting/'+id+'/replay?direct_capable=1';
   const media=await apiRequest(path);
   if(gen!==meetingGeneration)return;
   meetingPlayer=new ClubFilmPlayer(body,{position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
- }catch(e){if(gen!==meetingGeneration)return;body.textContent='Не удалось открыть запись. Проверь доступ к клубу и попробуй ещё раз.';const b=document.createElement('button');b.className='lec-link-btn';b.textContent='Повторить';b.onclick=()=>openMeetingRecording(id);body.append(b);}
+ }catch(e){if(gen!==meetingGeneration)return;body.replaceChildren();const message=document.createElement('p');message.textContent='Запись пока не загрузилась. Попробуй ещё раз.';body.append(message);const b=document.createElement('button');b.className='lec-link-btn';b.textContent='Повторить';b.onclick=()=>openMeetingRecording(id);body.append(b);}
 }
 let meetingNoticeTimer;
 function renderMeetingNotice(notice){
