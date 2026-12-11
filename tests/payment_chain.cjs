@@ -40,7 +40,7 @@ test('425 rejection before execution can safely use reserve',async()=>{const s=s
 test('payment screen makes no order until selection and suppresses double clicks',async()=>{
  const c=setup('ok').c,status={textContent:'',innerHTML:''},el={innerHTML:''},buttons=[{},{}];let finish,calls=0,opened=0;
  Object.assign(c,{window:{},document:{getElementById:id=>id==='server-payment-status'?status:el,querySelectorAll:()=>buttons},personalPaymentLinks:()=>{calls++;return new Promise(r=>finish=r)},goToPayment:()=>opened++,accessLinksErrorHtml:()=>'<button>Help</button>'});
- vm.runInContext(html.slice(html.indexOf('let serverPaymentBusy='),html.indexOf('function renderAccessButtons(result)')),c);
+ vm.runInContext(html.slice(html.indexOf('const checkoutFailuresReported='),html.indexOf('function renderAccessButtons(result)')),c);
  c.renderServerPaymentChoices();assert.equal(calls,0);assert(el.innerHTML.includes('monthly'));
  const pending=c.chooseServerPayment('monthly');await c.chooseServerPayment('monthly');assert.equal(calls,1);assert(buttons.every(b=>b.disabled));finish({monthly_link:'https://demo.payform.ru/link'});await pending;assert.equal(opened,1);assert(buttons.every(b=>!b.disabled));
  c.personalPaymentLinks=async()=>{throw Error('provider')};await c.chooseServerPayment('lifetime');assert.equal(opened,1);assert(status.innerHTML.includes('Help'));assert(el.innerHTML.includes('monthly'));
@@ -54,4 +54,20 @@ test('owned checkout resume never replays ambiguous writes on reserve',async()=>
   if(mode==='lost')await assert.rejects(run);else assert.equal((await run).status,502);
   assert.equal(s.calls.length,1);
  }
+});
+
+test('checkout failures preserve phase and HTTP status without replaying',async()=>{
+ const s=setup('provider');
+ await assert.rejects(s.c.personalPaymentLinks('trial'),e=>e.checkoutTrace.phase==='response'&&e.checkoutTrace.http===502&&e.checkoutTrace.request_id.startsWith('app-'));
+ assert.equal(s.calls.length,1);
+ const n=setup('lost');await assert.rejects(n.c.personalPaymentLinks('trial'),e=>e.checkoutTrace.phase==='request'&&e.checkoutTrace.http===0);
+ const i=setup('ok');i.c.ivIdent=()=>({});await assert.rejects(i.c.personalPaymentLinks('trial'),e=>e.checkoutTrace.phase==='identity');assert.equal(i.calls.length,0);
+});
+test('checkout diagnostics omit secrets, deduplicate failures and cannot block retry',()=>{
+ const reports=[],c={window:{__reportError:(...a)=>reports.push(a)}};vm.createContext(c);
+ vm.runInContext(html.slice(html.indexOf('const checkoutFailuresReported='),html.indexOf('let serverPaymentBusy=')),c);
+ const error={name:'Error',message:'PRIVATE_SIGNATURE',checkoutTrace:{phase:'response',http:403,code:'bad <PRIVATE>',request_id:'app-synthetic-request'}};
+ c.reportCheckoutFailure(error,'trial');c.reportCheckoutFailure(error,'trial');assert.equal(reports.length,1);
+ assert(reports[0][1].includes('http=403'));assert(!JSON.stringify(reports).includes('PRIVATE'));
+ c.window.__reportError=()=>{throw Error('offline')};assert.doesNotThrow(()=>c.reportCheckoutFailure({...error,checkoutTrace:{phase:'request'}},'monthly'));
 });

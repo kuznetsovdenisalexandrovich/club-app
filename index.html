@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v800 -->
+<!-- FILE_VERSION: index-v801 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v800';
+window.CLUB_BUILD_ID = 'app-v801';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -36912,6 +36912,8 @@ function openCheckoutResume(checkout){
  const head=document.createElement('div');head.className='ui-dialog-heading';head.append(title,close);content.append(head,status,pay);box.append(content);document.body.append(box);checkoutResumeDialog=box;box.showModal();
 }
 async function personalPaymentLinks(plan){
+  const trace={plan,phase:'identity',http:0,code:'',request_id:''};
+  try {
   if(!['monthly','lifetime','trial'].includes(plan))throw new Error('Неизвестный тариф');
   const iv = ivIdent();
   if (!iv.tg_init && !iv.vk_query) throw new Error('Открой оплату в приложении Telegram или ВК');
@@ -36920,16 +36922,22 @@ async function personalPaymentLinks(plan){
   const expectedId = identity.id;
   const links = {};
   {
+    trace.phase='prepare';
     const saved = personalPaymentRecord(plan);
+    trace.request_id=saved.record.request_id;
+    trace.phase='request';
     const response = await fetch(`${API_URL}/payments/checkouts`, {
       method:'POST', headers:{'Content-Type':'application/json','Idempotency-Key':saved.record.request_id},
       body:JSON.stringify({request_id:saved.record.request_id,plan,source:'app',tg_init:iv.tg_init,vk_query:iv.vk_query,entry_source:saved.record.entry_source||''})
     });
+    trace.http=response.status;trace.phase='response';
     const data = await response.json();
+    trace.code=/^[a-z_]{1,60}$/.test(data?.code||'')?data.code:'';
     if (!response.ok) {
       if (['idempotency_conflict','checkout_expired'].includes(data.code)){personalPaymentMemory.delete(saved.key);try{localStorage.removeItem(saved.key);}catch(e){}}
       throw new Error(data.detail || 'Не удалось подготовить оплату');
     }
+    trace.phase='validation';
     const url = new URL(data.payment_url);
     if (data.platform !== expectedPlatform || String(data.platform_user_id) !== expectedId
         || data.request_id !== saved.record.request_id || data.plan !== plan || data.source !== 'app'
@@ -36942,6 +36950,10 @@ async function personalPaymentLinks(plan){
     links[plan + '_link'] = data.payment_url;
   }
   return links;
+  } catch(error){
+    const failure=error instanceof Error?error:new Error('checkout_failed');
+    failure.checkoutTrace=trace;throw failure;
+  }
 }
 
 // A temporary purchase detour keeps the exact material DOM and media position.
@@ -37127,6 +37139,20 @@ function accessLinksErrorHtml(promo=false){
     + (isInsideVk()?`<p style="line-height:1.5;user-select:text">${escapeHtml(PAYMENT_TROUBLE_TEXT)}</p><button class="lec-link-btn access-btn" style="width:100%;margin-top:10px" onclick="copyPaymentTrouble()">Скопировать текст</button>`:'');
 }
 
+// Only failed checkout attempts are reported. Never include a launch signature,
+// payment URL, provider response text or the client's personal data in details.
+const checkoutFailuresReported=new Set();
+function reportCheckoutFailure(error,plan){
+  try{
+    const d=error?.checkoutTrace||{},safe=(v,re)=>re.test(String(v||''))?String(v):'unknown';
+    const fields={plan:safe(plan,/^(trial|monthly|lifetime)$/),phase:safe(d.phase,/^(identity|prepare|request|response|validation)$/),http:Number(d.http)||0,code:safe(d.code,/^[a-z_]{1,60}$/),request_id:safe(d.request_id,/^app-[A-Za-z0-9-]{8,76}$/),error:safe(error?.name,/^(Error|TypeError|SyntaxError|AbortError|TimeoutError)$/)};
+    const key=JSON.stringify(fields);
+    if(checkoutFailuresReported.has(key)||checkoutFailuresReported.size>=12)return;
+    if(typeof window.__reportError!=='function')return;
+    checkoutFailuresReported.add(key);
+    window.__reportError('Не подготовилась ссылка на оплату',Object.entries(fields).map(([k,v])=>k+'='+v).join('; '),'checkout_prepare');
+  }catch(ignore){}
+}
 let serverPaymentBusy=false;
 function renderServerPaymentChoices(){
   const el=document.getElementById('access-buttons');
@@ -37145,6 +37171,7 @@ async function chooseServerPayment(plan){
     if(status)status.textContent='Ссылка готова';
     goToPayment(0);
   }catch(e){
+    reportCheckoutFailure(e,plan);
     if(status)status.innerHTML='<p>Не удалось подготовить этот тариф. Можно выбрать его ещё раз или другой вариант.</p>'+accessLinksErrorHtml();
   }finally{serverPaymentBusy=false;buttons.forEach(b=>b.disabled=false);}
 }
