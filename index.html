@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v811';
+window.CLUB_BUILD_ID = 'app-v812';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10823,7 +10823,21 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #support-send-btn{margin:16px 0 0}
 #support-history-retry{margin:16px 0 0;min-height:44px}
 #support-history-retry[hidden]{display:none}
-</style></head>
+</style><style>
+/* Schedule: scoped retry layout and readable event actions. */
+.schedule-retry{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;padding:20px 12px;color:var(--text-dim);text-align:center}
+.schedule-retry .lec-link-btn{min-height:44px}
+#sched-popup .sched-popup-header{gap:16px;flex-shrink:0}
+#sched-popup .sched-popup-title{min-width:0;overflow-wrap:anywhere}
+#sched-popup .sched-event-title,#sched-popup .sched-event-desc{overflow-wrap:anywhere}
+#sched-popup .sched-cal-row,#sched-popup .lec-links{gap:12px}
+#sched-popup .lec-link-btn{min-height:44px;white-space:normal}
+#sched-popup .sched-not-yet{margin-top:12px}
+#nb-cal-overlay button{min-height:44px}
+#nb-cal-overlay [data-text="nb.cal.google_sub"],#nb-cal-overlay [data-text="nb.cal.file_sub"]{margin-top:0!important}
+#sched-popup{max-height:calc(100dvh - var(--safe-top,0px) - 16px)}
+</style>
+</head>
 <body>
 
 <!-- Экран загрузки. Лежит ПЕРВЫМ в body и стилизован инлайново: браузер рисует
@@ -34698,22 +34712,18 @@ let archiveLoaded = false;
 const CAL_BACK_MONTHS = 3;
 
 async function loadScheduleArchive(){
-  if (archiveLoaded) return;
-  try {
-    const r = await fetch(`${API_URL}/schedule/archive?months=${CAL_BACK_MONTHS}`);
-    const data = await r.json();
-    archiveDays = data.days || {};
-    archiveRecent = data.recent || [];
-    archiveLoaded = true;
-    renderRecentRecordings();
-    /* Сетка уже могла отрисоваться до ответа — перерисуем, чтобы дни с
-       записями получили свою метку. Без этого метка появлялась бы только
-       после листания месяца */
-    if (document.getElementById('cal-grid').dataset.loadedOnce){
-      renderCalendarGrid('cal-grid', calYear, calMonth, calDaysData, activeCategories);
-    loadScheduleArchive();
-    }
-  } catch(e){ /* фонотека — украшение, без неё расписание работает как прежде */ }
+  if(archiveLoaded)return;
+  if(loadScheduleArchive.pending)return loadScheduleArchive.pending;
+  loadScheduleArchive.pending=(async()=>{
+    try{
+      const data=scheduleMonthData(await apiRequest(`${API_URL}/schedule/archive?months=${CAL_BACK_MONTHS}`));
+      if(!Array.isArray(data.recent))throw Error('Invalid archive');
+      archiveDays=data.days;archiveRecent=data.recent;archiveLoaded=true;
+      renderRecentRecordings();
+      if(document.getElementById('cal-grid').dataset.loadedOnce)renderCalendarGrid('cal-grid',calYear,calMonth,calDaysData,activeCategories);
+    }catch(e){/* Optional archive must not block the schedule; a later visit can retry. */}
+  })().finally(()=>{loadScheduleArchive.pending=null;});
+  return loadScheduleArchive.pending;
 }
 
 function renderRecentRecordings(){
@@ -34793,38 +34803,50 @@ function calSkeletonHtml(year, month){
   return html;
 }
 
+function scheduleMonthData(data){
+  if(!data || !data.days || typeof data.days!=='object' || Array.isArray(data.days) || !Object.values(data.days).every(Array.isArray))throw Error('Invalid schedule');
+  return data;
+}
+function scheduleRetryHtml(fn){
+  return '<div class="schedule-retry" role="status"><span>Не удалось обновить расписание</span><button class="lec-link-btn" onclick="'+fn+'()">Попробовать ещё раз</button></div>';
+}
 async function loadCalendarMonth(){
-  document.getElementById('cal-month-label').textContent = `${MONTHS_NOM[calMonth-1]} ${calYear}`;
+  const sequence=loadCalendarMonth.sequence=(loadCalendarMonth.sequence||0)+1;
+  const year=calYear,month=calMonth;
+  document.getElementById('cal-month-label').textContent = `${MONTHS_NOM[month-1]} ${year}`;
   const gridEl = document.getElementById('cal-grid');
-  if (!gridEl.dataset.loadedOnce) gridEl.innerHTML = calSkeletonHtml(calYear, calMonth);
+  calDaysData={};
+  gridEl.innerHTML=calSkeletonHtml(year,month);
+  delete gridEl.dataset.loadedOnce;
+  renderCategoryFilterRow();
   try {
-    const monthParam = `${calYear}-${pad2(calMonth)}`;
-    const data = await fetch(`${API_URL}/schedule?month=${monthParam}`).then(r => r.json());
-    calDaysData = data.days || {};
+    const data=scheduleMonthData(await apiRequest(`${API_URL}/schedule?month=${year}-${pad2(month)}`));
+    if(sequence!==loadCalendarMonth.sequence)return;
+    calDaysData=data.days;
     renderCategoryFilterRow();
-    renderCalendarGrid('cal-grid', calYear, calMonth, calDaysData, activeCategories);
-    renderTeasers(data.teasers || []);
-    gridEl.dataset.loadedOnce = '1';
-  } catch (e) {
-    document.getElementById('cal-grid').innerHTML = '<div class="empty">Не удалось загрузить расписание</div>';
+    renderCalendarGrid('cal-grid',year,month,calDaysData,activeCategories);
+    renderTeasers(Array.isArray(data.teasers)?data.teasers:[]);
+    gridEl.dataset.loadedOnce='1';
+  }catch(e){
+    if(sequence!==loadCalendarMonth.sequence)return;
+    gridEl.innerHTML=scheduleRetryHtml('loadCalendarMonth');
   }
 }
-
 async function loadWidgetMonth(){
-  document.getElementById('cal-widget-month-label').textContent = `${MONTHS_NOM[TODAY_MONTH-1]} ${TODAY_YEAR}`;
-  const wGridEl = document.getElementById('cal-widget-grid');
-  if (!wGridEl.dataset.loadedOnce) wGridEl.innerHTML = calSkeletonHtml(TODAY_YEAR, TODAY_MONTH);
-  try {
-    const monthParam = `${TODAY_YEAR}-${pad2(TODAY_MONTH)}`;
-    const data = await fetch(`${API_URL}/schedule?month=${monthParam}`).then(r => r.json());
-    widgetDaysData = data.days || {};
-    renderMeetingNotice(data.meeting_notice);
-    renderCalendarGrid('cal-widget-grid', TODAY_YEAR, TODAY_MONTH, widgetDaysData, null);
-    renderTodayLine();
-    wGridEl.dataset.loadedOnce = '1';
-  } catch (e) {
-    document.getElementById('cal-widget-grid').innerHTML = '<div class="empty">Не удалось загрузить</div>';
-  }
+  if(loadWidgetMonth.pending)return loadWidgetMonth.pending;
+  loadWidgetMonth.pending=(async()=>{
+    document.getElementById('cal-widget-month-label').textContent=`${MONTHS_NOM[TODAY_MONTH-1]} ${TODAY_YEAR}`;
+    const grid=document.getElementById('cal-widget-grid');
+    if(!grid.dataset.loadedOnce)grid.innerHTML=calSkeletonHtml(TODAY_YEAR,TODAY_MONTH);
+    try{
+      const data=scheduleMonthData(await apiRequest(`${API_URL}/schedule?month=${TODAY_YEAR}-${pad2(TODAY_MONTH)}`));
+      widgetDaysData=data.days;
+      renderMeetingNotice(data.meeting_notice);
+      renderCalendarGrid('cal-widget-grid',TODAY_YEAR,TODAY_MONTH,widgetDaysData,null);
+      renderTodayLine();grid.dataset.loadedOnce='1';
+    }catch(e){if(!grid.dataset.loadedOnce)grid.innerHTML=scheduleRetryHtml('loadWidgetMonth');}
+  })().finally(()=>{loadWidgetMonth.pending=null;});
+  return loadWidgetMonth.pending;
 }
 
 async function renderTodayLine(){
@@ -34912,7 +34934,7 @@ function renderTeasers(teasers){
   labelEl.style.display = '';
   listEl.innerHTML = teasers.map((t, i) => `
     <div class="teaser-card fade-rise">
-      <div class="teaser-title">✨ ${t.title}</div>
+      <div class="teaser-title">${escapeHtml(t.title)}</div>
       <div class="teaser-desc">${t.description || ''}</div>
       ${t.link ? `<div class="lec-links" style="margin-top:10px"><button class="lec-link-btn" onclick="openUrl(window._teasers[${i}].link)">Подробнее</button></div>` : ''}
     </div>`).join('');
@@ -34988,7 +35010,7 @@ function schedEventActionsHtml(e, i, dateStr){
   if(e.replay_state||e.live_record_id){
     const live=e.live_record_id?`<button class="lec-link-btn" onclick="openScheduleLiveRecording(${Number(e.live_record_id)})">Запись эфира · Kinescope</button>`:'';
     const meet=e.replay_state?`<button class="lec-link-btn" onclick="openMeetingRecording(${Number(e.id)})">${e.live_record_id?'Запись телемоста':'Смотреть запись'}</button>`:'';
-    return `<div class="lec-links" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${live}${meet}</div>`;
+    return `<div class="lec-links" style="margin-top:12px;display:flex;gap:12px;flex-wrap:wrap">${live}${meet}</div>`;
   }
   if(e.meeting_finished)return '';
   var w = schedEventWindow(e, dateStr), key = schedEventKey(e), now = Date.now();
