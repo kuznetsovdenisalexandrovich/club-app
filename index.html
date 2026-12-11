@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v813';
+window.CLUB_BUILD_ID = 'app-v814';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11887,15 +11887,15 @@ body.guest-film-priority #digest-top-notice{display:none!important}
     <div class="icon-sq burger" id="hd-burger" role="button" tabindex="0" aria-label="Открыть меню" aria-expanded="false" onclick="helpDocsToggleSide()">
       <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </div>
-    <div class="icon-sq" aria-label="Закрыть справку" onclick="closeHelpDocs()">
+    <button type="button" class="icon-sq" aria-label="Закрыть справку" onclick="closeHelpDocs()">
       <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
-    </div>
+    </button>
     <div class="top-logo">Ты <span>Боженька</span> Продаж</div>
     <div class="top-sub" data-text="helpdocs.title">справка</div>
     <div class="top-right">
-      <div class="icon-sq" aria-label="Тема" onclick="toggleTheme();helpDocsSyncThemeIcon()">
+      <button type="button" class="icon-sq" aria-label="Тема" onclick="toggleTheme();helpDocsSyncThemeIcon()">
         <svg id="hd-theme-icon" viewBox="0 0 24 24"></svg>
-      </div>
+      </button>
     </div>
   </div>
 
@@ -12894,6 +12894,11 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #hd-overlay.open{display:block}
 /* Внутренняя ссылка на экран аппа — выглядит как обычная ссылка, но ведёт
    не наружу, а внутрь приложения (см. helpDocsGoApp) */
+#hd-overlay .hd-load-error{display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+#hd-overlay .hd-load-error p{margin:0}
+#hd-overlay .hd-retry{min-height:44px;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);cursor:pointer}
+#hd-overlay .hd-retry:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#hd-overlay .article{overflow-wrap:anywhere}
 #hd-overlay .hd-inner-link{color:var(--accent-strong);cursor:pointer;
   border-bottom:1px solid rgba(115,92,244,.32)}
 [data-theme="dark"] #hd-overlay .hd-inner-link{border-bottom-color:rgba(154,137,255,.34)}
@@ -13058,7 +13063,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 }#hd-overlay .top-right{
   display:flex;
   align-items:center;
-  gap:8px;
+  gap:16px;
   margin-left:auto;
 }#hd-overlay .icon-sq{
   display:flex;
@@ -13066,8 +13071,8 @@ body.guest-film-priority #digest-top-notice{display:none!important}
   align-items:center;
   justify-content:center;
 
-  width:40px;
-  height:40px;
+  width:44px;
+  height:44px;
 
   color:var(--text);
   background:var(--surface);
@@ -13517,6 +13522,15 @@ body.guest-film-priority #digest-top-notice{display:none!important}
   height:0;
 }
 
+/* Keep help controls clear of Telegram chrome and narrow-screen text. */
+#hd-overlay .top{top:var(--safe-top,0px);gap:16px;margin-top:calc(var(--safe-top,0px) + 8px)}
+#hd-overlay .top-logo{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#hd-overlay .icon-sq{width:44px;height:44px;padding:0}
+#hd-overlay .main{min-width:0}
+@media(max-width:880px){
+ #hd-overlay .side{padding-top:calc(var(--safe-top,0px) + 14px)}
+ #hd-overlay .side-mobile-head{margin-top:-14px;padding-top:14px;top:-14px;gap:16px}
+}
 @media (prefers-reduced-motion:reduce){#hd-overlay *,#hd-overlay *::before,#hd-overlay *::after{
     scroll-behavior:auto !important;
     transition:none !important;
@@ -37900,11 +37914,7 @@ async function nbAskDoor(key){
    Пустые ключи — просто главная справки */
 async function nbOpenHelpArticle(secKey, artKey){
   closeAiPopup();
-  openHelpDocs();
-  if (!secKey || !artKey) return;
-  let tries = 0;
-  while (!hdData && tries < 30){ await new Promise(function(r){ setTimeout(r, 200); }); tries++; }
-  if (hdData) helpDocsGo(secKey, artKey);
+  return openHelpDocs(secKey, artKey);
 }
 
 async function renderAiAnswerCards(rawAnswer){
@@ -40213,6 +40223,9 @@ function openMagazine(){
    3. Адрес страницы не трогаем (никаких location.hash) — апп живёт на одном
       адресе, и переписывание хэша ломает возврат в Telegram.
    ═══════════════════════════════════════════════════════════════════ */
+let hdLoadPromise = null;
+let hdVisit = 0;
+let hdTarget = null;
 let hdData = null;              // { sections: [{key,label,articles:[{key,title,body}]}] }
 let hdOpenSecs = new Set();
 let hdCurrentSection = null;
@@ -40223,13 +40236,15 @@ const HD_ARROW = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
 const HD_SUN   = 'M12 3v2M12 19v2M5 5l1.4 1.4M17.6 17.6L19 19M3 12h2M19 12h2M5 19l1.4-1.4M17.6 6.4L19 5M12 8a4 4 0 100 8 4 4 0 000-8z';
 const HD_MOON  = 'M20 14.5A8 8 0 119.5 4a6.5 6.5 0 1010.5 10.5z';
 
-function openHelpDocs(){
+function openHelpDocs(secKey, artKey){
+  hdTarget = secKey && artKey ? {secKey, artKey} : null;
   document.getElementById('hd-overlay').classList.add('open');
   helpDocsSyncThemeIcon();
-  helpDocsLoad();
+  return helpDocsLoad();
 }
 
 function closeHelpDocs(){
+  hdVisit++;
   helpDocsPauseVideos();
   document.querySelectorAll('#hd-main .hd-video').forEach(closeClubVideoFullscreen);
   helpDocsToggleSide(false);
@@ -40246,15 +40261,31 @@ function helpDocsSyncThemeIcon(){
 }
 
 async function helpDocsLoad(){
-  if (hdData){ helpDocsRenderHub(); return; }   // за один визит в апп ходим на сервер один раз
+  const visit = ++hdVisit;
+  const target = hdTarget;
   const main = document.getElementById('hd-main');
-  main.innerHTML = '<div class="article"><p>' + t('helpdocs.loading') + '</p></div>';
-  try {
-    hdData = await fetch(`${API_URL}/help-docs`).then(r => r.json());
-    helpDocsRenderHub();
-  } catch (e) {
-    main.innerHTML = '<div class="article"><p>' + t('helpdocs.load_error') + '</p></div>';
+  const current = () => visit === hdVisit && document.getElementById('hd-overlay').classList.contains('open');
+  if (!hdData){
+    main.innerHTML = '<div class="article"><p>' + t('helpdocs.loading') + '</p></div>';
+    if (!hdLoadPromise){
+      hdLoadPromise = apiRequest(`${API_URL}/help-docs`).then(data => {
+        if (!data || !Array.isArray(data.sections) || !data.sections.every(sec =>
+          typeof sec.key === 'string' && typeof sec.label === 'string' && Array.isArray(sec.articles) &&
+          sec.articles.every(art => typeof art.key === 'string' && typeof art.title === 'string' && typeof art.body === 'string')))
+          throw new Error('Invalid help documents');
+        hdData = data;
+        return data;
+      }).finally(() => { hdLoadPromise = null; });
+    }
+    try { await hdLoadPromise; }
+    catch (e) {
+      if (current()) main.innerHTML = '<div class="article hd-load-error"><p>' + t('helpdocs.load_error') + '</p><button type="button" class="hd-retry" onclick="helpDocsLoad()">Попробовать ещё раз</button></div>';
+      return;
+    }
   }
+  if (!current()) return;
+  if (target) helpDocsGo(target.secKey, target.artKey);
+  else helpDocsRenderHub();
 }
 
 function helpDocsFindArticle(secKey, artKey){
