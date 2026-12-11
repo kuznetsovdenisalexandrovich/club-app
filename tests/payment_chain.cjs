@@ -9,7 +9,7 @@ function setup(mode,platform='telegram'){
  const c={module:{exports:{}},URL,URLSearchParams,Request,Response,Headers,AbortController,DOMException,setTimeout,clearTimeout,Date,Map,crypto:require('crypto').webcrypto};vm.createContext(c);vm.runInContext(core,c);
  const fake=async(url,opt)=>{
    calls.push({url,opt});
-   if(url.includes('readiness'))return new Response(JSON.stringify({protocol:2,ready:true,node:'timeweb',own_seq:5,peer_seq:5}));
+   if(url.includes('readiness'))return new Response(JSON.stringify({protocol:2,ready:true,node:url.includes('primary')?'selectel':'timeweb',own_seq:5,peer_seq:5}));
    if(mode==='lost')throw new TypeError('network');
    if(mode==='route'&&url.includes('primary'))return new Response('{}',{status:425});
    const p=JSON.parse(opt.body);provider++;
@@ -23,19 +23,19 @@ function setup(mode,platform='telegram'){
 }
 for(const platform of ['telegram','vk'])test(platform+': only selected tariff is created, explicit repeat keeps its key',async()=>{
  const s=setup('ok',platform);assert((await s.c.personalPaymentLinks('monthly')).monthly_link);await s.c.personalPaymentLinks('monthly');
- const bodies=s.calls.map(x=>JSON.parse(x.opt.body));assert.deepEqual(bodies.map(x=>x.plan),['monthly','monthly']);assert.equal(bodies[0].request_id,bodies[1].request_id);
+ const bodies=s.calls.filter(x=>x.opt.body).map(x=>JSON.parse(x.opt.body));assert.deepEqual(bodies.map(x=>x.plan),['monthly','monthly']);assert.equal(bodies[0].request_id,bodies[1].request_id);
 });
 for(const platform of ['telegram','vk'])test(platform+': lesson source is explicit and each material keeps its own order',async()=>{
  const s=setup('ok',platform);
  s.c.__checkoutLectureSource='tg_pain_offer';await s.c.personalPaymentLinks('monthly');
  s.c.__checkoutLectureSource='tg_price_offer';await s.c.personalPaymentLinks('monthly');
  s.c.__checkoutLectureSource='tg_pain_offer';await s.c.personalPaymentLinks('monthly');
- const bodies=s.calls.map(x=>JSON.parse(x.opt.body));
+ const bodies=s.calls.filter(x=>x.opt.body).map(x=>JSON.parse(x.opt.body));
  assert.deepEqual(bodies.map(x=>x.entry_source),['tg_pain_offer','tg_price_offer','tg_pain_offer']);
  assert.equal(bodies[0].request_id,bodies[2].request_id);assert.notEqual(bodies[0].request_id,bodies[1].request_id);
 });
-test('provider 502 is not replayed on second node',async()=>{const s=setup('provider');await assert.rejects(s.c.personalPaymentLinks('monthly'));assert.equal(s.provider(),1);assert.equal(s.calls.length,1);});
-test('ambiguous network result is not automatically replayed',async()=>{const s=setup('lost');await assert.rejects(s.c.personalPaymentLinks('monthly'));assert.equal(s.calls.length,1);});
+test('provider 502 is not replayed on second node',async()=>{const s=setup('provider');await assert.rejects(s.c.personalPaymentLinks('monthly'));assert.equal(s.provider(),1);assert.equal(s.calls.filter(x=>x.opt.body).length,1);});
+test('ambiguous network result is not automatically replayed',async()=>{const s=setup('lost');await assert.rejects(s.c.personalPaymentLinks('monthly'));assert.equal(s.calls.filter(x=>x.opt.body).length,1);});
 test('425 rejection before execution can safely use reserve',async()=>{const s=setup('route');assert((await s.c.personalPaymentLinks('monthly')).monthly_link);assert.equal(s.provider(),1);assert.equal(s.calls.filter(x=>x.url.includes('checkouts')).length,2);});
 test('payment screen makes no order until selection and suppresses double clicks',async()=>{
  const c=setup('ok').c,status={textContent:'',innerHTML:''},el={innerHTML:''},buttons=[{},{}];let finish,calls=0,opened=0;
@@ -46,20 +46,20 @@ test('payment screen makes no order until selection and suppresses double clicks
  c.personalPaymentLinks=async()=>{throw Error('provider')};await c.chooseServerPayment('lifetime');assert.equal(opened,1);assert(status.innerHTML.includes('Help'));assert(el.innerHTML.includes('monthly'));
 });
 test('nurture checkout shares the same no-ambiguous-replay policy',async()=>{
- const s=setup('provider');const response=await s.c.fetch('https://primary.test/nurture/offers/checkout',{method:'POST',body:'{}'});assert.equal(response.status,502);assert.equal(s.calls.length,1);
+ const s=setup('provider');const response=await s.c.fetch('https://primary.test/nurture/offers/checkout',{method:'POST',body:'{}'});assert.equal(response.status,502);assert.equal(s.calls.filter(x=>x.opt.body).length,1);
 });
 test('owned checkout resume never replays ambiguous writes on reserve',async()=>{
  for(const mode of ['provider','lost']){
   const s=setup(mode);const run=s.c.fetch('https://primary.test/payments/checkouts/'+'a'.repeat(24)+'/resume',{method:'POST',body:'{}'});
   if(mode==='lost')await assert.rejects(run);else assert.equal((await run).status,502);
-  assert.equal(s.calls.length,1);
+  assert.equal(s.calls.filter(x=>x.opt.body).length,1);
  }
 });
 
 test('checkout failures preserve phase and HTTP status without replaying',async()=>{
  const s=setup('provider');
  await assert.rejects(s.c.personalPaymentLinks('trial'),e=>e.checkoutTrace.phase==='response'&&e.checkoutTrace.http===502&&e.checkoutTrace.request_id.startsWith('app-'));
- assert.equal(s.calls.length,1);
+ assert.equal(s.calls.filter(x=>x.opt.body).length,1);
  const n=setup('lost');await assert.rejects(n.c.personalPaymentLinks('trial'),e=>e.checkoutTrace.phase==='request'&&e.checkoutTrace.http===0);
  const i=setup('ok');i.c.ivIdent=()=>({});await assert.rejects(i.c.personalPaymentLinks('trial'),e=>e.checkoutTrace.phase==='identity');assert.equal(i.calls.length,0);
 });

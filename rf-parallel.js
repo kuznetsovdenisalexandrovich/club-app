@@ -125,6 +125,42 @@ function createRFParallelTransport(config){
       send(origin);
     });
   }
+  // Probe before a new checkout write: choosing a route is safe, replaying
+  // an already dispatched write is not. No additional work at app startup.
+  async function checkoutRoute(signal){
+    const origin=active;
+    if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+    return new Promise((resolve,reject)=>{
+      let done=false,startedOther=false,completed=0,timer;
+      const finish=(index,error)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(index);};
+      const abort=()=>finish(null,new DOMException('Aborted','AbortError'));
+      const probe=async index=>{
+        const ready=await readiness(index);
+        if(done)return;
+        if(ready && (index!==0 || ready.peer_seq>=returnBarrier))return finish(index);
+        // Health routes may be blocked separately. Keep the original write
+        // available; its barrier header still prevents stale-node execution.
+        if(++completed===2)return finish(origin);
+        startOther();
+      };
+      const startOther=()=>{if(done||startedOther)return;startedOther=true;probe(1-origin);};
+      signal?.addEventListener('abort',abort,{once:true});
+      timer=setTimeout(startOther,config.hedgeMs||900);
+      probe(origin);
+    });
+  }
+  async function recoverCheckout(index,options,headers){
+    if(options.signal?.aborted)throw new DOMException('Aborted','AbortError');
+    const ready=await readiness(index);
+    if(!ready || ready.checkout_lookup!==1 || (index===0 && ready.peer_seq<returnBarrier))return null;
+    // This POST is a read: signed launch data must never go in the URL.
+    // Do not cache it as an idempotent write; a paid status can change later.
+    const h=new Headers(headers);h.delete('Idempotency-Key');h.delete('x-rf-min-timeweb');
+    if(index===0&&returnBarrier)h.set('x-rf-min-timeweb',String(returnBarrier));
+    const r=await timed(endpoints[index]+'/payments/checkouts/lookup',{...options,headers:h,redirect:'error',cache:'no-store'});
+    if(r.status!==200)return null;
+    remember(r,index);return r;
+  }
   async function request(input,options={}){
     if(input instanceof URL)input=input.href;
     if(typeof Request!=='undefined' && input instanceof Request){
@@ -164,14 +200,19 @@ function createRFParallelTransport(config){
       if(config.beforeRead)await config.beforeRead(path,options);
       return hedgedRead(path,options,headers);
     }
-    const original=active;
+    const newCheckout=method==='POST' && u.pathname==='/payments/checkouts';
+    const original=newCheckout&&retry?await checkoutRoute(options.signal):active;
 
     let response,error;
-    try{response=await send(original);if(![425,502,503,504].includes(response.status))return response;}
+    try{response=await send(original);if(![425,502,503,504].includes(response.status)){if(newCheckout&&response.ok&&active!==original){active=original;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}return response;}}
     catch(e){error=e;if(options.signal&&options.signal.aborted)throw e;}
     // A checkout may still be running after a lost response. Only 425 proves
     // rejection before execution; provider retries belong to the server alone.
     if(method==='POST' && (['/payments/checkouts','/nurture/offers/checkout'].includes(u.pathname)||/^\/payments\/checkouts\/[a-f0-9]{24}\/resume$/.test(u.pathname)) && (!response || response.status!==425)){
+      if(newCheckout&&retry){
+        try{const recovered=await recoverCheckout(1-original,options,headers);if(recovered)return recovered;}
+        catch(lookupError){if(options.signal?.aborted)throw lookupError;}
+      }
       if(error)throw error;return response;
     }
     if(!retry){if(error)throw error;return response;}
