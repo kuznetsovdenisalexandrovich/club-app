@@ -785,3 +785,9 @@ prove recovery when HTML/JS never executes, browser kills all work, or both rout
 fail. TSPU/carrier blocking remains a hypothesis, not a confirmed diagnosis.
 Bot312 must be on bothRF targets and Railway endpoint verified before app787.
 Rollback app787 first; earlier clients ignore ack_token. No database migration.
+
+2026-12-11 v788: APP_BUILD now derives its number from the early CLUB_BUILD_ID.
+The prior v787 release retained v786 in player/profile/resource reports, so those
+labels could not establish that a viewer ran cached code. Regression executes
+both current and future build declarations; no startup, consent or playback
+behavior changed.
