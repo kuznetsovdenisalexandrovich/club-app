@@ -2,7 +2,7 @@
 let gameShareData=null,gameShareFile=null,gameShareBusy=false,gameInvite=null;
 const gsText=(key)=>t('resultshare.'+key);
 async function gameShareAPI(path,body){return apiRequest(API_URL+'/game-sharing'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined,45000)}
-function closeGameShare(){document.getElementById('game-share-overlay')?.classList.remove('open');appSyncNavigation()}
+function closeGameShare(){document.getElementById('game-share-overlay')?.classList.remove('open');if(typeof kqSharePreviewUrl!=='undefined'&&kqSharePreviewUrl){URL.revokeObjectURL(kqSharePreviewUrl);kqSharePreviewUrl=''}appSyncNavigation()}
 async function openGameShare(kind,skipOffer=false){
  if(gameShareBusy)return;
  if(kind==='gods'&&!skipOffer&&!isMember){if(await quizShareOffer())return}
