@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v816';
+window.CLUB_BUILD_ID = 'app-v817';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4564,6 +4564,13 @@ html.onb-swap .view.active{opacity:0}
 
 body.onboarding-bar-visible header{margin-bottom:106px}
 
+#pi-feed .pi-feed-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;row-gap:10px;align-items:start;padding:14px 4px;font-size:13.5px;color:var(--text-dim)}
+#pi-feed .pi-feed-description{min-width:0;overflow-wrap:anywhere;line-height:1.5}
+#pi-feed .pi-feed-amount{font-weight:700;white-space:nowrap}
+#pi-feed .pi-feed-spent{color:var(--text-faint)}
+#pi-feed .pi-feed-date{grid-column:1 / -1;font-size:12px;line-height:1.5;color:var(--text-dim);overflow-wrap:anywhere}
+#view-points-info .pi-feed-retry{display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+#view-points-info .pi-feed-retry button{min-height:44px}
 .step-row{display:flex;align-items:center;gap:12px;padding:13px 4px;font-size:13.5px;color:var(--text-faint)}
 .step-row-btn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:13px 14px;margin-bottom:9px;border-radius:14px;background:var(--card2);border:1px solid var(--border);font-size:13.5px;font-weight:600;color:var(--text);cursor:pointer;font-family:inherit}
 .step-row-btn.step-row-btn--loading{opacity:.55;cursor:default;pointer-events:none}
@@ -18461,12 +18468,7 @@ function switchView(name, preserveGame) {
     const el = document.getElementById('pi-points');
     if (el) el.textContent = points;
     loadPointsFeed();
-    loadRewardsData().then(() => {
-      const listEl = document.getElementById('pi-rewards-list');
-      if (!listEl) return;
-      listEl.innerHTML = lastRewardsData ? rewardsListHtml() : '<div class="empty">Не удалось загрузить</div>';
-      listEl.classList.add('fade-rise');
-    });
+    loadPointsRewards();
   }
   if (name === 'portal') renderOnbNotes();
   if (name === 'library' || name === 'games') markTabSeen(name);
@@ -21195,36 +21197,62 @@ async function confirmRewardBuy(key, btn){
    ⚠️ ЖУРНАЛ ЗАВЁЛСЯ 19.08.2026, и за прошлое он пуст. Врать про это нельзя:
    если сумма в ленте меньше заработанного за всё время, честно пишем, что
    остальное заработано раньше, чем завёлся журнал. */
+async function loadPointsRewards(){
+  const box=document.getElementById('pi-rewards-list');
+  if (!box) return;
+  box.innerHTML='<div class="loading">Загрузка...</div>';
+  const data=await loadRewardsData();
+  if (!data || !Array.isArray(data.rewards)){
+    box.innerHTML='<div class="pi-feed-retry"><div class="reward-hint">Награды пока не загрузились.</div><button type="button" class="lec-link-btn" onclick="loadPointsRewards()">Попробовать ещё раз</button></div>';
+    return;
+  }
+  box.innerHTML=rewardsListHtml() || '<div class="reward-hint">Здесь появятся доступные награды.</div>';
+  box.classList.add('fade-rise');
+}
+
+let pointsFeedFlight = null;
 async function loadPointsFeed(){
   const box = document.getElementById('pi-feed');
-  if (!box || !telegramId) return;
-  try {
-    // v488: all=1 — в ленте и траты со сгоранием, знак ставим сами
-    const d = await apiRequest(`${API_URL}/points/feed?telegram_id=${telegramId}&all=1`, {}, 8000);
-    const items = (d && d.items) || [];
-    if (!items.length){
-      box.innerHTML = '<div class="reward-hint">' + (isMember?t('points.feed_empty'):'Начислений пока нет. Баллы за занятия и эфиры доступны участникам клуба.') + '</div>';
-      return;
-    }
-    let h = items.map(function(it){
-      const note = it.note ? '<div class="reward-hint" style="margin:2px 0 0">' + escapeHtml(it.note) + '</div>' : '';
-      return '<div class="step-row" style="align-items:flex-start">'
-        + '<div style="flex:1;min-width:0"><span>' + escapeHtml(it.label) + '</span>' + note + '</div>'
-        + '<span style="margin-left:auto;color:' + (it.amount < 0 ? 'var(--text-faint)' : 'var(--text-dim)') + ';font-weight:700;flex-shrink:0">'
-        + (it.amount < 0 ? '−' + Math.abs(it.amount) : '+' + it.amount) + '</span>'
-        + '<span style="margin-left:10px;color:var(--text-faint);font-size:11px;flex-shrink:0">'
-        + escapeHtml(it.at || '') + '</span></div>';
-    }).join('');
-    const earlier = Number(d.lifetime || 0) - Number(d.logged_total || 0);
-    if (earlier > 0){
-      h += '<div class="reward-hint" style="margin-top:10px">'
-        + tf('points.feed_earlier', { n: earlier }) + '</div>';
-    }
-    box.innerHTML = h;
-    box.classList.add('fade-rise');
-  } catch (e){
-    box.innerHTML = '<div class="reward-hint">' + t('points.feed_fail') + '</div>';
+  if (!box) return;
+  const peer = telegramId;
+  if (!peer){
+    box.innerHTML = '<div class="reward-hint">История баллов появится после входа в аккаунт.</div>';
+    return;
   }
+  if (pointsFeedFlight && pointsFeedFlight.peer === peer) return pointsFeedFlight.promise;
+  box.innerHTML = '<div class="loading">Загрузка...</div>';
+  const flight = {peer};
+  pointsFeedFlight = flight;
+  flight.promise = (async()=>{
+    try {
+      const d = await apiRequest(`${API_URL}/points/feed?telegram_id=${peer}&all=1`, {}, 8000);
+      if (telegramId !== peer || pointsFeedFlight !== flight) return;
+      if (!d || !Array.isArray(d.items)) throw new Error('Invalid points history');
+      const items = d.items;
+      if (!items.length){
+        box.innerHTML = '<div class="reward-hint">' + (isMember?t('points.feed_empty'):'Начислений пока нет. Баллы за занятия и эфиры доступны участникам клуба.') + '</div>';
+        return;
+      }
+      let h = items.map(function(it){
+        const note = it.note ? '<div class="reward-hint">' + escapeHtml(it.note) + '</div>' : '';
+        return '<div class="pi-feed-row">'
+          + '<div class="pi-feed-description"><span>' + escapeHtml(it.label) + '</span>' + note + '</div>'
+          + '<span class="pi-feed-amount' + (it.amount < 0 ? ' pi-feed-spent' : '') + '">'
+          + escapeHtml(it.amount < 0 ? '−' + Math.abs(it.amount) : '+' + it.amount) + '</span>'
+          + (it.at ? '<div class="pi-feed-date">' + escapeHtml(it.at) + '</div>' : '') + '</div>';
+      }).join('');
+      const earlier = Number(d.lifetime || 0) - Number(d.logged_total || 0);
+      if (earlier > 0) h += '<div class="reward-hint" style="margin-top:10px">' + tf('points.feed_earlier', { n: earlier }) + '</div>';
+      box.innerHTML = h;
+      box.classList.add('fade-rise');
+    } catch (e){
+      if (telegramId !== peer || pointsFeedFlight !== flight) return;
+      box.innerHTML = '<div class="pi-feed-retry"><div class="reward-hint">' + t('points.feed_fail') + '</div><button type="button" class="lec-link-btn" onclick="loadPointsFeed()">Попробовать ещё раз</button></div>';
+    } finally {
+      if (pointsFeedFlight === flight) pointsFeedFlight = null;
+    }
+  })();
+  return flight.promise;
 }
 
 async function submitDonation(){
