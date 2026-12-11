@@ -27,3 +27,18 @@ for(const [reason,response] of [
  let reads=0;const t=env(async(url,o)=>{if(url.endsWith('/rf/readiness'))return response();reads++;return pending(o.signal)});
  await assert.rejects(t.request('https://primary.test/users/me?bootstrap=1'),e=>{assert(e.rfTrace.some(f=>f.phase===reason));assert(!JSON.stringify(e.rfTrace).includes('secret'));return true;});assert.equal(reads,1);
 });
+
+test('saved web session uses ready reserve while primary auth response is stalled',async()=>{
+ const calls=[];const t=env(async(url,o)=>{calls.push(url);if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:true,node:'timeweb',own_seq:4,peer_seq:4});if(url.includes('primary'))return pending(o.signal);assert.equal(new Headers(o.headers).get('X-Session-Token'),'fixture');return json({telegram_id:77});},{requestTimeoutMs:12000});
+ const result=await t.request('https://primary.test/auth/me',{headers:{'X-Session-Token':'fixture'}});
+ assert.equal((await result.json()).telegram_id,77);assert(calls.filter(u=>u.includes('primary')).length===1,'Do not poll primary health before using reserve');
+});
+test('cookie-only session never races against a reserve without that cookie',async()=>{
+ const calls=[];const t=env(async(url)=>{calls.push(url);return json({telegram_id:77})});
+ assert.equal((await(await t.request('https://primary.test/auth/me')).json()).telegram_id,77);assert.equal(calls.length,1);
+});
+
+test('both failed session routes reject without manufacturing a guest or refreshing a session',async()=>{
+ const calls=[];const t=env(async(url,o)=>{calls.push(url);if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:true,node:'timeweb',own_seq:4,peer_seq:4});return pending(o.signal)});
+ await assert.rejects(t.request('https://primary.test/auth/me',{headers:{'X-Session-Token':'fixture'}}),e=>e.name==='AbortError');assert.equal(calls.filter(u=>u.endsWith('/auth/me')).length,2);
+});

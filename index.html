@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v794';
+window.CLUB_BUILD_ID = 'app-v795';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11753,27 +11753,21 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
 
 <!-- Пейволл-алерт -->
 <style>
-#access-recovery-overlay{z-index:951;align-items:center;padding:calc(16px + var(--safe-top,env(safe-area-inset-top,0px))) 16px calc(16px + env(safe-area-inset-bottom,0px));box-sizing:border-box}
-#access-recovery-popup{width:100%;max-width:420px;padding:24px;border-radius:26px;box-sizing:border-box;text-align:left;max-height:100%;overflow:auto}
-.access-recovery-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:16px}
-.access-recovery-head h2{flex:1;min-width:0;margin:6px 0 0;font:700 21px/1.3 var(--disp);color:var(--text)}
-#access-recovery-popup p{margin:0 0 24px;color:var(--text-dim);font-size:15px;line-height:1.55}
-#access-recovery-popup .ui-close-control{position:static;flex:0 0 40px;width:40px;height:40px;margin:0}
-#access-recovery-action{width:100%;min-height:48px;margin:0;white-space:normal}
-#access-recovery-action[hidden]{display:none}
-#paywall-login[hidden],#access-recovery-login[hidden]{display:none}
+#access-recovery-overlay{display:none;position:fixed;z-index:951;bottom:var(--recovery-bottom,calc(14px + env(safe-area-inset-bottom,0px)));left:12px;right:12px;pointer-events:none}
+#access-recovery-overlay.open{display:block}
+#access-recovery-popup{display:flex;align-items:center;gap:14px;width:100%;max-width:640px;margin:0 auto;padding:12px 14px;box-sizing:border-box;border-radius:20px;pointer-events:auto;background:var(--card);border:1px solid var(--warm);box-shadow:0 6px 24px rgba(238,117,60,.13);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+#access-recovery-title{flex:1;min-width:0;overflow-wrap:anywhere;margin:0;color:var(--text);font:500 14px/1.4 var(--body)}
+#access-recovery-action{flex:0 0 auto;min-height:40px;padding:8px 10px;margin:0;border:1px solid var(--border);border-radius:13px;background:transparent;color:var(--warm);font:600 13px/1.3 var(--body);cursor:pointer}
+#access-recovery-popup .ui-close-control{position:static;flex:0 0 36px;width:36px;height:36px;margin:0}
+#access-recovery-action:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#access-recovery-action[hidden],#paywall-login[hidden]{display:none}
 #paywall-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:12px}
-#access-recovery-login{display:block;width:100%;margin:14px 0 0;padding:10px;border:0;background:none;min-height:44px}
 </style>
-<div class="sched-popup-overlay" id="access-recovery-overlay" onclick="if(event.target===this) dismissAccessRecovery()">
-  <section class="sched-popup" id="access-recovery-popup" role="dialog" aria-modal="true" aria-labelledby="access-recovery-title">
-    <div class="access-recovery-head">
-      <h2 id="access-recovery-title">Проверяем доступ</h2>
-      <button type="button" class="ui-close-control" aria-label="Закрыть" onclick="dismissAccessRecovery()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-    </div>
-    <p id="access-recovery-text" role="status">Загружаем твою подписку…</p>
-    <button type="button" id="access-recovery-action" class="lec-link-btn access-btn" onclick="retryAccessRecovery()">Проверить ещё раз</button>
-    <button type="button" id="access-recovery-login" class="payment-help-link" hidden onclick="closeAccessRecovery();exitDemoToLogin()">Войти заново</button>
+<div id="access-recovery-overlay">
+  <section id="access-recovery-popup" aria-label="Соединение">
+    <p id="access-recovery-title" role="status" aria-live="polite">Загрузка задерживается</p>
+    <button type="button" id="access-recovery-action" aria-label="Перезагрузить приложение" onclick="location.reload()">Обновить</button>
+    <button type="button" class="ui-close-control" aria-label="Закрыть" onclick="dismissAccessRecovery()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </section>
 </div>
 <!-- ⚠️ ПЕЙВОЛ ВСЕГДА ОТКРЫВАЕТСЯ ПОВЕРХ ЧЕГО-ТО (18.09.2026). У всех попапов
@@ -16427,7 +16421,8 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       // window as startup. HAVE_METADATA/NETWORK_LOADING is not a media error.
       const loadingNative=(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&this.video&&this.video.readyState<3&&this.video.networkState===2;
       const lastCandidate=this.failedSources.size>=this.sources.length-1;
-      const wait=this.options.stallMs||(this.seekLoading?8000:this.quality==='auto'&&this.index===0&&this.sources.length>1?4000:loadingNative&&lastCandidate?20000:8000);
+      const restoring=this.resumePending||!!this.video?.seeking;
+      const wait=this.options.stallMs||(this.seekLoading||restoring?8000:this.quality==='auto'&&this.index===0&&this.sources.length>1?4000:loadingNative&&lastCandidate?20000:8000);
       if(!this.timer){
         // Metadata/seek callbacks may re-arm timers, but cannot restart the
         // continuous foreground wait budget for this source.
@@ -16453,6 +16448,16 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
             due=Date.now()+firstFrameRemaining;timer=setTimeout(check,firstFrameRemaining);this.timer=timer;return;
           }
           const remaining=20000-(Date.now()-armedAt);
+          // A loaded segment is not proof of a decoded frame. Let a seek into
+          // buffered data finish before destroying its decoder for another host.
+          // Native and MSE share one continuous 20s cap; no extra retry cycle.
+          let bufferedSeek=false;
+          try{const v=this.video;if(v.seeking)for(let i=0;i<v.buffered.length;i++){
+            if(v.buffered.start(i)<=v.currentTime&&v.buffered.end(i)-v.currentTime>=3){bufferedSeek=true;break;}
+          }}catch(ignore){}
+          if(!this.options.stallMs&&remaining>0&&bufferedSeek){
+            due=Date.now()+remaining;timer=setTimeout(check,remaining);this.timer=timer;return;
+          }
           if(!this.options.stallMs&&wait<20000&&remaining>0&&(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&
              this.failedSources.size>=this.sources.length-1&&this.video.readyState<3&&this.video.networkState===2){
             due=Date.now()+remaining;timer=setTimeout(check,remaining);this.timer=timer;return;
@@ -17136,6 +17141,7 @@ function clubPassUse(id){
      (или при следующем открытии) — снова основной.
    • Ручной отладочный переключатель важнее: при нём всё это молчит. */
 /* Full-app RF transport. Enable only with the parallel journal runtime. */
+/* Full-app RF transport. Enable only with the parallel journal runtime. */
 (function(root){
 'use strict';
 function createRFParallelTransport(config){
@@ -17200,7 +17206,10 @@ function createRFParallelTransport(config){
   }
   // /auth/pass only verifies credentials and signs a capability; it creates no
   // session or business state. Session creation and all actual writes stay serial.
-  function fastRead(path,method){
+  function fastRead(path,method,headers){
+    // A portable session token can be verified on either ready RF node.
+    // Cookie-only auth is host-scoped: a reserve 401 would not prove expiry.
+    if(['GET','HEAD'].includes(method)&&path.split('?')[0]==='/auth/me')return !!headers.get('X-Session-Token');
     if(method==='POST'&&path.split('?')[0]==='/auth/pass')return true;
     if(['GET','HEAD'].includes(method)&&path.split('?')[0]==='/users/me')return new URL(path,endpoints[0]).searchParams.get('bootstrap')==='1';
     return ['GET','HEAD'].includes(method) && (/^\/(?:settings|app-texts|streams(?:\/[^/]+\/lectures)?|lectures(?:\/[^/]+)?|media\/(?:film|onboarding|bonus\/[^/?]+\/[^/?]+|meeting\/[0-9]+\/replay))(?:\?|$)/.test(path));
@@ -17249,7 +17258,7 @@ function createRFParallelTransport(config){
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
         send(target);
       };
-      deadline=setTimeout(abort,/^\/auth\/pass(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
+      deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
       timer=setTimeout(startOther,config.hedgeMs||900);
       send(origin);
     });
@@ -17287,7 +17296,7 @@ function createRFParallelTransport(config){
       if(!ready||ready.peer_seq<returnBarrier)throw new Error('Feature server is not ready');
       return send(0);
     }
-    if(retry&&fastRead(path,method)){
+    if(retry&&fastRead(path,method,headers)){
       // Authentication has its own bounded deadline; do not spend the read
       // budget waiting for it. Caller cancellation still bounds the whole task.
       if(config.beforeRead)await config.beforeRead(path,options);
@@ -36387,30 +36396,33 @@ async function rsResume(){
 
 let accessRecoverySerial=0;
 let accessRecoveryMode='profile';
+let accessRecoveryDismissed=false;
 function renderAccessRecovery(state){
-  const copy={pending:['Проверяем доступ','Загружаем твою подписку…'],failed:['Не удалось проверить доступ','Не получили ответ сервера. Это не означает, что подписка закончилась. Повторно оплачивать клуб не нужно.'],ready:['Доступ подтверждён','Подписка активна. Вернись к материалу и открой его ещё раз.']};
-  const value=copy[state];
-  document.getElementById('access-recovery-title').textContent=value[0];
-  document.getElementById('access-recovery-text').textContent=value[1];
-  const button=document.getElementById('access-recovery-action');
-  button.hidden=state==='pending';button.disabled=state==='pending';
-  button.textContent=state==='ready'?'Вернуться к материалу':'Проверить ещё раз';
-  button.onclick=state==='ready'?closeAccessRecovery:retryAccessRecovery;
-  document.getElementById('access-recovery-login').hidden=state!=='failed'||!!currentPlatform();
+  const bar=document.getElementById('access-recovery-overlay');
+  // Pending/ready are silent. No popup based on missing telemetry or a slow read.
+  if(state==='failed'&&!accessRecoveryDismissed){bar.classList.add('open');positionAccessRecovery();}
+  else bar.classList.remove('open');
 }
+function positionAccessRecovery(){
+  const bar=document.getElementById('access-recovery-overlay');
+  if(!bar.classList.contains('open'))return;
+  const nav=document.getElementById('tabbar'),rect=nav?.getBoundingClientRect?.();
+  if(rect?.height>0)bar.style.setProperty('--recovery-bottom',Math.max(14,window.innerHeight-rect.top+14)+'px');
+  else bar.style.removeProperty?.('--recovery-bottom');
+}
+window.addEventListener?.('resize',positionAccessRecovery);
 function closeAccessRecovery(){
   ++accessRecoverySerial;
   document.getElementById('access-recovery-overlay').classList.remove('open');
 }
 function dismissAccessRecovery(){
+  accessRecoveryDismissed=true;
   closeAccessRecovery();
-  if(accessRecoveryMode==='session')exitDemoToLogin();
 }
 function openAccessRecovery(mode,failed){
   window.ClubAccessDiagnostics?.record('recovery',failed?'auth_failed':'profile_pending');
   ++accessRecoverySerial;accessRecoveryMode=mode;
   document.getElementById('paywall-overlay').classList.remove('open');
-  document.getElementById('access-recovery-overlay').classList.add('open');
   renderAccessRecovery(failed?'failed':'pending');
   if(!failed)void retryAccessRecovery();
 }
@@ -39237,11 +39249,13 @@ async function proceedToWebLogin(recoverySerial){
      присылает ссылку, и человек сразу внутри, без телефона и кода */
   if (await webLinkLogin()) return;
   const hadSession=!!savedSessionToken();
+  const sessionController=new AbortController();
+  const sessionDeadline=setTimeout(()=>sessionController.abort(),15000);
   window.ClubAccessDiagnostics?.record('auth','request');
   try {
     if (freshGuestDebug) throw new Error('свежий гость: сессию не пробуем');
     const r = await fetch(`${API_URL}/auth/me`, {
-      credentials: 'include', headers: sessionHeaders(),
+      credentials: 'include', headers: sessionHeaders(), signal:sessionController.signal,
     });
     window.ClubAccessDiagnostics?.record('auth',r.ok?'ok':'http',{http:r.status});
     if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
@@ -39270,7 +39284,7 @@ async function proceedToWebLogin(recoverySerial){
     if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
     window.ClubAccessDiagnostics?.record('auth','network');
     if(!freshGuestDebug){openAccessRecovery('session',true);hideSplash();return;}
-  }
+  }finally{clearTimeout(sessionDeadline);}
   // Настройки нужны ДО показа экрана: от них зависит, спрашивать код или пускать по номеру
   await loadAppSettings();
 

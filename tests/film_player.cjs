@@ -19,7 +19,7 @@ class Hls {
  on(n,fn){this.listeners[n]=fn;}loadSource(url){this.url=url;}attachMedia(v){this.video=v;}destroy(){this.destroyed=true;}
 }
 const events=[],diagnostics=[];
-const ctx={Hls,document:Object.assign(new Element('document'),{hidden:false,createElement:t=>new Element(t)}),setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),globalThis:null};ctx.globalThis=ctx;
+const ctx={Date:class extends Date{static now(){return now;}},Hls,document:Object.assign(new Element('document'),{hidden:false,createElement:t=>new Element(t)}),setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,at:now+ms});return timerId;},clearTimeout:id=>timers.delete(id),globalThis:null};ctx.globalThis=ctx;
 vm.runInNewContext(fs.readFileSync(repo+'/film-player.js','utf8'),ctx);
 const player=new ctx.ClubFilmPlayer(new Element('div'),{sources:[{url:'https://ru.test/master',lowUrl:'https://ru.test/360',type:'hls'},{url:'https://other.test/master',lowUrl:'https://other.test/360',type:'hls'}],position:25,text:k=>k,onEvent:e=>events.push(e),onFault:e=>events.push({fault:e}),onDiagnostic:e=>diagnostics.push(e)});
 let v=player.video;v.fire('loadedmetadata');assert.equal(v.currentTime,25);
@@ -250,3 +250,26 @@ transfer.video.pause();assert(!transfer.wantsPlay,'Native user pause after playb
 transfer.play();transfer.switchSource(true);transfer.action('pause');transfer.video.fire('canplay');assert(!transfer.wantsPlay,'Explicit pause during transfer must not restart');
 transfer.destroy();
 console.log('OK queued reset pause preserves transfer, resume position and watchdog; explicit/native user pause preserved');
+
+// Real incident pattern: saved timestamp, data already buffered, decoder still seeking.
+setImmediate(()=>{
+for(const native of [true,false]){
+ const originalCanPlay=Element.prototype.canPlayType;Element.prototype.canPlayType=()=>native?'probably':'';
+ const p=new ctx.ClubFilmPlayer(new Element('div'),{position:203,sources:[{url:'https://a.test/master',type:'hls'},{url:'https://b.test/master',type:'hls'}],text:k=>k,onEvent:()=>{}});
+ p.video.duration=1000;p.video.readyState=1;p.video.networkState=2;p.video.buffered={length:1,start:()=>200,end:()=>231};p.video.fire('loadedmetadata');p.video.seeking=true;p.video.fire('seeking');p.play();
+ advance(4000);assert.equal(p.index,0,'Do not discard buffered resume at four seconds');advance(4000);assert.equal(p.index,0,'Allow bounded decoder seek with downloaded data');
+ p.video.seeking=false;p.video.readyState=4;p.video.currentTime=204;p.video.fire('timeupdate');assert.equal(p.index,0);assert(p.diagFrame);p.destroy();Element.prototype.canPlayType=originalCanPlay;
+}
+console.log('OK native and MSE buffered resume survives old four-second cutoff');
+
+});
+setImmediate(()=>{
+ const canPlay=Element.prototype.canPlayType;Element.prototype.canPlayType=()=> 'probably';
+ for(const pause of [false,true]){
+  const p=new ctx.ClubFilmPlayer(new Element('div'),{position:203,sources:[{url:'https://a.test/master',type:'hls'},{url:'https://b.test/master',type:'hls'}],text:k=>k,onEvent:()=>{}});
+  p.video.duration=1000;p.video.readyState=1;p.video.networkState=2;p.video.buffered={length:1,start:()=>200,end:()=>231};p.video.fire('loadedmetadata');p.video.seeking=true;p.video.fire('seeking');p.play();
+  advance(8000);assert.equal(p.index,0);if(pause)p.action('pause');advance(12000);assert.equal(p.index,pause?0:1);assert.equal(p.position,203);assert(!p.diagFrame);p.destroy();
+ }
+ Element.prototype.canPlayType=canPlay;
+ console.log('OK buffered seek is capped at20s, never claims recovery, explicit pause cancels it');
+});

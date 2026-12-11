@@ -134,7 +134,8 @@
       // window as startup. HAVE_METADATA/NETWORK_LOADING is not a media error.
       const loadingNative=(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&this.video&&this.video.readyState<3&&this.video.networkState===2;
       const lastCandidate=this.failedSources.size>=this.sources.length-1;
-      const wait=this.options.stallMs||(this.seekLoading?8000:this.quality==='auto'&&this.index===0&&this.sources.length>1?4000:loadingNative&&lastCandidate?20000:8000);
+      const restoring=this.resumePending||!!this.video?.seeking;
+      const wait=this.options.stallMs||(this.seekLoading||restoring?8000:this.quality==='auto'&&this.index===0&&this.sources.length>1?4000:loadingNative&&lastCandidate?20000:8000);
       if(!this.timer){
         // Metadata/seek callbacks may re-arm timers, but cannot restart the
         // continuous foreground wait budget for this source.
@@ -160,6 +161,16 @@
             due=Date.now()+firstFrameRemaining;timer=setTimeout(check,firstFrameRemaining);this.timer=timer;return;
           }
           const remaining=20000-(Date.now()-armedAt);
+          // A loaded segment is not proof of a decoded frame. Let a seek into
+          // buffered data finish before destroying its decoder for another host.
+          // Native and MSE share one continuous 20s cap; no extra retry cycle.
+          let bufferedSeek=false;
+          try{const v=this.video;if(v.seeking)for(let i=0;i<v.buffered.length;i++){
+            if(v.buffered.start(i)<=v.currentTime&&v.buffered.end(i)-v.currentTime>=3){bufferedSeek=true;break;}
+          }}catch(ignore){}
+          if(!this.options.stallMs&&remaining>0&&bufferedSeek){
+            due=Date.now()+remaining;timer=setTimeout(check,remaining);this.timer=timer;return;
+          }
           if(!this.options.stallMs&&wait<20000&&remaining>0&&(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&
              this.failedSources.size>=this.sources.length-1&&this.video.readyState<3&&this.video.networkState===2){
             due=Date.now()+remaining;timer=setTimeout(check,remaining);this.timer=timer;return;

@@ -63,7 +63,10 @@ function createRFParallelTransport(config){
   }
   // /auth/pass only verifies credentials and signs a capability; it creates no
   // session or business state. Session creation and all actual writes stay serial.
-  function fastRead(path,method){
+  function fastRead(path,method,headers){
+    // A portable session token can be verified on either ready RF node.
+    // Cookie-only auth is host-scoped: a reserve 401 would not prove expiry.
+    if(['GET','HEAD'].includes(method)&&path.split('?')[0]==='/auth/me')return !!headers.get('X-Session-Token');
     if(method==='POST'&&path.split('?')[0]==='/auth/pass')return true;
     if(['GET','HEAD'].includes(method)&&path.split('?')[0]==='/users/me')return new URL(path,endpoints[0]).searchParams.get('bootstrap')==='1';
     return ['GET','HEAD'].includes(method) && (/^\/(?:settings|app-texts|streams(?:\/[^/]+\/lectures)?|lectures(?:\/[^/]+)?|media\/(?:film|onboarding|bonus\/[^/?]+\/[^/?]+|meeting\/[0-9]+\/replay))(?:\?|$)/.test(path));
@@ -112,7 +115,7 @@ function createRFParallelTransport(config){
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
         send(target);
       };
-      deadline=setTimeout(abort,/^\/auth\/pass(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
+      deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
       timer=setTimeout(startOther,config.hedgeMs||900);
       send(origin);
     });
@@ -150,7 +153,7 @@ function createRFParallelTransport(config){
       if(!ready||ready.peer_seq<returnBarrier)throw new Error('Feature server is not ready');
       return send(0);
     }
-    if(retry&&fastRead(path,method)){
+    if(retry&&fastRead(path,method,headers)){
       // Authentication has its own bounded deadline; do not spend the read
       // budget waiting for it. Caller cancellation still bounds the whole task.
       if(config.beforeRead)await config.beforeRead(path,options);

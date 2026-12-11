@@ -797,3 +797,28 @@ legacy player. Only the existing pair of advancing time samples sends one
 recovered event to that original attempt; legacy diagnostics keep their own
 lifecycle. loaded/play/seek jumps never resolve it, and disposal clears the
 parent. No extra playback retries, source changes or consent changes.
+
+
+2026-12-11 v795: portable web-session verification GET /auth/me now uses the
+existing ready RF-node hedge (900ms or immediate network error), like bootstrap.
+Only explicit X-Session-Token requests qualify: a host-only cookie must not race
+against another origin's missing cookie. Both-failed paths preserve the saved
+session and show the existing recovery UI; verified401 still expires it. The
+session screen also has a15s whole-response abort deadline. No session creation,
+logout, checkout or other write is hedged; no identity is relayed outside RF.
+
+Video restored positions get the same8s initial budget as user seeks. If seeking
+into at least3s of buffered data, native and MSE decoders receive the remainder
+of the existing20s continuous source budget. This avoids tearing down a viable
+buffered resume at4s (seen in production evidence); it does not treat buffering
+as successful playback. Progress, explicit pause, hidden-page handling and hard
+failure/fallback remain bounded. No extra source retries or healthy-path probes.
+These are reproduced code defects, not proof of TSPU/VPN or Maria's root cause.
+
+Owner follow-up: replace the recovery modal with a small nonblocking glass bar
+above the measured bottom navigation (safe-area fallback when navigation is
+hidden). Pending and successful checks remain silent. Only an exhausted access
+request shows “Загрузка задерживается”; boot acknowledgement absence alone
+never triggers this bar. Reload is explicit, close suppresses further bars for
+this page and does not erase the session or open login. No automatic reload,
+new polling or retry queue. Resize only repositions an already visible bar.
