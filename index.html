@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v808';
+window.CLUB_BUILD_ID = 'app-v809';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4341,6 +4341,7 @@ header{padding:calc(max(var(--safe-top, 0px), 8px) + 20px) 0 20px;display:flex;a
 .news-header .section-label{margin:0}
 .header-actions{display:flex;align-items:center;gap:10px}
 .notif-row{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line)}
+#notif-list .notif-row{gap:12px}
 .notif-row:last-child{border-bottom:none}
 .notif-label{font-size:13px;font-weight:600}
 .toggle{width:46px;height:26px;border-radius:16px;background:var(--card2);border:1px solid var(--border);display:flex;align-items:center;padding:2px;cursor:pointer;flex-shrink:0;transition:background .15s}
@@ -11728,7 +11729,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
     <div class="section-label" id="notif-section">Уведомления</div>
     <div class="card" id="notif-channel-card" style="margin-bottom:10px">
       <div style="font-size:13px;color:var(--text-dim);line-height:1.45;margin-bottom:10px">Где присылать</div>
-      <div id="notif-channel-row" style="display:flex;gap:6px"></div>
+      <div id="notif-channel-row" style="display:flex;flex-wrap:wrap;gap:12px"></div>
       <div id="notif-channel-hint" style="font-size:12px;color:var(--text-dim);line-height:1.45;margin-top:9px"></div>
     </div>
     <div class="card" id="notif-list">
@@ -19560,6 +19561,19 @@ async function loadNews() {
   await Promise.allSettled([latest,urgentJob,replies,tickets]);
 }
 
+function notificationSaveMessage(text){
+  let el=document.getElementById('notif-save-status');
+  if(!el){
+    const list=document.getElementById('notif-list');
+    if(!list)return;
+    el=document.createElement('div');el.id='notif-save-status';el.setAttribute('role','status');
+    el.style.cssText='margin-top:12px;font-size:13px;line-height:1.5;color:var(--text-dim);scroll-margin-bottom:calc(140px + env(safe-area-inset-bottom, 0px))';
+    list.after(el);
+  }
+  el.textContent=text;el.hidden=!text;
+}
+const notificationPending = new Set();
+let notifyChannelPending = false, notifyCardsPending = false;
 async function loadNotifications() {
   const el = document.getElementById('notif-list');
   const firstRender = !el.dataset.loadedOnce;
@@ -19579,7 +19593,7 @@ async function loadNotifications() {
     return `
       <div class="notif-row">
         <span class="notif-label">${cfg.name}</span>
-        <div class="toggle ${isOn ? 'on' : 'off'}" onclick="toggleNotif('${cfg.key}')">
+        <div class="toggle ${isOn ? 'on' : 'off'}" role="switch" tabindex="0" aria-label="${cfg.name}" aria-checked="${isOn}" aria-disabled="${notificationPending.has(cfg.key)}" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click()}" onclick="toggleNotif('${cfg.key}')">
           <div class="toggle-thumb"></div>
         </div>
       </div>`;
@@ -19587,7 +19601,7 @@ async function loadNotifications() {
   // Шестой тип — не список Salebot, а наша настройка: он про механику аппа
   + `<div class="notif-row">
         <span class="notif-label">Подарочные карточки</span>
-        <div class="toggle ${notifyCards ? 'on' : 'off'}" onclick="toggleNotifyCards()">
+        <div class="toggle ${notifyCards ? 'on' : 'off'}" role="switch" tabindex="0" aria-label="Подарочные карточки" aria-checked="${notifyCards}" aria-disabled="${notifyCardsPending}" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click()}" onclick="toggleNotifyCards()">
           <div class="toggle-thumb"></div>
         </div>
       </div>`;
@@ -19625,7 +19639,7 @@ function renderNotifChannel(){
 
   row.innerHTML = NOTIF_CHANNELS.map(function(c){
     const active = (notifyChannel || 'both') === c.key;
-    return '<button class="notif-ch-btn' + (active ? ' active' : '') + '" onclick="setNotifyChannel(' + jsArg(c.key) + ')">'
+    return '<button class="notif-ch-btn' + (active ? ' active' : '') + '" '+(notifyChannelPending?'disabled ':'')+'onclick="setNotifyChannel(' + jsArg(c.key) + ')">'
       + c.label + '</button>';
   }).join('');
 
@@ -19638,6 +19652,9 @@ function renderNotifChannel(){
 }
 
 async function setNotifyChannel(ch){
+  if(notifyChannelPending || !NOTIF_CHANNELS.some(c=>c.key===ch)) return;
+  notifyChannelPending=true;
+  notificationSaveMessage('');
   const prev = notifyChannel;
   notifyChannel = ch;              // рисуем сразу, не ждём сервер
   renderNotifChannel();
@@ -19655,11 +19672,14 @@ async function setNotifyChannel(ch){
   } catch(e){
     notifyChannel = prev;          // не сохранилось — откатываем вид
     renderNotifChannel();
-    showToast(e.message || 'Не получилось сохранить');
-  }
+    notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.');
+  } finally { notifyChannelPending=false; renderNotifChannel(); }
 }
 
 async function toggleNotifyCards(){
+  if(notifyCardsPending)return;
+  notifyCardsPending=true;
+  notificationSaveMessage('');
   const prev = notifyCards;
   notifyCards = !notifyCards;
   loadNotifications();
@@ -19672,37 +19692,39 @@ async function toggleNotifyCards(){
   } catch(e){
     notifyCards = prev;
     loadNotifications();
-    showToast(e.message || 'Не получилось сохранить');
-  }
+    notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.');
+  } finally { notifyCardsPending=false; loadNotifications(); }
 }
 
 async function toggleNotif(key) {
-  /* PP ШАГ ЗАКРЫВАЕТ ИМЕННО «ЖИВЫЕ ЗАНЯТИЯ» (список 2100153), а не любой
-     тумблер: в этом и смысл шага — не пропустить встречу */
-  /* v395: засчитываем ВКЛЮЧЕНИЕ, а не любое касание: выключивший
-     напоминания шаг «встреча» не сделал */
-  if (key === 'l2100153' && listMembership[key] !== 'True') onbDone('live');
   const cfg = NOTIF_LISTS.find(c => c.key === key);
-  if (!cfg) return;
+  if (!cfg || !listMembership || notificationPending.has(key)) return;
   const isOn = listMembership[key] === 'True';
   const trigger = isOn ? cfg.off_trigger : cfg.on_trigger;
-
-  if (!trigger) {
-    alert('Для этого пока не настроено отключение — скоро появится');
-    return;
-  }
-
-  await fetch(`${API_URL}/app/action`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...actionIdent(), action: trigger, params: {} })
-  }).catch(()=>{});
-
-  // Оптимистично переключаем сразу, потом сверяемся с реальностью через пару секунд
-  listMembership[key] = isOn ? 'False' : 'True';
+  if (!trigger) return;
+  notificationPending.add(key);
+  notificationSaveMessage('');
   loadNotifications();
-  setTimeout(async () => { await fetchListMembership(); loadNotifications(); }, 2500);
-  tourAdvanceOn('notif_toggled');
+  try {
+    const result = await apiRequest(`${API_URL}/app/action`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...actionIdent(), action: trigger, params: {} })
+    }, 12000);
+    if (result.status === 'done') {
+      listMembership[key] = isOn ? 'False' : 'True';
+    } else {
+      // Legacy asynchronous actions: confirm the state, not just receipt.
+      if (!await fetchListMembership()) throw new Error('unconfirmed');
+      if ((listMembership[key] === 'True') === isOn) throw new Error('unconfirmed');
+    }
+    if (key === 'l2100153' && !isOn) onbDone('live');
+    tourAdvanceOn('notif_toggled');
+  } catch(e) {
+    notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.');
+  } finally {
+    notificationPending.delete(key);
+    loadNotifications();
+  }
 }
 
 /* ⚠️ ПРИОРИТЕТ ВЫШЕ ОБЫЧНОГО «ПРОДОЛЖИТЬ ПРОСМОТР»: если после оплаты сервер
