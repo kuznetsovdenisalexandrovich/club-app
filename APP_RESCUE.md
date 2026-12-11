@@ -822,3 +822,17 @@ request shows “Загрузка задерживается”; boot acknowledg
 never triggers this bar. Reload is explicit, close suppresses further bars for
 this page and does not erase the session or open login. No automatic reload,
 new polling or retry queue. Resize only repositions an already visible bar.
+
+
+2026-12-11 v796: first-member guidance is one-shot per page, respects explicit
+destinations and visible overlays, and only opens on the home view. Closing an
+optional introduction request is immediate; late responses keep data without
+reopening the UI. Payment status reads share one in-flight request and one
+foreground timer; closed generations cannot show late success. Existing orders,
+access, consent, public film, media and rescue delivery rules are unchanged.
+Postpay glass sheet has a close control in every state, 16px action gaps and
+accurate resume/introduction copy. Delayed confirmation does not ask for a new
+payment. Unknown/error storage status cannot announce an outage; only a valid
+explicit false may do so. Guest top digest notice no longer precedes film CTA.
+58 regression checks; real-render browser fixtures for mobile/desktop, both
+themes and TG safe-area simulation. No live purchase or physical-network claim.

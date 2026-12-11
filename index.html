@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v795 -->
+<!-- FILE_VERSION: index-v796 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v795';
+window.CLUB_BUILD_ID = 'app-v796';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10596,6 +10596,17 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
 #pf-go.ui-close-control{color:#e8e0d6;background:rgba(246,239,230,.07);border-color:rgba(246,239,230,.2);opacity:1}
 #postpay-body:has(>.ui-close-control){position:relative;text-align:left}#postpay-body:has(>.ui-close-control)>div:first-child{min-height:38px;display:flex;align-items:center;padding-right:52px}#postpay-body>.ui-close-control{position:absolute;right:0;top:0}
 .dgs-pdf-sheet>.ui-close-control{position:absolute;right:12px;top:12px;color:#211c18;background:rgba(154,125,77,.10);border-color:rgba(154,125,77,.35)}.dgs-pdf-sheet:has(>.ui-close-control)>.dgs-pdf-h{padding-right:48px}
+
+/* Payment feedback uses the existing glass sheet; controls stay in normal flow. */
+#postpay-body{display:grid;gap:16px;text-align:left}
+.postpay-heading{display:flex;align-items:flex-start;gap:14px}
+.postpay-heading h2{flex:1;min-width:0;margin:0;font:700 18px/1.5 var(--disp);overflow-wrap:anywhere}
+.postpay-heading .ui-close-control{position:static;flex:0 0 40px;width:40px;height:40px;margin:0}
+.postpay-description{margin:0;color:var(--text-dim);font:400 15px/1.6 var(--body)}
+.postpay-actions{display:grid;gap:16px}
+.postpay-actions .lec-link-btn{width:100%;margin:0;min-height:48px;white-space:normal;font-size:15px;line-height:1.5}
+.postpay-actions .postpay-secondary{background:transparent;border:1px solid var(--border);color:var(--text);box-shadow:none}
+body.guest-film-priority #digest-top-notice{display:none!important}
 </style><style id="introduction-checklist-design">
 /* Introduction checklist: glass surfaces, distinct completion states. */
 .ci-overlay:has(.ci-steps){padding:calc(16px + var(--safe-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px));box-sizing:border-box}
@@ -10733,7 +10744,7 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
      давать ссылки на ботов». Живёт ВНЕ .shell — виден и гостю на экране
      входа, и участнику внутри аппа, одним и тем же кодом. -->
 <div class="storage-banner" id="storage-banner" style="display:none" role="status">
-  <span class="storage-banner-text">Файлы временно недоступны у хостинга — картинки, аудио и записи эфиров могут не открыться. Продолжай через бота, там всё работает:</span>
+  <span class="storage-banner-text">Сейчас часть материалов недоступна. Попробуй открыть их через бота.</span>
   <a class="storage-banner-link" id="storage-banner-link" href="#" onclick="return false;">Открыть бота</a>
   <button class="storage-banner-close" onclick="dismissStorageBanner()" aria-label="Скрыть">&times;</button>
 </div>
@@ -17574,7 +17585,9 @@ async function readStorageStatus(){
   try {
     const r = await fetch(`${API_URL}/storage/status`);
     const d = await r.json();
-    STORAGE_DOWN = !d.ok;
+    // A timeout/error JSON or an unknown field is not evidence that content is down.
+    if(!r.ok || typeof d?.ok !== 'boolean')return;
+    STORAGE_DOWN = d.ok === false;
     if (d.bot_link){
       const link = document.getElementById('storage-banner-link');
       if (link){ link.href = d.bot_link; link.onclick = function(){ openUrl(d.bot_link); return false; }; }
@@ -19720,6 +19733,18 @@ const VK_CHAT_LINK    = 'https://vk.me/join/VGhVV5r6VhK14fNSGsM4gCfuOFT_I0vnGtI=
 // вернёт false, и предупреждение "закончи регистрацию" ошибочно вспыхнет у совсем нового
 // участника. Поэтому решение фиксируем один раз и переиспользуем во всех последующих проверках.
 let sessionFirstMemberOpen = null;
+let firstMemberGuidanceScheduled = false;
+function offerFirstMemberGuidance(){
+  if(firstMemberGuidanceScheduled)return;
+  firstMemberGuidanceScheduled=true;
+  // An explicit destination owns the screen; background profile refreshes never interrupt it.
+  if(appStartParam() || paymentWatchUntil)return;
+  setTimeout(function(){
+    if(document.hidden || !isMember || !document.getElementById('view-portal')?.classList.contains('active'))return;
+    if(document.querySelector('dialog[open],.sched-popup-overlay.open,.center-modal-overlay.open,.quiz-overlay.open,.ci-overlay:not([hidden]),#mp-overlay:not([hidden])'))return;
+    openStepsPopup();
+  },500);
+}
 let formerMember = false;   // v418: был участником, сейчас нет
 /* v427: ПАУЗА = ПЕЙВОЛ. isMember на паузе ЛОЖЬ — все стены контента срабатывают
    как у гостя без единой правки на местах. А всё, что про саму подписку и
@@ -19932,7 +19957,7 @@ async function loadProfileData() {
     renderMissedBanner(u);
     if(u.return_offer_pending){window.__returnDigestPending=true;setTimeout(()=>openReturnOfferDigest(),0);}
     if (u.is_first_member_open && !u.return_offer_pending) {
-      setTimeout(openStepsPopup, 500);
+      offerFirstMemberGuidance();
     }
   } catch (e) {
     if(profileFailureReports++<2){
@@ -20411,6 +20436,7 @@ function openSubManageAt(id){
 }
 
 function guestRouteRender(){
+  document.body.classList.toggle('guest-film-priority',!isMember);
   const el = document.getElementById('guest-route');
   if (!el) return;
   el.style.display = (isMember || isPaused) ? 'none' : 'block';
@@ -23851,6 +23877,9 @@ const APP_TEXTS = {
   'pay.wait_title': { c:'Оплата', l:'Ожидание оплаты — заголовок', w:'Окно после оплаты', i:true, t:'Ждём подтверждение оплаты' },
   'pay.wait_text': { c:'Оплата', l:'Ожидание оплаты — пояснение', w:'Окно после оплаты', i:false, t:'Обычно это занимает несколько секунд. Приложение поймает платёж само — можно просто вернуться сюда после оплаты.' },
   'pay.wait_close': { c:'Оплата', l:'Ожидание оплаты — кнопка закрыть', w:'Окно после оплаты', i:false, t:'Закрыть' },
+  'pay.ready_text': { c:'Оплата',l:'После оплаты — доступ открыт',w:'Окно после оплаты',i:true,t:'Доступ открыт. Можно переходить к занятиям и знакомиться с клубом.' },
+  'pay.resume_text': { c:'Оплата',l:'После оплаты — возврат к материалу',w:'Окно после оплаты',i:true,t:'Доступ открыт. Вернись к материалу с того места, где остановился.' },
+  'pay.intro_btn': { c:'Оплата',l:'После оплаты — первые шаги',w:'Окно после оплаты',i:false,t:'Первые шаги в клубе' },
   'pay.ok_title': { c:'Оплата', l:'Оплата прошла — заголовок', w:'Окно после оплаты', i:true, t:'Оплата прошла, добро пожаловать!' },
   'pay.ok_text': { c:'Оплата', l:'Оплата прошла — пояснение', w:'Окно после оплаты', i:true, t:'Осталось вступить в канал и чат — это пара нажатий, покажу прямо сейчас.' },
   'wave.banner_title': { c:'Приглашения', l:'Волна: плашка на главной ({баллы}, {до})', w:'Главная', i:false, t:'×2 за друга: {баллы} баллов до {до}' },
@@ -23871,8 +23900,8 @@ const APP_TEXTS = {
   'games.member_pay': { c:'Игры', l:'Замок игры — кнопка оплаты', w:'Попап', i:false, t:'Открыть за 1 ₽' },
   'games.note_pay': { c:'Игры', l:'Замок разбора — кнопка оплаты', w:'Попап внутри партии', i:false, t:'Открыть разбор за 1 ₽' },
   'pay.ok_btn': { c:'Оплата', l:'Оплата прошла — кнопка', w:'Окно после оплаты', i:true, t:'Продолжить' },
-  'pay.late_title': { c:'Оплата', l:'Платёж не дошёл — заголовок', w:'Окно после оплаты', i:false, t:'Платёж пока не дошёл' },
-  'pay.late_text': { c:'Оплата', l:'Платёж не дошёл — пояснение', w:'Окно после оплаты', i:false, t:'Иногда банк думает чуть дольше. Проверь ещё раз или напиши — разберёмся руками.' },
+  'pay.late_title': { c:'Оплата', l:'Подтверждение оплаты задерживается — заголовок', w:'Окно после оплаты', i:false, t:'Ждём подтверждение оплаты' },
+  'pay.late_text': { c:'Оплата', l:'Подтверждение оплаты задерживается — пояснение', w:'Окно после оплаты', i:false, t:'Если ты уже оплатил, повторно платить не нужно. Проверь ещё раз или напиши в поддержку.' },
   'pay.late_retry': { c:'Оплата', l:'Платёж не дошёл — проверить ещё раз', w:'Окно после оплаты', i:false, t:'Проверить ещё раз' },
   'pay.late_support': { c:'Оплата', l:'Платёж не дошёл — в поддержку', w:'Окно после оплаты', i:false, t:'Написать в поддержку' },
   'nb.cal.title': { c:'Онбординг', l:'Android: окно выбора календаря — заголовок', w:'Окно календаря', i:true, t:'Встречи клуба в календарь' },
@@ -36550,6 +36579,8 @@ function expandClubInfo(){
 
 let paymentWatchTimer = null;
 let paymentWatchUntil = 0;
+let paymentWatchSerial = 0;
+let paymentWatchRequest = null;
 
 const PAYMENT_WATCH_MINUTES = 10;
 const PAYMENT_POLL_MS = 4000;
@@ -36564,29 +36595,28 @@ function closePostPay(){
 }
 
 function stopPaymentWatch(){
+  ++paymentWatchSerial;
   if (paymentWatchTimer){ clearTimeout(paymentWatchTimer); paymentWatchTimer = null; }
   paymentWatchUntil = 0;
 }
 
 /* v410: тексты окна — в реестре (раздел «Оплата»), Denis правит их в дашборде */
-function renderPostPayWaiting(){
+function renderPostPayContent(title,text,actions){
   document.getElementById('postpay-body').innerHTML = `
-    <div style="font-family:var(--disp);font-weight:700;font-size:16px;margin-bottom:8px">${escapeHtml(t('pay.wait_title'))}</div>
-    <div style="font-size:13px;color:var(--text-dim);margin-bottom:20px">${escapeHtml(t('pay.wait_text'))}</div>
-    <button class="ui-close-control lec-link-btn access-btn" onclick="closePostPay()" aria-label="Закрыть" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>`;
+    <div class="postpay-heading"><h2>${escapeHtml(title)}</h2>
+      <button class="ui-close-control" onclick="closePostPay()" aria-label="Закрыть" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>
+    <p class="postpay-description">${escapeHtml(text)}</p>` + (actions ? `<div class="postpay-actions">${actions}</div>` : '');
 }
-
+function renderPostPayWaiting(){
+  renderPostPayContent(t('pay.wait_title'),t('pay.wait_text'),'');
+}
 function renderPostPaySuccess(){
   if(window.__returnDigestPending){openReturnOfferDigest();return;}
-  /* v457: гость упёрся в границу бесплатного — первая кнопка ведёт ровно туда,
-     где остановился; знакомство (канал и чат) — второй кнопкой, никуда не денется */
   const rs = rsGet();
   if (rs){ rs.offered = 1; rsWrite(rs); }
-  document.getElementById('postpay-body').innerHTML = `
-    <div style="font-family:var(--disp);font-weight:700;font-size:16px;margin-bottom:8px">${escapeHtml(t('pay.ok_title'))}</div>
-    <div style="font-size:13px;color:var(--text-dim);margin-bottom:20px">${escapeHtml(t('pay.ok_text'))}</div>`
-    + (rs ? `<button class="lec-link-btn access-btn" onclick="closePostPay();rsResume()">${escapeHtml(t('resume.back_btn'))}</button>` : '')
-    + `<button class="lec-link-btn access-btn"${rs ? ' style="background:transparent;border:1px solid var(--border);color:var(--text)"' : ''} onclick="closePostPay();postPayContinue()">${escapeHtml(t('pay.ok_btn'))}</button>`;
+  renderPostPayContent(t('pay.ok_title'),t(rs?'pay.resume_text':'pay.ready_text'),
+    (rs ? `<button class="lec-link-btn access-btn" onclick="closePostPay();rsResume()">${escapeHtml(t('resume.back_btn'))}</button>` : '')
+    + `<button class="lec-link-btn access-btn${rs ? ' postpay-secondary' : ''}" onclick="closePostPay();postPayContinue()">${escapeHtml(t('pay.intro_btn'))}</button>`);
 }
 /* v410: «Продолжить» ведёт в знакомство (окно обязательных шагов), а старое
    окно шагов — только если знакомство этому человеку не включено */
@@ -36596,12 +36626,10 @@ async function postPayContinue(){
 }
 
 function renderPostPayTimeout(){
-  document.getElementById('postpay-body').innerHTML = `
-    <div style="font-family:var(--disp);font-weight:700;font-size:16px;margin-bottom:8px">${escapeHtml(t('pay.late_title'))}</div>
-    <div style="font-size:13px;color:var(--text-dim);margin-bottom:20px">${escapeHtml(t('pay.late_text'))}</div>
-    <button class="lec-link-btn access-btn" onclick="startPaymentWatch()">${escapeHtml(t('pay.late_retry'))}</button>
-    <div class="vk-dm-note" style="display:none;font-size:13px;color:var(--text-dim);margin-bottom:8px"></div>
-    <button class="lec-link-btn access-btn" style="background:transparent;border:1px solid var(--border);color:var(--text)" onclick="openSupportDm('Не могу получить доступ')">${escapeHtml(t('pay.late_support'))}</button>`;
+  renderPostPayContent(t('pay.late_title'),t('pay.late_text'),
+    `<button class="lec-link-btn access-btn" onclick="startPaymentWatch()">${escapeHtml(t('pay.late_retry'))}</button>
+    <div class="vk-dm-note" style="display:none"></div>
+    <button class="lec-link-btn access-btn postpay-secondary" onclick="openSupportDm('Не могу получить доступ')">${escapeHtml(t('pay.late_support'))}</button>`);
   applyVkDmNotes();
 }
 
@@ -36688,29 +36716,33 @@ function startPaymentWatch(){
   pollPaymentOnce();
 }
 
-async function pollPaymentOnce(){
-  if (!paymentWatchUntil) return;
-
-  let paid = false;
-  try {
-    const u = await apiRequest(`${API_URL}/users/me?telegram_id=${telegramId}`, {}, 8000);
-    paid = !!(u && u.found && u.is_member && !u.paused);
-  } catch (e) {}
-
-  if (paid){
-    stopPaymentWatch();
-    await loadProfile();   // подтянет тариф, дату списания и покажет кнопку управления подпиской
-    renderPostPaySuccess();
-    return;
-  }
-
-  if (Date.now() >= paymentWatchUntil){
-    stopPaymentWatch();
-    renderPostPayTimeout();
-    return;
-  }
-
-  paymentWatchTimer = setTimeout(pollPaymentOnce, PAYMENT_POLL_MS);
+function pollPaymentOnce(){
+  if(!paymentWatchUntil || document.hidden)return Promise.resolve();
+  if(paymentWatchRequest)return paymentWatchRequest;
+  if(paymentWatchTimer){clearTimeout(paymentWatchTimer);paymentWatchTimer=null;}
+  const serial=paymentWatchSerial;
+  const request=(async function(){
+    let paid=false;
+    try{
+      const u=await apiRequest(`${API_URL}/users/me?telegram_id=${telegramId}`,{},8000);
+      paid=!!(u&&u.found&&u.is_member&&!u.paused);
+    }catch(e){}
+    if(serial!==paymentWatchSerial || !paymentWatchUntil)return;
+    if(paid){
+      stopPaymentWatch();
+      const confirmed=paymentWatchSerial;
+      await loadProfile();
+      if(confirmed===paymentWatchSerial)renderPostPaySuccess();
+      return;
+    }
+    if(Date.now()>=paymentWatchUntil){stopPaymentWatch();renderPostPayTimeout();return;}
+  })();
+  paymentWatchRequest=request.finally(function(){
+    paymentWatchRequest=null;
+    // One foreground request and one timer, even after rapid close/retry/return.
+    if(paymentWatchUntil&&!document.hidden)paymentWatchTimer=setTimeout(pollPaymentOnce,PAYMENT_POLL_MS);
+  });
+  return paymentWatchRequest;
 }
 
 // Человек уходит платить во внешний браузер и возвращается — проверяем сразу,
@@ -48958,7 +48990,7 @@ function clubHomeVisit(storage,key,first,memo,commit){
 }
 window.ClubIntroduction = (function(){
   'use strict';
-  let state=null, busy=false, previousFocus=null, loading=null, profileNext=false;
+  let state=null, busy=false, previousFocus=null, loading=null, profileNext=false, viewRevision=0;
   const homeVisits=new Map();
   function homeVisit(commit=false){
     if(!isMember||!telegramId)return 3;
@@ -48980,8 +49012,9 @@ window.ClubIntroduction = (function(){
     document.body.appendChild(overlay);
     overlay.addEventListener('click',e=>{if(e.target===overlay)ciClose();});
   }
-  function ciShow(html){ciMount();previousFocus=document.activeElement;document.getElementById('ci-body').innerHTML=html;document.getElementById('ci-status').textContent='';document.getElementById('ci-overlay').hidden=false;document.querySelector('#ci-overlay .ci-sheet').scrollTop=0;document.querySelector('#ci-overlay textarea, #ci-overlay button')?.focus();}
-  function ciClose(){if(busy)return;const o=document.getElementById('ci-overlay');if(o)o.hidden=true;previousFocus?.focus?.();}
+  function ciShow(html){++viewRevision;ciMount();previousFocus=document.activeElement;document.getElementById('ci-body').innerHTML=html;document.getElementById('ci-status').textContent='';document.getElementById('ci-overlay').hidden=false;document.querySelector('#ci-overlay .ci-sheet').scrollTop=0;document.querySelector('#ci-overlay textarea, #ci-overlay button')?.focus();}
+  function ciClose(){++viewRevision;const o=document.getElementById('ci-overlay');if(o)o.hidden=true;previousFocus?.focus?.();}
+  function sameView(revision){return revision===viewRevision&&!document.getElementById('ci-overlay')?.hidden;}
   function status(text){const el=document.getElementById('ci-status');if(el)el.textContent=text;}
   async function ciLoad(){
     if(!isMember||!telegramId){state=null;ciRender();return false;}
@@ -49013,9 +49046,9 @@ window.ClubIntroduction = (function(){
   async function submit(){
     const question=document.getElementById('ci-question')?.value.trim();if(!question){status('Напиши свой вопрос.');return;}
     const key='club_intro_request_'+telegramId;let id;try{id=sessionStorage.getItem(key)||crypto.randomUUID();sessionStorage.setItem(key,id);}catch(e){id='q_'+Date.now();}
-    busy=true;const button=document.querySelector('[data-ci="submit"]');button.disabled=true;status('Записываю вопрос и подбираю лекцию…');
-    try{state=await ciApi('/question',{question,request_id:id});ciRender();result();}
-    catch(e){status('Не удалось получить ответ. Нажми ещё раз — сохранённый вопрос не продублируется.');}
+    const revision=viewRevision;busy=true;const button=document.querySelector('[data-ci="submit"]');button.disabled=true;status('Записываю вопрос и подбираю лекцию…');
+    try{state=await ciApi('/question',{question,request_id:id});ciRender();if(sameView(revision))result();}
+    catch(e){if(sameView(revision))status('Не удалось получить ответ. Нажми ещё раз — сохранённый вопрос не продублируется.');}
     finally{busy=false;if(button.isConnected)button.disabled=false;}
   }
   function calendarUrl(meeting){return API_URL+'/onb/ics?'+new URLSearchParams({key:meeting.key,date:meeting.date});}
@@ -49078,16 +49111,16 @@ window.ClubIntroduction = (function(){
     ciShow('<div class="ci-eyebrow">Для участников клуба</div><h2>Премиум в клубе</h2><p>Готовим отдельный апгрейд с личной консультацией Дениса и дополнительными возможностями. Условия появятся здесь.</p><button class="ci-primary" data-ci="close">Понятно</button>');
   }
   async function ciAction(button){
-    if(busy)return;const name=button.dataset.ci;
+    const name=button.dataset.ci;if(name==='close')return ciClose();if(busy)return;
     if(name==='game'){ciClose();openQuiz(false,'member');return;}if(name==='close')return ciClose();if(name==='start')return ciStart();if(name==='steps')return steps();if(name==='submit')return submit();if(name==='profile')return profile();if(name==='gift')return gift();
     if(name==='step')return doStep(button.dataset.id);
     if(name==='custom-open'){const step=state.steps.find(s=>s.id===button.dataset.id);ciClose();if(step?.target)runAppRoute(step.target);return;}
     if(name==='perks'){const el=document.getElementById('ci-perks');el.hidden=!el.hidden;return;}
-    if(name==='refresh'){busy=true;button.disabled=true;try{state=await ciApi('/question',{});ciRender();result();}finally{busy=false;if(button.isConnected)button.disabled=false;}return;}
+    if(name==='refresh'){const revision=viewRevision;busy=true;button.disabled=true;try{state=await ciApi('/question',{});ciRender();if(sameView(revision))result();}finally{busy=false;if(button.isConnected)button.disabled=false;}return;}
     if(name==='save'){await ensureLibrary();toggleSaved(state.result.lecture.slug);button.setAttribute('aria-pressed',String(savedSlugs.has(state.result.lecture.slug)));return;}
     if(name==='watch'||name==='audio'){const l=state.result?.lecture;if(!l)return;ciClose();return openLectureByKey(l.slug,name==='audio'?'audio':'');}
-    if(name==='complete'){busy=true;try{state=await ciApi('/complete',{step_id:button.dataset.id});ciRender();steps();}catch(e){status(e.message);}finally{busy=false;}return;}
-    if(name==='premium'){busy=true;button.disabled=true;try{const r=await ciApi('/premium',{request_id:'welcome_month'});ciShow('<h2>Премиум активен</h2><p>До '+esc(new Date(r.until).toLocaleDateString('ru-RU'))+'. Все возможности уже доступны.</p><button class="ci-primary" data-ci="close">Отлично</button>');MemberProfiles.load();}catch(e){status(e.message||'Не удалось активировать. Попробуй ещё раз.');}finally{busy=false;if(button.isConnected)button.disabled=false;}}
+    if(name==='complete'){const revision=viewRevision;busy=true;try{state=await ciApi('/complete',{step_id:button.dataset.id});ciRender();if(sameView(revision))steps();}catch(e){if(sameView(revision))status(e.message);}finally{busy=false;}return;}
+    if(name==='premium'){const revision=viewRevision;busy=true;button.disabled=true;try{const r=await ciApi('/premium',{request_id:'welcome_month'});if(sameView(revision))ciShow('<h2>Премиум активен</h2><p>До '+esc(new Date(r.until).toLocaleDateString('ru-RU'))+'. Все возможности уже доступны.</p><button class="ci-primary" data-ci="close">Отлично</button>');MemberProfiles.load();}catch(e){if(sameView(revision))status(e.message||'Не удалось активировать. Попробуй ещё раз.');}finally{busy=false;if(button.isConnected)button.disabled=false;}}
   }
   document.addEventListener('click',e=>{const b=e.target.closest('[data-ci]');if(b)ciAction(b).catch(()=>status('Не удалось выполнить действие. Попробуй ещё раз.'));});
   document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden)return;if(e.key==='Escape')ciClose();if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href]')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});

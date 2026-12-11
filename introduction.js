@@ -1,7 +1,7 @@
 /* Optional introduction: separate from guest sales and the media players. */
 window.ClubIntroduction = (function(){
   'use strict';
-  let state=null, busy=false, previousFocus=null, loading=null, profileNext=false;
+  let state=null, busy=false, previousFocus=null, loading=null, profileNext=false, viewRevision=0;
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active=()=>!!(state?.active && isMember);
   async function ciApi(path,body){return apiRequest(API_URL+'/introduction'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{},25000);}
@@ -12,8 +12,9 @@ window.ClubIntroduction = (function(){
     document.body.appendChild(overlay);
     overlay.addEventListener('click',e=>{if(e.target===overlay)ciClose();});
   }
-  function ciShow(html){ciMount();previousFocus=document.activeElement;document.getElementById('ci-body').innerHTML=html;document.getElementById('ci-status').textContent='';document.getElementById('ci-overlay').hidden=false;document.querySelector('#ci-overlay .ci-sheet').scrollTop=0;document.querySelector('#ci-overlay textarea, #ci-overlay button')?.focus();}
-  function ciClose(){if(busy)return;const o=document.getElementById('ci-overlay');if(o)o.hidden=true;previousFocus?.focus?.();}
+  function ciShow(html){++viewRevision;ciMount();previousFocus=document.activeElement;document.getElementById('ci-body').innerHTML=html;document.getElementById('ci-status').textContent='';document.getElementById('ci-overlay').hidden=false;document.querySelector('#ci-overlay .ci-sheet').scrollTop=0;document.querySelector('#ci-overlay textarea, #ci-overlay button')?.focus();}
+  function ciClose(){++viewRevision;const o=document.getElementById('ci-overlay');if(o)o.hidden=true;previousFocus?.focus?.();}
+  function sameView(revision){return revision===viewRevision&&!document.getElementById('ci-overlay')?.hidden;}
   function status(text){const el=document.getElementById('ci-status');if(el)el.textContent=text;}
   async function ciLoad(){
     if(!isMember||!telegramId){state=null;ciRender();return false;}
@@ -41,9 +42,9 @@ window.ClubIntroduction = (function(){
   async function submit(){
     const question=document.getElementById('ci-question')?.value.trim();if(!question){status('Напиши свой вопрос.');return;}
     const key='club_intro_request_'+telegramId;let id;try{id=sessionStorage.getItem(key)||crypto.randomUUID();sessionStorage.setItem(key,id);}catch(e){id='q_'+Date.now();}
-    busy=true;const button=document.querySelector('[data-ci="submit"]');button.disabled=true;status('Записываю вопрос и подбираю лекцию…');
-    try{state=await ciApi('/question',{question,request_id:id});ciRender();result();}
-    catch(e){status('Не удалось получить ответ. Нажми ещё раз — сохранённый вопрос не продублируется.');}
+    const revision=viewRevision;busy=true;const button=document.querySelector('[data-ci="submit"]');button.disabled=true;status('Записываю вопрос и подбираю лекцию…');
+    try{state=await ciApi('/question',{question,request_id:id});ciRender();if(sameView(revision))result();}
+    catch(e){if(sameView(revision))status('Не удалось получить ответ. Нажми ещё раз — сохранённый вопрос не продублируется.');}
     finally{busy=false;if(button.isConnected)button.disabled=false;}
   }
   function calendarUrl(meeting){return API_URL+'/onb/ics?'+new URLSearchParams({key:meeting.key,date:meeting.date});}
@@ -106,16 +107,16 @@ window.ClubIntroduction = (function(){
     ciShow('<div class="ci-eyebrow">Для участников клуба</div><h2>Премиум в клубе</h2><p>Готовим отдельный апгрейд с личной консультацией Дениса и дополнительными возможностями. Условия появятся здесь.</p><button class="ci-primary" data-ci="close">Понятно</button>');
   }
   async function ciAction(button){
-    if(busy)return;const name=button.dataset.ci;
+    const name=button.dataset.ci;if(name==='close')return ciClose();if(busy)return;
     if(name==='game'){ciClose();openQuiz(false,'member');return;}if(name==='close')return ciClose();if(name==='start')return ciStart();if(name==='steps')return steps();if(name==='submit')return submit();if(name==='profile')return profile();if(name==='gift')return gift();
     if(name==='step')return doStep(button.dataset.id);
     if(name==='custom-open'){const step=state.steps.find(s=>s.id===button.dataset.id);ciClose();if(step?.target)runAppRoute(step.target);return;}
     if(name==='perks'){const el=document.getElementById('ci-perks');el.hidden=!el.hidden;return;}
-    if(name==='refresh'){busy=true;button.disabled=true;try{state=await ciApi('/question',{});ciRender();result();}finally{busy=false;if(button.isConnected)button.disabled=false;}return;}
+    if(name==='refresh'){const revision=viewRevision;busy=true;button.disabled=true;try{state=await ciApi('/question',{});ciRender();if(sameView(revision))result();}finally{busy=false;if(button.isConnected)button.disabled=false;}return;}
     if(name==='save'){await ensureLibrary();toggleSaved(state.result.lecture.slug);button.setAttribute('aria-pressed',String(savedSlugs.has(state.result.lecture.slug)));return;}
     if(name==='watch'||name==='audio'){const l=state.result?.lecture;if(!l)return;ciClose();return openLectureByKey(l.slug,name==='audio'?'audio':'');}
-    if(name==='complete'){busy=true;try{state=await ciApi('/complete',{step_id:button.dataset.id});ciRender();steps();}catch(e){status(e.message);}finally{busy=false;}return;}
-    if(name==='premium'){busy=true;button.disabled=true;try{const r=await ciApi('/premium',{request_id:'welcome_month'});ciShow('<h2>Премиум активен</h2><p>До '+esc(new Date(r.until).toLocaleDateString('ru-RU'))+'. Все возможности уже доступны.</p><button class="ci-primary" data-ci="close">Отлично</button>');MemberProfiles.load();}catch(e){status(e.message||'Не удалось активировать. Попробуй ещё раз.');}finally{busy=false;if(button.isConnected)button.disabled=false;}}
+    if(name==='complete'){const revision=viewRevision;busy=true;try{state=await ciApi('/complete',{step_id:button.dataset.id});ciRender();if(sameView(revision))steps();}catch(e){if(sameView(revision))status(e.message);}finally{busy=false;}return;}
+    if(name==='premium'){const revision=viewRevision;busy=true;button.disabled=true;try{const r=await ciApi('/premium',{request_id:'welcome_month'});if(sameView(revision))ciShow('<h2>Премиум активен</h2><p>До '+esc(new Date(r.until).toLocaleDateString('ru-RU'))+'. Все возможности уже доступны.</p><button class="ci-primary" data-ci="close">Отлично</button>');MemberProfiles.load();}catch(e){if(sameView(revision))status(e.message||'Не удалось активировать. Попробуй ещё раз.');}finally{busy=false;if(button.isConnected)button.disabled=false;}}
   }
   document.addEventListener('click',e=>{const b=e.target.closest('[data-ci]');if(b)ciAction(b).catch(()=>status('Не удалось выполнить действие. Попробуй ещё раз.'));});
   document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden)return;if(e.key==='Escape')ciClose();if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href]')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});
