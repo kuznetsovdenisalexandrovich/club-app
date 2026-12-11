@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v790 -->
+<!-- FILE_VERSION: index-v791 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v790';
+window.CLUB_BUILD_ID = 'app-v791';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10664,6 +10664,19 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
 [data-theme="dark"] .ci-sheet .ci-result .ci-primary.ci-continue{background:#ffffff06;border-color:#bda0db55;color:#dbc0ee;box-shadow:none}
 @media(max-width:360px){.ci-sheet:has(.ci-result,textarea[id="ci-question"]){padding:28px 16px 20px}.ci-result .ci-lecture{padding:16px}.ci-result .ci-lecture h3{font-size:20px}}
 </style>
+<style id="library-topics-design">
+.library-topics{margin:12px 0 20px;border:1px solid var(--border);border-radius:20px;background:var(--card);padding:0 16px}
+.library-topics summary{display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;list-style:none;padding:16px 0;font-size:16px;font-weight:600;color:var(--text)}
+.library-topics summary::-webkit-details-marker{display:none}
+.library-topics summary:after{content:'';width:8px;height:8px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin-right:4px;transition:transform .15s}
+.library-topics[open] summary:after{transform:rotate(225deg)}
+.library-topics .tag-filter-row{margin:0;padding:0 0 16px;gap:10px}
+.library-topics .tag-pill{font:inherit;font-size:14px;min-height:40px;padding:8px 12px}
+#view-library .lec-tags{display:none}
+.streams-retry{grid-column:1/-1;padding:20px;border:1px solid var(--border);border-radius:20px;color:var(--text-dim)}
+.streams-retry p{margin:0 0 12px;font-size:15px}
+.streams-retry button{min-height:44px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--text);padding:10px 16px;font:inherit}
+</style>
 </head>
 <body>
 
@@ -11063,7 +11076,7 @@ button.ui-close-control:focus-visible{outline:2px solid var(--lav-deep,#9c77bb);
 
     <div class="section-label">Библиотека</div>
     <div id="saved-banner" class="saved-banner" style="display:none"></div>
-    <div id="tag-filter-row" class="tag-filter-row"></div>
+    <details class="library-topics"><summary>Искать по темам</summary><div id="tag-filter-row" class="tag-filter-row"></div></details>
     <div id="dl-banner" class="dl-banner" style="display:none"></div>
 <div id="lib-list"><div class="loading">Загрузка...</div></div>
     <div class="scroll-spacer"></div>
@@ -18166,7 +18179,7 @@ function switchView(name, preserveGame) {
   const tabEl = document.getElementById('tab-' + (MAG_VIEWS[name] || name));
   if (tabEl) tabEl.classList.add('active');
   if (name === 'library' && !allLectures.length) openLibraryFirstTime();
-  if (name === 'library') renderFreeDemo();   // v388: участником мог стать между заходами
+  if (name === 'library') { renderFreeDemo(); if (!document.getElementById('streams-row')?.dataset.loadedOnce) loadStreams(); }   // v388: участником мог стать между заходами
   if (name === 'portal') { if(filmBrowseDeferred())loadFilmBrowseData();else loadPortalData(); }
   if (name === 'cards') {
     renderCardsAlbum();
@@ -27525,7 +27538,7 @@ function renderTagFilter() {
   const el = document.getElementById('tag-filter-row');
   if (!allTags.length) { el.innerHTML = ''; return; }
   el.innerHTML = allTags.map(t => `
-    <span class="tag-pill ${activeTagFilter === t ? 'active' : ''}" onclick="toggleTagFilter('${t}')">#${t}</span>
+    <button type="button" class="tag-pill ${activeTagFilter === t ? 'active' : ''}" onclick="toggleTagFilter(${jsArg(t)})">${escapeHtml(t)}</button>
   `).join('');
 }
 
@@ -29558,59 +29571,40 @@ function streamCoverLoaded(img){
   img.style.visibility = '';
 }
 
-async function loadStreams() {
+let streamsLoading = null;
+function loadStreams() {
+  if (streamsLoading) return streamsLoading;
   const el = document.getElementById('streams-row');
+  if (!el) return Promise.resolve();
   const watchLaterTile = `
     <div class="stream-tile watch-later-tile" onclick="switchView('library');openSavedList()">
       <svg class="watch-later-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l3 2"></path><path d="M9 2h6"></path></svg>
       <div class="stream-tile-title">Смотреть позже</div>
     </div>`;
-
-  // Скелет РОВНО на четыре плитки — столько их с известным заранее числом:
-  // «Смотреть позже», два бонуса (мастер-класс и бэкстейдж) и «Журнал».
-  // Потоки скелетом не занимаем: их количество приходит с сервера, угадав
-  // неверно, мы дали бы ровно тот прыжок, от которого уходим.
-  // Рисуем только на ПЕРВОЙ загрузке — при повторном заходе на вкладку
-  // данные уже в памяти, и мигать скелетом незачем
-  if (!el.dataset.loadedOnce){
-    el.innerHTML = Array.from({length: 4}).map(() =>
-      '<div class="skel-tile"><div class="skel skel-img"></div><div class="skel skel-line"></div></div>'
-    ).join('');
-  }
-
-  try {
-    /* ФИКСИРОВАННЫЕ ПЛИТКИ НЕ ЖДУТ ПОТОКОВ (07.08.2026, по замечанию Denis'а).
-
-       Раньше весь ряд ждал три запроса разом и рисовался по самому медленному.
-       Я возражал, что иначе плитки будут допрыгивать и сдвигать нарисованное —
-       ОШИБОЧНО: фиксированные стоят ПЕРВЫМИ, а потоки дописываются ПОСЛЕ них.
-       Дописывание в конец ничего не сдвигает, сдвинуло бы только вставка в
-       начало. Поэтому: «Смотреть позже», бонусы и «Журнал» показываем сразу
-       (их данные обычно уже загружены при старте аппа), потоки подъезжают
-       следом и проявляются каждый сам. */
-    const streamsPromise = plLoadStreamCovers().catch(() => []);
-
-    // Данные журнала и бонусов нужны для обложек фиксированных плиток
-    await Promise.all([
-      magazineData ? Promise.resolve() : loadMagazine(),
-      bonusesData.length ? Promise.resolve() : loadBonuses(),
-      ensureDigestLatest(),
-    ]);
-    el.innerHTML = watchLaterTile + bonusTilesHtml() + magazineTileHtml() + digestTileHtml();
-
-    const streams = await streamsPromise;
-    el.insertAdjacentHTML('beforeend', streams.map(s => `
+  el.innerHTML = '<div class="streams-fixed" style="display:contents"></div><div class="streams-catalog" style="display:contents"></div>';
+  const fixed=el.querySelector('.streams-fixed'),catalog=el.querySelector('.streams-catalog');
+  const renderFixed=()=>{fixed.innerHTML=watchLaterTile+bonusTilesHtml()+magazineTileHtml()+digestTileHtml();};
+  renderFixed();
+  // Optional shelves update their own slot; none can hold the stream catalog.
+  for(const job of [()=>magazineData?null:loadMagazine(),()=>bonusesData.length?null:loadBonuses(),()=>ensureDigestLatest()])
+    Promise.resolve().then(job).then(renderFixed).catch(()=>{});
+  streamsLoading=(async()=>{
+    try {
+      const streams=await plLoadStreamCovers();
+      catalog.innerHTML=streams.map(s => `
       <div class="stream-tile fade-rise" onclick="openStream(${jsArg(s.stream_key)})">
         <img class="stream-tile-img" loading="lazy" decoding="async" ${s.image_url ? `src="${escapeHtml(s.image_url)}"` : 'style="visibility:hidden" data-nofade'} alt=""
              onload="streamCoverLoaded(this)" onerror="streamCoverFailed(this)">
         <div class="stream-tile-title">${escapeHtml(s.title || s.stream_key)}</div>
       </div>
-    `).join(''));
-    el.dataset.loadedOnce = '1';
-  } catch (e) {
-    el.innerHTML = watchLaterTile + bonusTilesHtml() + magazineTileHtml() + digestTileHtml();
-    el.dataset.loadedOnce = '1';
-  }
+    `).join('');
+      el.dataset.loadedOnce='1';
+    } catch(e) {
+      catalog.innerHTML='<div class="streams-retry"><p>Не удалось загрузить потоки</p><button type="button" onclick="loadStreams()">Попробовать ещё раз</button></div>';
+      delete el.dataset.loadedOnce;
+    } finally {streamsLoading=null;}
+  })();
+  return streamsLoading;
 }
 
 let renderedItems = [];
@@ -44847,9 +44841,13 @@ function plRememberStreams(streams){
   });
 }
 function plLoadStreamCovers(){
-  if(!plCoverStreamsPromise)plCoverStreamsPromise=fetch(`${API_URL}/streams`).then(r=>{if(!r.ok)throw Error('Stream covers unavailable');return r.json()}).then(rows=>{plRememberStreams(rows);return rows}).catch(e=>{plCoverStreamsPromise=null;throw e});
+  if(!plCoverStreamsPromise){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    plCoverStreamsPromise=fetch(`${API_URL}/streams`,{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Stream covers unavailable');return r.json()}).then(rows=>{if(!Array.isArray(rows))throw Error('Invalid streams');plRememberStreams(rows);return rows}).catch(e=>{plCoverStreamsPromise=null;throw e}).finally(()=>clearTimeout(timer));
+  }
   return plCoverStreamsPromise;
 }
+
 function plCoverHtml(lec){
   if(!lec)return '';
   if(!plCoverStreams.length)plLoadStreamCovers().catch(()=>{});
