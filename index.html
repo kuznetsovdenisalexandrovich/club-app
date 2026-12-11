@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v804 -->
+<!-- FILE_VERSION: index-v805 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v804';
+window.CLUB_BUILD_ID = 'app-v805';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -9730,6 +9730,7 @@ body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z
   background:var(--warm);color:#fff;box-shadow:0 8px 22px -10px rgba(232,97,74,.7)}
 .iv-btn.ghost{background:var(--bg);color:var(--warm);box-shadow:var(--sh-sm)}
 .iv-btn+.iv-btn{margin-top:10px}
+.profile-help-actions{display:flex;flex-direction:column;gap:12px}
 #cards-album .lec-link-btn,#gg-list .gg-err .lec-link-btn{min-height:44px;padding:12px 18px;font:inherit}
 #iv-retry[hidden]{display:none}
 .iv-btn:disabled,.iv-copy:disabled{opacity:.5;cursor:default}
@@ -11350,14 +11351,14 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 
     </div>
     <div class="section-label">Помощь</div>
-    <div class="card">
+    <div class="card profile-help-actions">
       <!-- НЕ `lec-card` без рамки: в тёмной теме такая кнопка сливается с
            карточкой, внутри которой лежит, и читается как выключенная -->
-      <button class="help-btn" style="margin-bottom:8px" onclick="openLegalCenter()" data-text="legalcenter.title">Данные и рассылки</button>
+      <button class="help-btn" onclick="openLegalCenter()" data-text="legalcenter.title">Данные и рассылки</button>
       <button class="help-btn" onclick="openHelpDocs()" data-text="mp.help">Справка</button>
-      <button class="help-btn" style="margin-top:8px" onclick="openAiPopup('profile')" data-text="ai.profile_btn">Спросить помощника</button>
-      <button class="help-btn" style="margin-top:8px" onclick="openSupportPopup()">Написать в поддержку</button>
-      <button class="help-btn" style="margin-top:8px" onclick="openBugPopup()">Сообщить о баге</button>
+      <button class="help-btn" onclick="openAiPopup('profile')" data-text="ai.profile_btn">Спросить помощника</button>
+      <button class="help-btn" onclick="openSupportPopup()">Написать в поддержку</button>
+      <button class="help-btn" onclick="openBugPopup()">Сообщить о баге</button>
       <!-- v433: тумблер виден только тем, кто хоть раз пришёл по ссылке тестера -->
       <div class="notif-row" id="qa-profile-row" style="display:none;margin-top:12px;padding:12px 0 2px;border-top:1px solid var(--line);border-bottom:none">
         <span class="notif-label" data-text="qa.toggle">Режим тестера</span>
@@ -18290,6 +18291,8 @@ async function refreshScreenData(name, force){
 }
 
 function switchView(name, preserveGame) {
+  if(name!=='games'&&typeof kqLeave==='function')kqLeave();
+  if(name!=='games'&&typeof ggLeave==='function')ggLeave();
   if(name!=='access')accessPageEpoch++;
   if(name!=='reviews')window.ClubReviews?.stop();
   bwClose();
@@ -45683,6 +45686,10 @@ plInit();
 let ggList = null;          // ответ /games/list
 let ggS = null;             // текущая партия
 let ggBusy = false;
+let ggViewEpoch = 0;
+let ggPendingTurnSession = null;
+function ggLeave(){ggViewEpoch++;ggBusy=false;}
+function ggCurrent(epoch){return epoch===ggViewEpoch&&document.getElementById('view-games')?.classList.contains('active');}
 let ggLoadedOnce = false;
 
 /* Гость опознаётся ключом из localStorage: без него каждый заход считался бы
@@ -45755,7 +45762,9 @@ async function ggOpen(){
      решение по флагу, который ещё не загружен. Ждём ГОТОВНОСТИ, не паузы. */
   ggBackToList();
   kqHome();
+  const epoch=ggViewEpoch;
   await waitProfile(4000);
+  if(!ggCurrent(epoch))return;
   if(typeof kqLoad==='function')kqLoad();
   /* ⚠️ ПРЕДЛОЖЕНИЕ — ПОСЛЕ ЗАГРУЗКИ СПИСКА: без него нечем взять
      название игры, число ходов и шкалу */
@@ -45765,6 +45774,7 @@ async function ggOpen(){
 }
 
 async function ggLoad(){
+  const epoch=ggViewEpoch;
   const box = document.getElementById('gg-list');
   if (!ggLoadedOnce) box.innerHTML = '<div class="gg-skel"></div><div class="gg-skel"></div>';
   try {
@@ -45778,7 +45788,7 @@ async function ggLoad(){
     ggRenderList();
     /* Незаконченная партия — только когда человек смотрит на список,
        а не поверх идущей игры (`ggLoad` зовётся и после финала) */
-    if (!ggS && typeof ggOfferResume === 'function') ggOfferResume();
+    if (ggCurrent(epoch) && !ggS && typeof ggOfferResume === 'function') ggOfferResume();
   } catch(e){
     box.innerHTML = '<div class="gg-err"><p>Игры пока не загрузились.</p><button class="lec-link-btn" onclick="ggLoad()">Повторить загрузку</button></div>';
   }
@@ -46119,6 +46129,7 @@ function ggShow(which){
 }
 
 function ggBackToList(){
+  ggLeave();
   window.ClubIgnoreGame?.dispose();
   const returning=document.documentElement.hasAttribute('data-gg-play')||document.getElementById('gg-final-wrap')?.style.display!=='none';
   if(returning&&typeof kqCategory==='function')kqCategory('ai');
@@ -46181,11 +46192,14 @@ function ggSaved(){
 async function ggResume(saved){
   if(saved?.game_key==='ignore'){ClubIgnoreGame.open();return true;}
   if (!saved || ggBusy) return false;
+  const epoch=ggViewEpoch;
   ggBusy = true;
   try {
     const r = await fetch(API_URL + '/games/session/' + encodeURIComponent(saved.session_id));
+    if(!ggCurrent(epoch))return false;
     if (!r.ok){ ggForget(); return false; }
     const d = await r.json().catch(function(){ return {}; });
+    if(!ggCurrent(epoch))return false;
     if (d.status !== 'live'){ ggForget(); return false; }
 
     const g = ggFind(saved.game_key) || {};
@@ -46208,7 +46222,7 @@ async function ggResume(saved){
     return true;
   } catch(e){
     return false;
-  } finally { ggBusy = false; }
+  } finally { if(epoch===ggViewEpoch)ggBusy = false; }
 }
 
 /* Спрашиваем, а не втаскиваем силой: человек мог уйти из партии нарочно */
@@ -46224,8 +46238,9 @@ function ggResumeYes(){
   ggClose('gg-m-resume');
   const saved = ggSaved();
   if (!saved) return;
+  const epoch=ggViewEpoch;
   ggResume(saved).then(function(ok){
-    if (!ok) showToast(t('games.resume_gone') || 'Та партия уже закрыта — начнём заново');
+    if (!ok&&ggCurrent(epoch)) showToast(t('games.resume_gone') || 'Та партия уже закрыта — начнём заново');
   });
 }
 function ggResumeNo(){
@@ -46244,10 +46259,12 @@ async function ggStart(key){
      моменту карточка и первая реплика клиента уже на экране */
   showOnbTip('onb.tip_arbiter', '#gg-feed > *:last-child', 2600);
   if (ggBusy) return;
+  const epoch=ggViewEpoch;
   ggBusy = true;
   vkTrack('game');
   try {
-    await waitProfile(4000);   // то же и на старте: партия пишется на субъекта
+    await waitProfile(4000);
+    if(!ggCurrent(epoch))return;   // то же и на старте: партия пишется на субъекта
     const body = { game_key: key, source: 'app', invitation:gameInviteToken(key) };
     if (telegramId) body.telegram_id = telegramId; else body.guest_key = ggGuestKey();
     const r = await fetch(API_URL + '/games/session/start', {
@@ -46255,6 +46272,7 @@ async function ggStart(key){
       body: JSON.stringify(body)
     });
     const d = await r.json().catch(function(){ return {}; });
+    if(!ggCurrent(epoch))return;
     if (!r.ok){
       /* Сервер отвечает разными кодами на разные отказы — показываем разное */
       if (r.status === 402){ rsGameKey = key; ggPop('gg-m-member'); }
@@ -46298,8 +46316,8 @@ async function ggStart(key){
       try { inp.focus({ preventScroll: true }); } catch(e){}
     }
   } catch(e){
-    showToast('Сеть недоступна');
-  } finally { ggBusy = false; }
+    if(ggCurrent(epoch))showToast('Сеть недоступна');
+  } finally { if(epoch===ggViewEpoch)ggBusy = false; }
 }
 
 function ggTurnLabel(){
@@ -46501,11 +46519,14 @@ function ggConfused(d){
    вместе. Поэтому «печатает» гаснет один раз, и всё появляется разом — двух
    моментов появления быть не должно */
 async function ggSend(){
-  if (!ggS || ggBusy) return;
+  if (!ggS || ggBusy || ggPendingTurnSession===ggS.session_id) return;
   const inp = document.getElementById('gg-input');
   const text = (inp.value || '').trim();
   if (!text) return;
 
+  const epoch=ggViewEpoch;
+  const sendingSession=ggS.session_id;
+  ggPendingTurnSession=sendingSession;
   ggBusy = true;
   document.getElementById('gg-send').disabled = true;
   ggMsg(text, true);
@@ -46522,12 +46543,14 @@ async function ggSend(){
       body: JSON.stringify({ session_id: ggS.session_id, text: text })
     }, 60000);
     const d = await r.json().catch(function(){ return {}; });
+    if(!ggCurrent(epoch))return;
     ggTyping(false);
     if (!r.ok){
       /* 404 «партия не найдена» посреди игры почти всегда значит, что она
          УЖЕ закончилась (прошлый ход дошёл, ответ — нет). Спрашиваем сервер,
          а не показываем поломку */
       if (r.status === 404 && await ggRecoverTurn(text)) return;
+      if(!ggCurrent(epoch))return;
       const p = document.getElementById('gg-fail-p');
       if (p && d.detail) p.textContent = d.detail;
       ggPop('gg-m-fail');
@@ -46559,7 +46582,7 @@ async function ggSend(){
        не больше 6, чтобы ожидание не начало раздражать */
     if (d.finished && d.final){
       const readMs = Math.min(6000, Math.max(3400, 1400 + String(d.client || '').length * 35));
-      const finishedSession=ggS.session_id;setTimeout(function(){if(ggS?.session_id===finishedSession&&document.getElementById('view-games')?.classList.contains('active'))ggFinal(d.final);},readMs);
+      const finishedSession=ggS.session_id;setTimeout(function(){if(ggCurrent(epoch)&&ggS?.session_id===finishedSession)ggFinal(d.final);},readMs);
     } else if (d.turn_no && d.max_turns && d.turn_no >= d.max_turns){
       /* ⚠⚠ ХОДЫ КОНЧИЛИСЬ, А ФИНАЛА НЕТ. [stated] Denis 20.08: «ходы
          засчитались, просто финал не сработал». Не гадаем, почему ответ
@@ -46569,17 +46592,21 @@ async function ggSend(){
       ggRescueFinal();
     }
   } catch(e){
+    if(!ggCurrent(epoch))return;
     ggTyping(false);
     /* ⚠️ ОБРЫВ СВЯЗИ ≠ ПОЛОМКА (02.09.2026). Ход мог дойти до сервера, а ответ
        — нет. Раньше здесь сразу показывался попап неудачи; человек жал ещё
        раз, сервер отвечал «партия не найдена», и это выглядело как «ходы
        кончились, финала нет». Теперь сперва спрашиваем, что сервер знает о
        партии, и достаём оттуда ответ на этот самый ход */
-    if (!(await ggRecoverTurn(text))) ggPop('gg-m-fail');
+    if (!(await ggRecoverTurn(text))&&ggCurrent(epoch)) ggPop('gg-m-fail');
   } finally {
-    ggBusy = false;
-    const s = document.getElementById('gg-send');
-    if (s) s.disabled = false;
+    if(ggPendingTurnSession===sendingSession)ggPendingTurnSession=null;
+    if(epoch===ggViewEpoch){
+      ggBusy = false;
+      const s = document.getElementById('gg-send');
+      if (s) s.disabled = false;
+    }
   }
 }
 
@@ -46604,14 +46631,16 @@ async function ggFetch(url, options, timeoutMs){
    Ничего из этого — возвращаем false, и вызывающий покажет обычную неудачу */
 async function ggRecoverTurn(sentText){
   if (!ggS || !ggS.session_id) return false;
+  const epoch=ggViewEpoch;
   try {
     const r = await ggFetch(API_URL + '/games/session/' + encodeURIComponent(ggS.session_id), {}, 15000);
     if (!r.ok) return false;
     const d = await r.json().catch(function(){ return {}; });
+    if(!ggCurrent(epoch))return;
     if (!d) return false;
     if (d.final){
       ggTyping(false);
-      setTimeout(function(){ ggFinal(d.final); }, 1200);
+      setTimeout(function(){ if(ggCurrent(epoch))ggFinal(d.final); }, 1200);
       return true;
     }
     const turns = Array.isArray(d.turns) ? d.turns : [];
@@ -46638,10 +46667,12 @@ async function ggRescueFinal(){
      закрывает партию, дошедшую до потолка, — если событие не исчезнет,
      причина в другом месте, и будет видно в какой игре */
   track('game_final_rescue', String(ggS.game_key || ggS.key || ''));
+  const epoch=ggViewEpoch;
   try {
     const r = await fetch(API_URL + '/games/session/' + encodeURIComponent(ggS.session_id));
     const d = await r.json().catch(function(){ return {}; });
-    if (d && d.final){ setTimeout(function(){ ggFinal(d.final); }, 1200); return; }
+    if(!ggCurrent(epoch))return;
+    if (d && d.final){ setTimeout(function(){ if(ggCurrent(epoch))ggFinal(d.final); }, 1200); return; }
     ggMsg(t('games.no_final') || 'Партия не закрылась — попробуй выйти и сыграть заново.', false);
   } catch (e){
     console.warn('[игры] не смог достать финал:', e && e.message || e);
@@ -48738,7 +48769,7 @@ html[data-motion="off"] .bb-time{animation:none!important}
   const api={PAGE,isPayment,route};if(typeof module!=='undefined')module.exports=api;else root.ClubPaymentNavigation=api;
 })(typeof window==='undefined'?globalThis:window);
 
-</script><script src="knowledge-quizzes.js?v=16"></script><script src="game-sharing.js?v=9"></script><script data-club-bundle="sales-timer.js">/* Deadlines come from the server; performance.now avoids local clock jumps. */
+</script><script src="knowledge-quizzes.js?v=17"></script><script src="game-sharing.js?v=9"></script><script data-club-bundle="sales-timer.js">/* Deadlines come from the server; performance.now avoids local clock jumps. */
 let saleBonusOnly=false;
 let saleOffer=null,saleTickId=null,saleDeadline=0;
 function saleTimerPlace(){

@@ -865,3 +865,5 @@ reproduced transport defect is not proof of his historical root cause.
 Both inline modules match source. Checkout/player regressions and RF transport
 checks pass;96 payment layouts and16 native recovered-player layouts inspected
 in light/dark320/390/768/1440,web/TG-safe-area simulation. No physical-device claim.
+
+Игры и квизы (v805): поздние ответы запуска, хода, восстановления и каталога привязаны к поколению экрана. Уход в другой раздел или возврат к категориям снимает игровой режим сразу; старый ответ не скрывает навигацию и не открывает финал/ошибку поверх следующего экрана. Запрос не повторяется и серверный результат не отменяется.
