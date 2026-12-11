@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v803 -->
+<!-- FILE_VERSION: index-v804 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v803';
+window.CLUB_BUILD_ID = 'app-v804';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -9730,6 +9730,9 @@ body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z
   background:var(--warm);color:#fff;box-shadow:0 8px 22px -10px rgba(232,97,74,.7)}
 .iv-btn.ghost{background:var(--bg);color:var(--warm);box-shadow:var(--sh-sm)}
 .iv-btn+.iv-btn{margin-top:10px}
+#cards-album .lec-link-btn,#gg-list .gg-err .lec-link-btn{min-height:44px;padding:12px 18px;font:inherit}
+#iv-retry[hidden]{display:none}
+.iv-btn:disabled,.iv-copy:disabled{opacity:.5;cursor:default}
 /* v448: окно правки текста поста. [stated] Denis 07.10: «экран выбора шеринга
    странно ведёт себя, если что-то начать редактировать» — правка прямо в
    карточке на айфоне сжимала карточку клавиатурой и сдвигала ленту вариантов.
@@ -9780,7 +9783,7 @@ body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z
 .iv-ico{width:36px;height:36px;flex:none;border:0;border-radius:10px;background:var(--bg);box-shadow:var(--sh-sm);color:var(--text-dim);
   display:flex;align-items:center;justify-content:center;padding:0}
 .iv-ico.on{color:#fff;background:var(--warm);box-shadow:none}
-.iv-icos{display:flex;gap:6px;flex:none}
+.iv-icos{display:flex;gap:12px;flex:none}
 .iv-arrow{position:absolute;top:42%;transform:translateY(-50%);z-index:3;width:38px;height:38px;border-radius:50%;border:0;
   background:var(--bg);box-shadow:var(--sh-sm);color:var(--text);font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;
   opacity:.9;transition:opacity .2s}
@@ -14730,7 +14733,7 @@ html[data-gg="1"] .reward-level-badge{background:var(--gg-me);
 #gg-root .gg-head-title{font-family:var(--gg-font-disp);font-weight:700;font-size:22px;
   letter-spacing:-.02em;color:var(--gg-ink)}
 #gg-root .gg-head-sub{font-size:12.5px;color:var(--gg-muted);margin-top:4px}
-#gg-root .gg-head-acts{display:flex;gap:8px;flex:none}
+#gg-root .gg-head-acts{display:flex;gap:12px;flex:none}
 #gg-root .gg-round{width:38px;height:38px;border-radius:50%;cursor:pointer;
   border:1px solid var(--gg-pill-brd);background:var(--gg-pill);color:var(--gg-ink-3);
   font-size:15px;box-shadow:var(--gg-pill-sh);backdrop-filter:blur(14px);
@@ -40782,6 +40785,7 @@ function cardWordApp(n){
 }
 
 let cardsPending=null;
+let cardsLoadError=false;
 function loadCards(){
   if(!cardsPending)cardsPending=readCards().finally(()=>{cardsPending=null;});
   return cardsPending;
@@ -40801,6 +40805,8 @@ async function readCards(){
     cardCatalog = catalogResult.value;
   }
   if (mineResult.status === 'fulfilled') myCards = mineResult.value;
+  cardsLoadError = !cardCatalog.length && (catalogResult.status !== 'fulfilled' || !Array.isArray(catalogResult.value))
+    || !!telegramId && !myCards && mineResult.status !== 'fulfilled';
   renderPackBanner();
   renderCardsBadge();
   renderCollectionStrip();
@@ -42502,6 +42508,11 @@ function renderCardsAlbum(){
   const prog = document.getElementById('cards-collection-progress');
   if (!el) return;
 
+  if (cardsLoadError){
+    el.innerHTML = '<div class="sm-hint" style="padding:20px 0"><p>Коллекция пока не загрузилась.</p><button class="lec-link-btn" onclick="loadCards()">Повторить загрузку</button></div>';
+    if (prog) prog.textContent = '';
+    return;
+  }
   if (!cardCatalog.length){
     el.innerHTML = '<div class="sm-hint" style="padding:20px 0;text-align:center">Колода ещё наполняется</div>';
     if (prog) prog.textContent = '';
@@ -45769,7 +45780,7 @@ async function ggLoad(){
        а не поверх идущей игры (`ggLoad` зовётся и после финала) */
     if (!ggS && typeof ggOfferResume === 'function') ggOfferResume();
   } catch(e){
-    box.innerHTML = '<div class="gg-err">' + escapeHtml(t('games.load_err') || 'Игры не загрузились. Потяни экран вниз или зайди позже.') + '</div>';
+    box.innerHTML = '<div class="gg-err"><p>Игры пока не загрузились.</p><button class="lec-link-btn" onclick="ggLoad()">Повторить загрузку</button></div>';
   }
 }
 
@@ -47788,6 +47799,7 @@ function openDigestFromHome(){
       </button>
     </div>
     <div class="iv-copied" id="iv-copied"></div>
+    <button class="iv-btn ghost" id="iv-retry" onclick="ivOpen()" hidden>Повторить загрузку</button>
     <div class="iv-or" id="iv-or"></div>
     <button class="iv-btn" id="iv-post-btn" onclick="ivOpenStand()"></button>
     <div class="iv-stats" id="iv-stats" style="display:none"></div>
@@ -47832,6 +47844,7 @@ function openDigestFromHome(){
 let ivData = null;
 let ivVariants = [];
 let ivIdx = 0;
+let ivLoadSequence = 0;
 
 async function ivApi(path, body){
   const r = await fetch(`${API_URL}${path}`, {
@@ -47863,6 +47876,13 @@ async function ivCopy(text){
 }
 
 async function ivOpen(){
+  const request = ++ivLoadSequence;
+  ivData = null;
+  document.getElementById('iv-retry').hidden = true;
+  document.querySelector('#iv-main .iv-copy').disabled = true;
+  document.getElementById('iv-post-btn').disabled = true;
+  document.getElementById('iv-wave').style.display = 'none';
+  document.getElementById('iv-copied').classList.remove('show');
   document.getElementById('iv-main').classList.add('open');
   document.getElementById('iv-main-title').textContent = t('invite2.title');
   document.getElementById('iv-link-label').textContent = t('invite2.link_label');
@@ -47874,12 +47894,19 @@ async function ivOpen(){
   try { track('invite2_open'); } catch(e){}
   try { localStorage.setItem('iv_opened_at', String(Date.now())); } catch(e){}   // v458: звал недавно — окно «позови» не надо
   try {
-    ivData = await ivApi('/invite/state');
+    const data = await ivApi('/invite/state');
+    if (request !== ivLoadSequence) return;
+    if (!data || !data.link) throw new Error('invite_state');
+    ivData = data;
   } catch(e){
+    if (request !== ivLoadSequence) return;
     ivData = null;
-    document.getElementById('iv-link-url').textContent = e.message || t('invite2.fail');
+    document.getElementById('iv-link-url').textContent = 'Ссылка пока не загрузилась';
+    document.getElementById('iv-retry').hidden = false;
     return;
   }
+  document.querySelector('#iv-main .iv-copy').disabled = false;
+  document.getElementById('iv-post-btn').disabled = !(ivData.variants || []).length;
   document.getElementById('iv-lead').textContent =
     ivVars(t(ivData.is_member ? 'invite2.lead_member' : 'invite2.lead_guest'), { 'баллы': ivData.reward_points });
   document.getElementById('iv-link-url').textContent = ivData.link;
@@ -47893,23 +47920,24 @@ async function ivOpen(){
     st.style.display = '';
   }
 }
-function ivClose(){ document.getElementById('iv-main').classList.remove('open'); }
+function ivClose(){ ++ivLoadSequence; ivData = null; document.getElementById('iv-main').classList.remove('open'); }
 
 /* Скопировал — значит ссылка ему нужна: тут сервер и заводит карточку */
 async function ivCopyLink(){
   if (!ivData) return;
-  const ok = await ivCopy(ivData.link);
+  const data = ivData;
+  const ok = await ivCopy(data.link);
   const el = document.getElementById('iv-copied');
-  el.textContent = ok ? t('invite2.copied') : ivData.link;
+  el.textContent = ok ? t('invite2.copied') : data.link;
   el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 1800);
   try { track('invite2_copy'); } catch(e){}
-  if (!ivData.claimed){
+  if (!data.claimed){
     try {
       const d = await ivApi('/invite/claim');
-      ivData.claimed = true;
-      if (d.link && d.link !== ivData.link){
-        ivData.link = d.link;
-        document.getElementById('iv-link-url').textContent = d.link;
+      data.claimed = true;
+      if (d.link && d.link !== data.link){
+        data.link = d.link;
+        if (ivData === data) document.getElementById('iv-link-url').textContent = d.link;
         await ivCopy(d.link);
       }
     } catch(e){}
@@ -50257,7 +50285,7 @@ html[data-theme="light"] #game-share-overlay .game-share-dialog{background:#f4f3
 html[data-games-category="quizzes"] #gg-root .gg-head{display:flex!important;align-items:center;gap:12px}
 html[data-games-category="quizzes"] #gg-root .gg-head>div:first-child>.gg-head-title:not(.kq-page-heading),html[data-games-category="quizzes"] #gg-root .gg-head-sub{display:none}
 html[data-games-category="quizzes"] #gg-root .kq-page-heading{display:block}
-#gg-root .gg-head-acts{flex-shrink:0;gap:8px}
+#gg-root .gg-head-acts{flex-shrink:0;gap:12px}
 #gg-root .kq-share-round{display:none;place-items:center;flex:none;width:46px;height:46px;padding:0}
 html[data-games-category="quizzes"] #gg-root .kq-share-round:not([hidden]){display:grid}
 #gg-root .kq-stream-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -50273,7 +50301,7 @@ html[data-games-category="quizzes"] #gg-root .kq-share-round:not([hidden]){displ
 #gg-root .kq-result-secondary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
 html[data-tg-native-back][data-games-category="quizzes"] .kq-local-back{display:none}
 #gg-root .kq-share-round:focus-visible,#gg-root .kq-share-text:focus-visible{outline:2px solid var(--gg-ink-3);outline-offset:3px}
-@media(max-width:360px){html[data-games-category="quizzes"] #gg-root .gg-head-title{font-size:24px}#gg-root .gg-head-acts{gap:6px}#gg-root .kq-stream-tile .kq-stream-name{font-size:13px;padding-left:10px;padding-right:10px}}
+@media(max-width:360px){html[data-games-category="quizzes"] #gg-root .gg-head-title{font-size:24px}#gg-root .gg-head-acts{gap:12px}#gg-root .kq-stream-tile .kq-stream-name{font-size:13px;padding-left:10px;padding-right:10px}}
 </style>
 
 <style id="restore-access-style">
