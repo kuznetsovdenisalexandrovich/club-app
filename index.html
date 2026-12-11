@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v809';
+window.CLUB_BUILD_ID = 'app-v810';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -15578,12 +15578,12 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
     <div class="sched-popup-handle"></div>
     <div class="sched-popup-header">
       <div class="sched-popup-title" id="bonus-popup-title">Бонус</div>
-      <div style="display:flex;gap:8px;align-items:center">
+      <div style="display:flex;gap:12px;align-items:center">
         <!-- Показывается ТОЛЬКО у наборов с открытой частью: делиться тем,
              что друг не сможет открыть, — это не воронка, а обман -->
         <button class="icon-btn" id="bonus-share-btn" type="button" style="display:none"
                 aria-label="Поделиться" onclick="shareBonus()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="width:17px;height:17px"><path d="M12 4v11"/><path d="M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 002 2h10a2 2 0 002-2v-5"/></svg></button>
-        <button class="icon-btn" onclick="closeBonusPopup()">✕</button>
+        <button class="icon-btn" aria-label="Закрыть бонус" onclick="closeBonusPopup()">✕</button>
       </div>
     </div>
     <div class="sched-popup-body">
@@ -27806,31 +27806,47 @@ let bonusesData = [];
 let bonusOpenKey = null;
 let bonusFocusKey = null;   // v489: часть, на которую пришли по ссылке bi_
 
-async function loadBonuses(){
-  try {
-    // isMember=false у участника означает включённый демо-режим — говорим об
-    // этом серверу явно, иначе он по идентификатору увидит подписку и отдаст
-    // все позиции открытыми
-    const params = [];
-    if (telegramId) params.push(`telegram_id=${telegramId}`);
-    if (!isMember) params.push('demo=1');
-    const url = `${API_URL}/bonuses` + (params.length ? `?${params.join('&')}` : '');
-    const r = await fetch(url);
-    bonusesData = await r.json();
-    if (!Array.isArray(bonusesData)) bonusesData = [];
-  } catch (e) {
-    bonusesData = [];
+let bonusesLoading = null, bonusesScope = '', bonusesLoadError = false;
+function bonusScope(){return String(telegramId||'')+':'+String(isMember);}
+function loadBonuses(){
+  const scope=bonusScope();
+  if(bonusesScope!==scope){bonusesScope=scope;bonusesData=[];bonusesLoadError=false;}
+  if(bonusesLoading && bonusesLoading.scope===scope)return bonusesLoading.promise;
+  const job={scope};
+  job.promise=(async()=>{
+    try {
+      const params=[];
+      if(telegramId)params.push(`telegram_id=${telegramId}`);
+      if(!isMember)params.push('demo=1');
+      const data=await apiRequest(`${API_URL}/bonuses`+(params.length?'?'+params.join('&'):''),{},12000);
+      if(!Array.isArray(data))throw new Error('invalid bonus catalogue');
+      if(scope!==bonusScope()||bonusesLoading!==job)return false;
+      bonusesData=data;bonusesLoadError=false;return true;
+    } catch(e){
+      if(scope===bonusScope()&&bonusesLoading===job)bonusesLoadError=true;
+      return false;
+    } finally {if(bonusesLoading===job)bonusesLoading=null;}
+  })();
+  bonusesLoading=job;
+  return job.promise;
+}
+async function retryBonusCatalogue(button){
+  if(button)button.disabled=true;
+  try {await loadBonuses();}
+  finally {
+    document.querySelectorAll('[data-bonus-shelf]').forEach(el=>{el.outerHTML=bonusTilesHtml();});
+    if(button&&button.isConnected)button.disabled=false;
   }
 }
 
 function bonusTilesHtml(){
-  return (bonusesData || []).map(b => `
+  return '<div data-bonus-shelf style="display:contents">'+(bonusesData || []).map(b => `
     <div class="stream-tile bonus-tile ${b.is_new ? 'is-new' : ''}" onclick="openBonusPopup(${jsArg(b.key)})">
       <div class="bonus-badge">${escapeHtml(b.badge || 'БОНУС')}</div>
       <img class="stream-tile-img" ${b.cover_url ? `src="${escapeHtml(b.cover_url)}"` : 'style="visibility:hidden" data-nofade'} alt=""
            onerror="this.style.visibility='hidden'">
       <div class="stream-tile-title">${escapeHtml(b.title || b.key)}</div>
-    </div>`).join('');
+    </div>`).join('')+(bonusesLoadError?'<div class="stream-tile" style="padding:16px;display:flex;flex-direction:column;gap:12px"><div class="stream-tile-title">Бонусы пока не обновились</div><button class="lec-link-btn" style="min-height:44px;scroll-margin-bottom:calc(140px + env(safe-area-inset-bottom, 0px))" onclick="retryBonusCatalogue(this)">Повторить</button></div>':'')+'</div>';
 }
 
 function findBonus(key){
