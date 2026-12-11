@@ -19,15 +19,20 @@ function createRFParallelTransport(config){
     if(parent)parent.addEventListener('abort',abort,{once:true});
     let timer,done=false;
     const started=Date.now();
+    // Checkout already carries verified launch data and a stable order key.
+    // A separate readiness probe cannot establish whether this write failed.
+    // Bound the request itself; never cancel it because the probe was blocked.
+    const checkout=(options.method||'GET').toUpperCase()==='POST' &&
+      (/^\/payments\/checkouts(?:\/[a-f0-9]{24}\/resume)?$/.test(new URL(url).pathname)||new URL(url).pathname==='/nurture/offers/checkout');
     const check=async()=>{
       if(done)return;
-      if(healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
+      if(checkout || healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
       const alive=await readiness(healthIndex);
       if(done)return;
       if(!alive)return abort();
       timer=setTimeout(check,timeout);
     };
-    timer=setTimeout(check,timeout);
+    timer=setTimeout(check,checkout?(config.checkoutTimeoutMs||60000):timeout);
     try{
       const raw=await fetcher(url,{...options,signal:controller.signal});
       // JSON is consumed by every API caller. Keep cancellation/deadlines alive

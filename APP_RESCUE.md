@@ -847,3 +847,21 @@ Orange join edge reuses approved neutral glass.64 regression checks passed;
 real-render light/dark,320/390/768/1440,web/TG safe-area previews inspected.
 Both live backend manifests return the existing262.44s clip and both storage
 sources return206 with matching MP4 header/length; physical playback unverified.
+
+
+2026-12-11 v803: native MEDIA_ERR_DECODE (3) in Auto uses the independently
+encoded360 rendition once before repeating the same bitstream on another host.
+Paused resume remains paused; position and the playback-authorized element are
+preserved. Exhaustion stays bounded. WebKit with an actually corrupted test TS
+reproduces old paused exhaustion; new rendition decodes and plays after click.
+Current Viktor film segments decode, but the initial historical decoder cause
+is unconfirmed. Restore timers subtract elapsed source time; the documented8s
+resume budget and20s buffered grace are not restarted by metadata callbacks.
+Checkout POSTs use a60s whole-response deadline instead of health-probe polling
+which could cancel an otherwise viable request. Caller abort, stable order key,
+425-only safe reserve replay and no ambiguous replay remain. No financial or
+access rules changed. Andrew's original HTTP response was not retained: this
+reproduced transport defect is not proof of his historical root cause.
+Both inline modules match source. Checkout/player regressions and RF transport
+checks pass;96 payment layouts and16 native recovered-player layouts inspected
+in light/dark320/390/768/1440,web/TG-safe-area simulation. No physical-device claim.

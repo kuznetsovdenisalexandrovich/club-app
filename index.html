@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v802 -->
+<!-- FILE_VERSION: index-v803 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v802';
+window.CLUB_BUILD_ID = 'app-v803';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -16516,7 +16516,7 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
         // continuous foreground wait budget for this source.
         if(this.sourceWaitStarted==null)this.sourceWaitStarted=Date.now();
         const armedAt=this.sourceWaitStarted;
-        const delay=Math.max(0,Math.min(wait,(this.options.stallMs||20000)-(Date.now()-armedAt)));
+        const delay=Math.max(0,Math.min(wait,this.options.stallMs||20000)-(Date.now()-armedAt));
         let due=Date.now()+delay,timer;
         const check=()=>{
           if(this.timer!==timer)return;
@@ -16711,6 +16711,13 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       on('error',()=>{
         const code=v.error&&v.error.code||0;
         this.failure('media_error',{media:code});
+        // An identical bitstream on another host does not repair decoding.
+        // Try the separately encoded low rendition once, including a failed
+        // paused resume. Preserve play intent: preloading must not autoplay.
+        if(code===3&&this.engine==='native'&&this.quality==='auto'&&this.sources[this.index]?.lowUrl){
+          this.quality='360';this.diagnostic('milestone',{reason:'decode_low'});
+          this.switchSource(false,true);return;
+        }
         // One bounded decoder fallback per player, retaining the VOD position.
         // Native Android can reject HLS after playback has already progressed.
         if(code===4&&this.engine==='native'&&this.sources[this.index]?.type==='hls'&&!this.forceHls&&
@@ -17250,15 +17257,20 @@ function createRFParallelTransport(config){
     if(parent)parent.addEventListener('abort',abort,{once:true});
     let timer,done=false;
     const started=Date.now();
+    // Checkout already carries verified launch data and a stable order key.
+    // A separate readiness probe cannot establish whether this write failed.
+    // Bound the request itself; never cancel it because the probe was blocked.
+    const checkout=(options.method||'GET').toUpperCase()==='POST' &&
+      (/^\/payments\/checkouts(?:\/[a-f0-9]{24}\/resume)?$/.test(new URL(url).pathname)||new URL(url).pathname==='/nurture/offers/checkout');
     const check=async()=>{
       if(done)return;
-      if(healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
+      if(checkout || healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
       const alive=await readiness(healthIndex);
       if(done)return;
       if(!alive)return abort();
       timer=setTimeout(check,timeout);
     };
-    timer=setTimeout(check,timeout);
+    timer=setTimeout(check,checkout?(config.checkoutTimeoutMs||60000):timeout);
     try{
       const raw=await fetcher(url,{...options,signal:controller.signal});
       // JSON is consumed by every API caller. Keep cancellation/deadlines alive
@@ -17428,6 +17440,7 @@ function createRFParallelTransport(config){
 if(typeof module==='object'&&module.exports)module.exports={createRFParallelTransport};
 else root.createRFParallelTransport=createRFParallelTransport;
 })(typeof globalThis==='object'?globalThis:this);
+
 window.__rfTransport=createRFParallelTransport({endpoints:["https://selectel-api.youselllikeagod-magazine.ru", "https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net"],aliases:["https://api.youselllikeagod-magazine.ru", "https://reserve-api.youselllikeagod-magazine.ru", "https://club-backend-production-fc7f.up.railway.app"],fetch:window.fetch.bind(window),beforeRead:clubPrepareBootstrapRead,storage:(()=>{try{return localStorage;}catch(e){return null;}})(),onSwitch:index=>{document.body.classList.remove('fo-on');}});
 setInterval(()=>{if(!window.ClubNonrf?.active())window.__rfTransport.considerReturn().catch(()=>{});},5000);
 

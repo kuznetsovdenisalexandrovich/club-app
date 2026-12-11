@@ -141,7 +141,7 @@
         // continuous foreground wait budget for this source.
         if(this.sourceWaitStarted==null)this.sourceWaitStarted=Date.now();
         const armedAt=this.sourceWaitStarted;
-        const delay=Math.max(0,Math.min(wait,(this.options.stallMs||20000)-(Date.now()-armedAt)));
+        const delay=Math.max(0,Math.min(wait,this.options.stallMs||20000)-(Date.now()-armedAt));
         let due=Date.now()+delay,timer;
         const check=()=>{
           if(this.timer!==timer)return;
@@ -336,6 +336,13 @@
       on('error',()=>{
         const code=v.error&&v.error.code||0;
         this.failure('media_error',{media:code});
+        // An identical bitstream on another host does not repair decoding.
+        // Try the separately encoded low rendition once, including a failed
+        // paused resume. Preserve play intent: preloading must not autoplay.
+        if(code===3&&this.engine==='native'&&this.quality==='auto'&&this.sources[this.index]?.lowUrl){
+          this.quality='360';this.diagnostic('milestone',{reason:'decode_low'});
+          this.switchSource(false,true);return;
+        }
         // One bounded decoder fallback per player, retaining the VOD position.
         // Native Android can reject HLS after playback has already progressed.
         if(code===4&&this.engine==='native'&&this.sources[this.index]?.type==='hls'&&!this.forceHls&&
