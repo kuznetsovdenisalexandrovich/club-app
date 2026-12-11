@@ -836,3 +836,14 @@ payment. Unknown/error storage status cannot announce an outage; only a valid
 explicit false may do so. Guest top digest notice no longer precedes film CTA.
 58 regression checks; real-render browser fixtures for mobile/desktop, both
 themes and TG safe-area simulation. No live purchase or physical-network claim.
+
+2026-12-11 v797: pending join steps lead the introduction list and disappear
+after existing completion facts. The existing onboarding video follows them;
+its existing player reports95% progress once per page via introduction/complete
+for a zero-reward custom step. No new playback source, timer, transport or
+rescue adapter. Failed receipts stay silent and do not retry in a loop.
+Introduction progress displays15–100%; reward/access rules are unchanged.
+Orange join edge reuses approved neutral glass.64 regression checks passed;
+real-render light/dark,320/390/768/1440,web/TG safe-area previews inspected.
+Both live backend manifests return the existing262.44s clip and both storage
+sources return206 with matching MP4 header/length; physical playback unverified.
