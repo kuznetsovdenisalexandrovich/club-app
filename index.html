@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v812';
+window.CLUB_BUILD_ID = 'app-v813';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10837,6 +10837,15 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #nb-cal-overlay [data-text="nb.cal.google_sub"],#nb-cal-overlay [data-text="nb.cal.file_sub"]{margin-top:0!important}
 #sched-popup{max-height:calc(100dvh - var(--safe-top,0px) - 16px)}
 </style>
+<style>
+.cal-widget-header{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:16px;align-items:center;margin-bottom:12px}
+.cal-widget-header .cal-month-label{text-align:center;overflow-wrap:anywhere;line-height:1.35}
+.cal-widget-arrow{width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--text-dim);cursor:pointer}
+.cal-widget-arrow svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.cal-widget-arrow:hover{background:var(--card2);color:var(--warm)}
+.cal-widget-arrow:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+.cal-widget-arrow:disabled{opacity:.3;cursor:default}
+</style>
 </head>
 <body>
 
@@ -11097,8 +11106,10 @@ body.guest-film-priority #digest-top-notice{display:none!important}
     </div>
     <div class="card cal-widget-card">
       <div class="cal-widget-today" id="cal-widget-today">—</div>
-      <div class="cal-header">
-        <div class="cal-month-label" id="cal-widget-month-label">—</div>
+      <div class="cal-header cal-widget-header">
+        <button type="button" class="cal-widget-arrow" id="cal-widget-prev" aria-label="Предыдущий месяц" onclick="calWidgetShiftMonth(-1)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"/></svg></button>
+        <div class="cal-month-label" id="cal-widget-month-label" aria-live="polite">—</div>
+        <button type="button" class="cal-widget-arrow" aria-label="Следующий месяц" onclick="calWidgetShiftMonth(1)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></button>
       </div>
       <div class="cal-weekdays"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
       <div class="cal-grid" id="cal-widget-grid"></div>
@@ -34832,20 +34843,35 @@ async function loadCalendarMonth(){
     gridEl.innerHTML=scheduleRetryHtml('loadCalendarMonth');
   }
 }
-async function loadWidgetMonth(){
-  if(loadWidgetMonth.pending)return loadWidgetMonth.pending;
+let widgetYear=TODAY_YEAR,widgetMonth=TODAY_MONTH;
+function calWidgetShiftMonth(delta){
+  const date=new Date(widgetYear,widgetMonth-1+delta,1);
+  const year=date.getFullYear(),month=date.getMonth()+1;
+  if(TODAY_YEAR*12+TODAY_MONTH-(year*12+month)>CAL_BACK_MONTHS)return;
+  widgetYear=year;widgetMonth=month;
+  return loadWidgetMonth(true);
+}
+async function loadWidgetMonth(navigation=false){
+  const year=widgetYear,month=widgetMonth,key=`${year}-${pad2(month)}`;
+  if(loadWidgetMonth.pending&&loadWidgetMonth.pendingKey===key)return loadWidgetMonth.pending;
+  const sequence=loadWidgetMonth.sequence=(loadWidgetMonth.sequence||0)+1;
+  loadWidgetMonth.pendingKey=key;
+  document.getElementById('cal-widget-month-label').textContent=`${MONTHS_NOM[month-1]} ${year}`;
+  const prev=document.getElementById('cal-widget-prev');
+  if(prev)prev.disabled=TODAY_YEAR*12+TODAY_MONTH-(year*12+month)>=CAL_BACK_MONTHS;
+  const grid=document.getElementById('cal-widget-grid');
+  if(grid.dataset.month!==key){delete grid.dataset.loadedOnce;widgetDaysData={};}
+  if(!grid.dataset.loadedOnce)grid.innerHTML=calSkeletonHtml(year,month);
   loadWidgetMonth.pending=(async()=>{
-    document.getElementById('cal-widget-month-label').textContent=`${MONTHS_NOM[TODAY_MONTH-1]} ${TODAY_YEAR}`;
-    const grid=document.getElementById('cal-widget-grid');
-    if(!grid.dataset.loadedOnce)grid.innerHTML=calSkeletonHtml(TODAY_YEAR,TODAY_MONTH);
     try{
-      const data=scheduleMonthData(await apiRequest(`${API_URL}/schedule?month=${TODAY_YEAR}-${pad2(TODAY_MONTH)}`));
+      const data=scheduleMonthData(await apiRequest(`${API_URL}/schedule?month=${key}`));
+      if(sequence!==loadWidgetMonth.sequence)return;
       widgetDaysData=data.days;
-      renderMeetingNotice(data.meeting_notice);
-      renderCalendarGrid('cal-widget-grid',TODAY_YEAR,TODAY_MONTH,widgetDaysData,null);
-      renderTodayLine();grid.dataset.loadedOnce='1';
-    }catch(e){if(!grid.dataset.loadedOnce)grid.innerHTML=scheduleRetryHtml('loadWidgetMonth');}
-  })().finally(()=>{loadWidgetMonth.pending=null;});
+      if(!navigation){renderMeetingNotice(data.meeting_notice);renderTodayLine();}
+      renderCalendarGrid('cal-widget-grid',year,month,widgetDaysData,null);
+      grid.dataset.loadedOnce='1';grid.dataset.month=key;
+    }catch(e){if(sequence===loadWidgetMonth.sequence&&!grid.dataset.loadedOnce)grid.innerHTML=scheduleRetryHtml('loadWidgetMonth');}
+  })().finally(()=>{if(sequence===loadWidgetMonth.sequence)loadWidgetMonth.pending=null;});
   return loadWidgetMonth.pending;
 }
 
