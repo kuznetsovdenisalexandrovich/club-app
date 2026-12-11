@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v806';
+window.CLUB_BUILD_ID = 'app-v807';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10789,6 +10789,25 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 .ci-steps{padding:24px 12px;margin:-8px -12px;scroll-padding-block:24px;mask-image:linear-gradient(to bottom,transparent,#000 22px,#000 calc(100% - 22px),transparent);-webkit-mask-image:linear-gradient(to bottom,transparent,#000 22px,#000 calc(100% - 22px),transparent)}
 .ci-steps .ci-step{scroll-margin-block:24px}
 .ci-steps .ci-step.ci-step-join,[data-theme="dark"] .ci-steps .ci-step.ci-step-join{border-color:var(--warm);box-shadow:0 0 0 2px var(--warm),0 0 18px 2px rgba(255,150,60,.45)}
+</style><style>
+/* Journal and support reuse the existing modal, with scoped flow spacing. */
+#mag-issue-overlay,#support-popup-overlay{box-sizing:border-box;padding:calc(max(12px,var(--safe-top,0px),env(safe-area-inset-top)) + 8px) 12px max(16px,env(safe-area-inset-bottom))}
+#mag-issue-modal,#support-popup{box-sizing:border-box;max-height:calc(100dvh - max(12px,var(--safe-top,0px),env(safe-area-inset-top)) - 8px - max(16px,env(safe-area-inset-bottom)));overflow-y:auto;overscroll-behavior:contain}
+#mag-issue-modal{display:flex;flex-direction:column;gap:16px}
+#mag-issue-modal>*{flex-shrink:0;margin:0!important}
+#mag-issue-modal .center-modal-header,#support-popup .center-modal-header{gap:16px}
+#mag-issue-modal .center-modal-title,#support-popup .center-modal-title{min-width:0;overflow-wrap:anywhere}
+#mag-issue-modal .mag-modal-desc{overflow-wrap:anywhere}
+.mag-cover-badges{position:absolute;inset:8px 8px auto;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;z-index:2}
+.mag-cover-badges .mag-new,.mag-cover-badges .mag-fresh{position:static;max-width:100%;overflow-wrap:anywhere}
+.mag-issue-actions{display:flex;align-items:stretch;gap:16px}
+#mag-issue-modal .lec-link-btn{white-space:normal;min-height:44px;margin:0!important}
+.mag-load-error{grid-column:1/-1;display:grid;gap:16px;padding:12px 0}
+.mag-load-error p,.mag-load-error button{margin:0}
+#support-popup .ai-question-input{box-sizing:border-box;width:100%;margin:0}
+#support-send-btn{margin:16px 0 0}
+#support-history-retry{margin:16px 0 0;min-height:44px}
+#support-history-retry[hidden]{display:none}
 </style></head>
 <body>
 
@@ -15872,7 +15891,7 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
   <div class="center-modal" id="support-popup">
     <div class="center-modal-header">
       <div class="center-modal-title">Написать в поддержку</div>
-      <button class="icon-btn" onclick="closeSupportPopup()">✕</button>
+      <button class="ui-close-control" type="button" aria-label="Закрыть поддержку" onclick="closeSupportPopup()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
     <div style="font-size:13px;color:var(--text-dim);line-height:1.5;margin-bottom:10px" data-text="misc.a5">Опиши, что случилось — сообщение придёт Денису напрямую.</div>
     <textarea class="ai-question-input" id="support-input" rows="4" maxlength="2000" placeholder="Например: оплатил, но приложение не видит подписку"></textarea>
@@ -15880,6 +15899,7 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
     <section aria-label="Мои обращения" style="margin-top:20px">
       <h3 style="font-size:14px;margin:0 0 10px">Мои обращения</h3>
       <div id="support-history" aria-live="polite"></div>
+      <button type="button" class="lec-link-btn" id="support-history-retry" hidden onclick="loadSupportHistory(false)">Повторить</button>
       <button class="lec-link-btn access-btn" id="support-history-more" style="display:none;width:100%;margin-top:10px" onclick="loadSupportHistory(true)">Показать ещё</button>
     </section>
   </div>
@@ -24346,6 +24366,7 @@ async function loadSupportHistory(more){
   if (more && (supportHistoryLoading || !supportHistoryBefore)) return;
   const generation = more ? supportHistoryGeneration : ++supportHistoryGeneration;
   const owner = String(telegramId || '');
+  document.getElementById('support-history-retry').hidden=true;
   if (!more){ box.textContent = owner ? 'Загружаю обращения…' : 'Войди в приложение, чтобы увидеть свои обращения.'; supportHistoryBefore = null; button.style.display = 'none'; }
   if (!owner) return;
   supportHistoryLoading = true; button.disabled = true;
@@ -24367,7 +24388,7 @@ async function loadSupportHistory(more){
     supportHistoryBefore = data.next_before_id || null; button.style.display = supportHistoryBefore ? '' : 'none';
   } catch(e){
     if (generation !== supportHistoryGeneration || owner !== String(telegramId || '')) return;
-    if (!more) box.textContent = 'Не удалось загрузить историю. Закрой и открой окно, чтобы попробовать ещё раз.';
+    if (!more){box.textContent='История пока не загрузилась.';document.getElementById('support-history-retry').hidden=false;}
     else showToast('Не удалось загрузить следующую страницу');
   } finally {
     if (generation === supportHistoryGeneration){ supportHistoryLoading = false; button.disabled = false; }
@@ -24375,12 +24396,13 @@ async function loadSupportHistory(more){
 }
 
 function closeSupportPopup(){
+  supportHistoryGeneration++;supportHistoryLoading=false;
   document.getElementById('support-popup-overlay').classList.remove('open');
 }
 
 async function submitSupportMessage(){
   const input = document.getElementById('support-input');
-  const text = (input.value || '').trim();
+  const text = (input.value || '').trim(), owner=String(telegramId||'');
   if (!text) return;
 
   // Кодовые фразы — не сообщения, а переключатель. Наружу не уходят.
@@ -24401,11 +24423,12 @@ async function submitSupportMessage(){
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ telegram_id: telegramId, text })
     }, 15000);
+    if(owner!==String(telegramId||''))return;
     if (input.value.trim() === text) input.value = '';
     showToast('Обращение сохранено');
-    loadSupportHistory(false);
+    if(document.getElementById('support-popup-overlay').classList.contains('open'))loadSupportHistory(false);
   } catch (e) {
-    showToast(e.message || 'Не получилось отправить');
+    showToast('Не получилось отправить. Текст сохранён — попробуй ещё раз.');
   } finally {
     btn.disabled = false;
     btn.textContent = 'Отправить';
@@ -40324,17 +40347,37 @@ function helpDocsToggleSide(force){
 }
 
 
+let magazineLoadFlight=null, magazineIssueGeneration=0, magazineOpenKey='', magazineReadBusy=false;
+const magazineSaving=new Set();
+function magazineLoadError(){
+  const shelf=document.getElementById('mag-shelf');
+  document.getElementById('mag-load-error')?.remove();
+  const box=document.createElement('div');box.id='mag-load-error';box.className='mag-load-error';
+  const message=document.createElement('p');message.textContent='Журнал пока не загрузился.';
+  const retry=document.createElement('button');retry.type='button';retry.className='lec-link-btn';retry.textContent='Повторить';retry.onclick=()=>loadMagazine();
+  box.append(message,retry);shelf.prepend(box);
+}
 async function loadMagazine(){
-  const shelf = document.getElementById('mag-shelf');
-  if (!magazineData) shelf.innerHTML = '<div class="loading">Загрузка...</div>';
-  try {
-    const q = telegramId ? ('?telegram_id=' + encodeURIComponent(telegramId)) : '';
-    magazineData = await fetch(`${API_URL}/magazine${q}`).then(r => r.json());
-    renderMagazineShelf();
-    renderMagazineDebugToggle();
-  } catch (e) {
-    shelf.innerHTML = '<div class="empty">Не удалось загрузить журнал</div>';
-  }
+  const owner=String(telegramId||'');
+  if(magazineLoadFlight?.owner===owner)return magazineLoadFlight.promise;
+  const shelf=document.getElementById('mag-shelf');
+  if(!magazineData)shelf.innerHTML='<div class="loading">Загрузка...</div>';
+  document.getElementById('mag-load-error')?.remove();
+  const flight={owner};magazineLoadFlight=flight;
+  flight.promise=(async()=>{
+    try{
+      const q=owner?'?telegram_id='+encodeURIComponent(owner):'';
+      const data=await apiRequest(API_URL+'/magazine'+q);
+      if(!data||!Array.isArray(data.issues))throw Error('Invalid magazine response');
+      if(magazineLoadFlight!==flight||owner!==String(telegramId||''))return;
+      magazineData=data;renderMagazineShelf();renderMagazineDebugToggle();
+    }catch(e){
+      if(magazineLoadFlight!==flight||owner!==String(telegramId||''))return;
+      if(!magazineData){shelf.replaceChildren();document.getElementById('mag-intro').textContent='';}
+      magazineLoadError();
+    }finally{if(magazineLoadFlight===flight)magazineLoadFlight=null;}
+  })();
+  return flight.promise;
 }
 
 /* Тумблер отладки «все выпуски открыты» — в отладочной секции профиля.
@@ -40419,7 +40462,7 @@ function renderMagazineShelf(){
 
     return `
       <div class="${cls.join(' ')}" onclick="openMagazineIssue(${jsArg(it.issue_key)})">
-        <div class="mag-cover">${cover}${lock}${badge}${fresh}</div>
+        <div class="mag-cover">${cover}${lock}<div class="mag-cover-badges">${fresh}${badge}</div></div>
         <div class="mag-name">${escapeHtml(it.title || it.issue_key)}</div>
         <div class="mag-sub">${escapeHtml(it.published_at || '')}</div>
         ${until}
@@ -40438,6 +40481,7 @@ function openMagazineIssue(key){
   const it = magazineIssueByKey(key);
   if (!it) return;
   const modal = document.getElementById('mag-issue-modal');
+  magazineIssueGeneration++;magazineOpenKey=key;magazineReadBusy=false;
 
   let action = '';
   if (it.unlocked){
@@ -40446,7 +40490,7 @@ function openMagazineIssue(key){
     // и он растягивает строку флекса — вторая кнопка, растянувшись до той же
     // высоты, выглядела выше основной. Поэтому отступ снимаем явно, а высоту
     // равняем через align-items:stretch
-    action = `<div style="display:flex;gap:8px;align-items:stretch">
+    action = `<div class="mag-issue-actions">
       <button class="lec-link-btn access-btn" style="flex:1;max-width:none;margin-bottom:0" onclick="readMagazineIssue(${jsArg(key)})">Читать</button>
       ${it.has_pc ? `<button class="lec-link-btn" style="flex:0 0 72px;max-width:none;margin-bottom:0;padding-left:0;padding-right:0" onclick="readMagazineIssue(${jsArg(key)},'pc')">ПК</button>` : ''}
     </div>`;
@@ -40476,47 +40520,43 @@ function openMagazineIssue(key){
   modal.innerHTML = `
     <div class="center-modal-header">
       <div class="center-modal-title">${escapeHtml(it.title || it.issue_key)}</div>
-      <span onclick="closeMagazineIssue()" style="cursor:pointer;font-size:16px;color:var(--text-faint)">✕</span>
+      <button type="button" class="ui-close-control" aria-label="Закрыть выпуск" onclick="closeMagazineIssue()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
     ${it.cover_url ? `<img class="mag-modal-cover" src="${escapeHtml(it.cover_url)}" alt="">` : ''}
     ${it.published_at ? `<div class="mag-sub" style="margin-bottom:10px">Вышел ${escapeHtml(it.published_at)}</div>` : ''}
     <div class="mag-modal-desc">${escapeHtml(it.description || '')}</div>
     ${note}
     ${action}
-    <button class="lec-link-btn" style="width:100%;margin-top:8px" onclick="toggleMagazineSaved(${jsArg(key)})">${savedLabel}</button>`;
+    <button class="lec-link-btn" style="width:100%;margin-top:8px" data-mag-save ${magazineSaving.has(key)?'disabled':''} onclick="toggleMagazineSaved(${jsArg(key)})">${magazineSaving.has(key)?'Сохраняю…':savedLabel}</button>`;
 
   modal.scrollTop=0;
   document.getElementById('mag-issue-overlay').classList.add('open');
 }
 
 function closeMagazineIssue(){
+  magazineIssueGeneration++;magazineOpenKey='';magazineReadBusy=false;
   document.getElementById('mag-issue-overlay').classList.remove('open');
 }
 
 async function toggleMagazineSaved(key){
-  const it = magazineIssueByKey(key);
-  if (!it) return;
-  if (!telegramId){ showToast('Отложить можно после входа'); return; }
-  // Переиспользуем «Смотреть позже» лекций — одна полка отложенного на всё,
-  // выпуск лежит там под ключом вида magazine:<ключ>
-  const slug = 'magazine:' + key;
-  try {
-    if (it.saved){
-      await fetch(`${API_URL}/saved-lectures?telegram_id=${encodeURIComponent(telegramId)}&slug=${encodeURIComponent(slug)}`, { method: 'DELETE' });
-      it.saved = false;
-      savedSlugs.delete(slug);
-      showToast('Убрал из отложенного');
-    } else {
-      await fetch(`${API_URL}/saved-lectures`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telegram_id: telegramId, slug: slug })
-      });
-      it.saved = true;
-      savedSlugs.add(slug);
-      showToast('Отложил на попозже');
-    }
-    openMagazineIssue(key);
-  } catch (e) { showToast('Не получилось, попробуй ещё раз'); }
+  const it=magazineIssueByKey(key);if(!it||magazineSaving.has(key))return;
+  if(!telegramId){showToast('Отложить можно после входа');return;}
+  const owner=String(telegramId),wasSaved=!!it.saved;
+  const slug='magazine:'+key,button=document.querySelector('#mag-issue-modal [data-mag-save]');
+  magazineSaving.add(key);if(button){button.disabled=true;button.textContent='Сохраняю…';}
+  try{
+    const url=API_URL+'/saved-lectures'+(wasSaved?'?telegram_id='+encodeURIComponent(owner)+'&slug='+encodeURIComponent(slug):'');
+    const response=await fetch(url,wasSaved?{method:'DELETE'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({telegram_id:telegramId,slug})});
+    if(!response.ok)throw Error('Save failed');
+    if(owner!==String(telegramId||''))return;
+    it.saved=!wasSaved;const current=magazineIssueByKey(key);if(current)current.saved=!wasSaved;
+    if(wasSaved)savedSlugs.delete(slug);else savedSlugs.add(slug);
+    showToast(wasSaved?'Убрал из отложенного':'Отложил на попозже');
+  }catch(e){if(owner===String(telegramId||''))showToast('Не получилось сохранить. Попробуй ещё раз.');}
+  finally{
+    magazineSaving.delete(key);
+    if(owner===String(telegramId||'')&&magazineOpenKey===key){const activeButton=document.querySelector('#mag-issue-modal [data-mag-save]');if(activeButton){activeButton.disabled=false;activeButton.textContent=it.saved?'Убрать из отложенного':'Отложить на попозже';}}
+  }
 }
 
 /* ── Читалка ── */
@@ -40563,20 +40603,25 @@ async function readMagazineTeaser(key){
 }
 
 async function readMagazineIssue(key, variant){
+  if(magazineReadBusy)return;
+  const readGeneration=magazineIssueGeneration,readOwner=String(telegramId||''),readView=document.querySelector('.view.active')?.id;
+  const stillReading=()=>readGeneration===magazineIssueGeneration&&readOwner===String(telegramId||'')&&readView===document.querySelector('.view.active')?.id;
   variant = variant || 'mobile';
   let it = magazineIssueByKey(key);
   if (!it){                       // зашли из виджета «Продолжить», полка ещё не грузилась
     await loadMagazine();
     it = magazineIssueByKey(key);
   }
+  if(!stillReading()||magazineReadBusy)return;
   if (!it || !it.unlocked) return;
   if (!telegramId){ showToast('Открыть выпуск можно после входа'); return; }
 
-  closeMagazineIssue();
+  magazineReadBusy=true;
+  const readButtons=[...document.querySelectorAll('#mag-issue-modal .mag-issue-actions button')];readButtons.forEach(b=>b.disabled=true);
   // «Читал журнал» — не открыл полку, а пошёл в сам выпуск (10.09.2026);
   // `magazine_open` пишется раньше, при открытии карточки выпуска
   track('magazine_read', key);
-  if (variant === 'mobile') rememberMagazineRead(it);
+
 
   // ОТКУДА ОТКРЫВАЕМ — сообщаем серверу. Сама страница выпуска этого знать не
   // может: она открывается отдельным окном и про родителя ничего не помнит.
@@ -40595,20 +40640,23 @@ async function readMagazineIssue(key, variant){
   // у ПК-версии другая раскладка, восстанавливать позицию там нечем)
   showToast('Открываем выпуск…');
   try {
-    const d = await fetch(`${API_URL}/magazine/${encodeURIComponent(key)}/ticket`
+    const d = await apiRequest(`${API_URL}/magazine/${encodeURIComponent(key)}/ticket`
                           + `?telegram_id=${encodeURIComponent(telegramId)}`
                           + `&variant=${encodeURIComponent(variant)}`
-                          + `&ctx=${encodeURIComponent(ctx)}`)
-                    .then(r => r.json());
-    if (!d || !d.url){ showToast('Выпуск пока закрыт'); return; }
+                          + `&ctx=${encodeURIComponent(ctx)}`);
+    if(!stillReading())return;
+    if(!d||!d.url)throw Error('No ticket');
+    if(variant==='mobile')rememberMagazineRead(it);
     window.ClubMaterialHistory?.remember('magazine',it.issue_key,it.title||it.issue_key,{platform:variant});
     if (variant === 'mobile'){
       it.is_new = false;          // метка «новое» гаснет сразу, не дожидаясь перезагрузки полки
       renderMagazineShelf();
     }
-    openUrl(d.url);
+    closeMagazineIssue();openUrl(d.url);
   } catch (e) {
-    showToast('Не получилось открыть, попробуй ещё раз');
+    if(stillReading())showToast('Выпуск пока не открылся. Попробуй ещё раз.');
+  } finally {
+    if(readGeneration===magazineIssueGeneration){magazineReadBusy=false;readButtons.forEach(b=>b.disabled=false);}
   }
 }
 
