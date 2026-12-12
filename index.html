@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v820';
+window.CLUB_BUILD_ID = 'app-v821';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -19582,6 +19582,15 @@ function qaTicketSeen(id){
 }
 
 let newsGeneration=0;
+let entryUrgentNews = null;
+
+function readUrgentNewsForPortal(){
+  const entry = entryUrgentNews;
+  entryUrgentNews = null;
+  const read = () => apiRequest(API_URL + '/news/urgent', {}, 10000);
+  if (!entry || performance.now() - entry.started > 10000) return read();
+  return entry.request.catch(read);
+}
 async function loadNews() {
   const generation=++newsGeneration;
   const el=document.getElementById('news-card'),headerEl=document.getElementById('news-header');
@@ -19651,7 +19660,7 @@ async function loadNews() {
       return cfg&&listMembership&&listMembership[cfg.key]==='True'&&hasVisibleText(item.text)?`<div class="news-block"><div class="news-tag">${cfg.name}</div>${item.text}</div>`:'';
     }).join('');draw();
   });
-  const urgentJob=read('/news/urgent').then(data=>{urgent=data||{};draw();});
+  const urgentJob=readUrgentNewsForPortal().then(data=>{urgent=data||{};draw();});
   const replies=telegramId?read('/support/my?telegram_id='+telegramId).then(data=>{if(generation!==newsGeneration)return;supportReplies=Array.isArray(data)?data:[];draw();}):Promise.resolve();
   const tickets=(telegramId||qaVkId())?read('/tester/my?telegram_id='+encodeURIComponent(telegramId||'')+'&vk_id='+encodeURIComponent(qaVkId())).then(data=>{if(generation!==newsGeneration)return;qaTickets=((data&&data.tickets)||[]).filter(qaTicketShow);draw();}):Promise.resolve();
   await Promise.allSettled([latest,urgentJob,replies,tickets]);
@@ -38526,8 +38535,9 @@ function startApp(){
 }
 
 function loadUrgentNewsForWebEntry(){
-  fetch(`${API_URL}/news/urgent`)
-    .then(r => r.json())
+  const request = apiRequest(API_URL + '/news/urgent', {}, 10000);
+  entryUrgentNews = {started: performance.now(), request};
+  request
     .then(data => {
       if (data && hasVisibleText(data.text)) {
         var el = document.getElementById('web-urgent-news-banner');

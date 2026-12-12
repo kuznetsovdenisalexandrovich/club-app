@@ -72,3 +72,19 @@ test('permission read deadline covers a stalled response body',async()=>{
  const c={telegramId:123,botCanWrite:true,API_URL:'https://test',AbortController,DOMException,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,ms});return seq},clearTimeout:id=>timers.delete(id),fetch:async(url,opts)=>({json:()=>new Promise((resolve,reject)=>opts.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError'))))})};
  vm.createContext(c);vm.runInContext(slice('async function loadBotAccess(){','function botAccessTell('),c);const pending=c.loadBotAccess();await flush();assert.equal([...timers.values()][0].ms,5000);[...timers.values()][0].fn();await pending;assert.equal(c.botCanWrite,true);assert.equal(timers.size,0);
 });
+
+test('urgent news is shared only once on entry, retried on failure and refreshed after 10s',async()=>{
+ let now=0,calls=0;
+ const c={performance:{now:()=>now},API_URL:'',hasVisibleText:()=>false,
+   apiRequest:async path=>{assert.equal(path,'/news/urgent');if(++calls===3)throw Error('503');return calls}};
+ vm.createContext(c);
+ vm.runInContext(slice('let newsGeneration=','async function loadNews()')+
+    slice('function loadUrgentNewsForWebEntry(){','function isStandaloneWebApp()'),c);
+ c.loadUrgentNewsForWebEntry();
+ assert.equal(await c.readUrgentNewsForPortal(),1);
+ assert.equal(await c.readUrgentNewsForPortal(),2);
+ c.loadUrgentNewsForWebEntry();
+ assert.equal(await c.readUrgentNewsForPortal(),4);
+ c.loadUrgentNewsForWebEntry();now+=10001;
+ assert.equal(await c.readUrgentNewsForPortal(),6);
+});
