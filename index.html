@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v831 -->
+<!-- FILE_VERSION: index-v832 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v831';
+window.CLUB_BUILD_ID = 'app-v832';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11334,6 +11334,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
     <div id="saved-banner" class="saved-banner" style="display:none"></div>
     <details class="library-topics"><summary>Искать по темам</summary><div id="tag-filter-row" class="tag-filter-row"></div></details>
     <div id="dl-banner" class="dl-banner" style="display:none"></div>
+<button id="review-return" type="button" hidden onclick="ClubReviews.back()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>К отзывам</button>
 <div id="lib-list"><div class="loading">Загрузка...</div></div>
     <div class="scroll-spacer"></div>
   </div>
@@ -11902,8 +11903,8 @@ body.guest-film-priority #digest-top-notice{display:none!important}
   </div>
 
   <div class="view" id="view-reviews">
-    <h1 class="review-heading">Отзывы <span id="review-count"></span></h1>
-    <div id="review-filters" aria-label="Темы отзывов"></div>
+    <h1 class="review-heading"><button class="icon-btn" type="button" aria-label="Назад" onclick="ClubReviews.back()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>Отзывы <span id="review-count"></span></h1>
+    <details class="library-topics" id="review-topics" hidden><summary id="review-topic">Искать по темам</summary><div id="review-filters" aria-label="Темы отзывов"></div></details>
     <p id="review-status" role="status"></p>
     <button id="review-retry" class="lec-link-btn access-btn" hidden>Повторить</button>
     <div id="review-list"></div>
@@ -18011,7 +18012,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Формат видео знакомства';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Отзывы';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -18419,6 +18420,7 @@ function tgBackHandler(){
   tgBackLast = now;
   tgBackFired++;
   const layer=appBackLayer(); if(layer){layer.dismiss(); return;}
+  if(window.ClubReviews?.back?.())return;
   if(document.getElementById('view-deck-rules')?.classList.contains('active')){deckBack();return;}
   if(document.getElementById('view-points-info')?.classList.contains('active')&&pointsGoalReturn){pointsInfoBack();return;}
   if(document.getElementById('view-access')?.classList.contains('active')){accessNavigateBack();return;}
@@ -29067,9 +29069,10 @@ function openLectureAsGuest(l){
 }
 
 /* mode: '' | 'audio' | 'insights' */
-async function openLectureByKey(key, mode, momentSeconds){
-  if (!ensureBotAccess(function(){ openLectureByKey(key, mode, momentSeconds); })) return;
+async function openLectureByKey(key, mode, momentSeconds, stillHere){
+  if (!ensureBotAccess(function(){ openLectureByKey(key, mode, momentSeconds, stillHere); })) return;
   await ensureLibrary();
+  if(stillHere&&!stillHere())return;
   let lec = lectureBySafeKey(key);
   if (!lec){
     try {
@@ -29077,6 +29080,7 @@ async function openLectureByKey(key, mode, momentSeconds){
       if (response.ok) { const address = await response.json(); lec = lectureBySafeKey(address.slug); if (!lec && address.slug) key = address.slug; }
     } catch(e) { /* Show the usual not-found state if resolution is unavailable. */ }
   }
+  if(stillHere&&!stillHere())return;
   /* v415: занятия нет среди загруженных (старое, архив, свежее) — спросим его
      самого, а не «не найдено» */
   if (!lec){
@@ -29085,7 +29089,9 @@ async function openLectureByKey(key, mode, momentSeconds){
       if (r.ok){ lec = await r.json(); if (lec && lec.slug && !lectureBySafeKey(lec.slug)) allLectures.push(lec); }
     } catch(e){}
   }
+  if(stillHere&&!stillHere())return;
   if (!lec){
+    if(stillHere){showToast(t('deeplink.not_found'));return;}
     switchView('library');
     showToast(t('deeplink.not_found'));
     return;
@@ -29101,7 +29107,7 @@ async function openLectureByKey(key, mode, momentSeconds){
     }
     // Аудио гостю тоже даём: сервер отдаст урезанное превью, дальше пейвол
     if (mode === 'audio' && (lec.has_audio || (lec.audio_url || '').trim())){
-      setTimeout(function(){ playLecture(0); }, 120);
+      setTimeout(function(){ if(!stillHere||libraryTargetLecture===lec)playLecture(0); }, 120);
       return;
     }
     showFreeVersion(lec);
@@ -29124,7 +29130,7 @@ async function openLectureByKey(key, mode, momentSeconds){
   }
 
   if (mode === 'audio' && (lec.has_audio || (lec.audio_url || '').trim())){
-    setTimeout(function(){ playLecture(0); }, 120);
+    setTimeout(function(){ if(!stillHere||libraryTargetLecture===lec)playLecture(0); }, 120);
   } else if (mode === 'insights' && (lec.key_insights || []).length){
     setTimeout(function(){ openInsightsModal(0); }, 120);
   }
@@ -50772,45 +50778,75 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
 <style data-club-bundle="reviews.css">#view-reviews{padding-bottom:calc(96px + env(safe-area-inset-bottom));}
 .review-heading{display:flex;align-items:baseline;gap:12px;margin:16px 0;font-family:var(--disp);font-size:28px;}
 #review-count{font:14px var(--body, sans-serif);opacity:.5;}
-#review-filters{display:flex;flex-wrap:wrap;gap:16px;margin:16px 0 24px;}
-.review-filter{min-height:44px;padding:10px 15px;border-radius:24px;border:1px solid var(--border, #8885);background:transparent;color:inherit;font:inherit;cursor:pointer;}
+#review-filters{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 16px;}
+.review-filter{min-height:44px;padding:10px 13px;border-radius:24px;border:1px solid var(--border, #8885);background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer;}
 .review-filter[aria-pressed=true]{background:rgba(255,141,75,.16);border-color:#d88b55;}
 #review-list{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start;}
 .review-card{min-width:0;padding:12px;border:1px solid var(--border,#8883);border-radius:22px;background:var(--card,transparent);}
 .review-card img,.review-card video{display:block;width:100%;height:auto;max-height:none;border-radius:12px;}
 .review-card video{aspect-ratio:1;object-fit:contain;background:#111;}
-.review-card .access-btn{margin:12px 0 0;width:100%;min-height:46px;}
-.review-source{display:block;text-align:right;margin-top:8px;font-size:12px;color:inherit;opacity:.55;}
+.review-card .access-btn{margin:16px 0 0;width:100%;min-height:46px;}
+.review-source{display:block;text-align:right;margin-top:14px;font-size:14px;color:var(--text-dim);text-underline-offset:3px;}
 #review-more,#review-retry{margin:24px auto;min-height:46px;}
 #review-more[hidden],#review-retry[hidden]{display:none!important;}
 @media(max-width:620px){#review-list{grid-template-columns:minmax(0,1fr);gap:20px;}.review-card{padding:8px;}.review-heading{font-size:25px;}}
 
 .review-card img[hidden],.review-card video[hidden]{display:none;}
-.review-media-error{display:block;padding:32px 12px;text-align:center;color:inherit;}
+.review-media-error,#review-return{display:flex;align-items:center;justify-content:center;gap:12px;min-height:44px;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
+.review-media-error{width:100%;padding:16px 12px;text-decoration:underline;text-underline-offset:4px}
+#review-return{margin:0 0 16px;scroll-margin-top:16px}
+#review-return[hidden]{display:none}
+#view-reviews :focus-visible,#review-return:focus-visible{outline:2px solid var(--warm);outline-offset:3px;border-radius:12px}
+.review-heading .icon-btn{flex:none}
+#review-topic:after{flex:none}
+#review-topics{margin-bottom:20px}
+#review-status:empty{display:none}
+.review-heading{font-size:clamp(20px,6vw,28px);flex-wrap:wrap}
+
 
 .review-image-crop{overflow:hidden;border-radius:12px;background:white}
 .review-image-crop img{border-radius:0}
 .review-image-crop[hidden]{display:none}
 .review-image-crop:focus-within{outline:2px solid var(--accent,#ff6548);outline-offset:3px}
 </style>
-<script data-club-bundle="reviews.js">
-/* Original Telegram captures. No rewritten testimonials or eager media downloads. */
+<script data-club-bundle="reviews.js">/* Original Telegram captures. No rewritten testimonials or eager media downloads. */
 (function(root){
  'use strict';
  let items=null,flight=null,topic='',count=0,generation=0;
+ let fromClub=false,returnCard=null;
  const batch=12;
  const el=id=>document.getElementById(id);
  function pause(){el('view-reviews')?.querySelectorAll('video').forEach(v=>v.pause());}
- function stop(){generation++;pause();}
+ function stop(){generation++;pause();returnCard=null;el('review-return').hidden=true;}
+ function back(){
+  if(el('view-reviews').classList.contains('active')){
+   if(fromClub){openClubInfoPage();document.querySelector('.club-reviews-link')?.scrollIntoView({block:'center'});}
+   else switchView('portal');
+   return true;
+  }
+  if(!returnCard||!el('view-library').classList.contains('active'))return false;
+  const card=returnCard;returnCard=null;el('review-return').hidden=true;
+  root.ClubAppRescue?.target('reviews');switchView('reviews');
+  card.scrollIntoView({block:'center',behavior:'instant'});
+  card.querySelector('button.access-btn')?.focus({preventScroll:true});
+  return true;
+ }
  async function go(item,button){
   if(button.disabled)return;
   if(!item.target&&typeof isMember!=='undefined'&&isMember){button.remove();return;}
+  if(el('review-list').querySelector('button.access-btn:disabled'))return;
   pause();button.disabled=true;const label=button.textContent;button.textContent='Открываем…';
   try{
    if(item.target&&/^l[ai]?_[a-zA-Z0-9_-]+$/.test(item.target)){
     root.ClubAppRescue?.target(item.target);
     const prefix=item.target.startsWith('la_')?'la_':item.target.startsWith('li_')?'li_':'l_';
-    await openLectureByKey(contentKeyWithoutTail(item.target.slice(prefix.length)),prefix==='la_'?'audio':prefix==='li_'?'insights':'');
+    const current=generation;
+    await openLectureByKey(contentKeyWithoutTail(item.target.slice(prefix.length)),prefix==='la_'?'audio':prefix==='li_'?'insights':'',undefined,
+     ()=>current===generation&&button.isConnected);
+    if(generation===current+1&&el('view-library').classList.contains('active')&&button.isConnected){
+     returnCard=button.closest('.review-card');
+     const link=el('review-return');link.hidden=false;link.scrollIntoView({block:'start',behavior:'instant'});
+    }
    }else await openAccessPage(true);
   }catch(e){showToast('Не удалось открыть. Попробуй ещё раз.');}
   finally{button.disabled=false;button.textContent=label;}
@@ -50820,7 +50856,7 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
   for(const item of part){
    const card=document.createElement('article');card.className='review-card';card.dataset.reviewId=item.id;
    const asset=document.createElement(item.kind==='video'?'video':'img');
-   asset.src=item.src;
+
    if(item.kind==='video'){
     asset.controls=true;asset.playsInline=true;asset.preload='none';if(item.poster)asset.poster=item.poster;
     asset.addEventListener('play',()=>el('review-list').querySelectorAll('video').forEach(v=>{if(v!==asset)v.pause();}));
@@ -50833,11 +50869,23 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
     asset.style.marginTop=(-100*item.cropTop/item.width)+'%';media.append(asset);
    }
    asset.addEventListener(item.kind==='video'?'loadeddata':'load',()=>{if(el('view-reviews').classList.contains('active'))root.ClubAppRescue?.mark('content');},{once:true});
-   asset.addEventListener('error',()=>{if(card.querySelector('.review-media-error'))return;const e=document.createElement('a');e.className='review-media-error';e.textContent='Открыть оригинал в Telegram';e.href=item.source;e.target='_blank';e.rel='noopener';media.hidden=true;card.prepend(e);},{once:true});
+   asset.addEventListener('error',()=>{
+    if(card.querySelector('.review-media-error'))return;
+    media.hidden=true;
+    const retry=document.createElement('button');retry.type='button';retry.className='review-media-error';
+    retry.textContent=item.kind==='video'?'Загрузить видео ещё раз':'Загрузить отзыв ещё раз';
+    retry.onclick=()=>{
+     retry.remove();media.hidden=false;asset.src=item.src;
+     if(item.kind==='video')asset.play().catch(()=>{});
+     asset.focus({preventScroll:true});
+    };
+    card.prepend(retry);
+   });
+   asset.src=item.src;
    card.append(media);
    if(item.source){const source=document.createElement('a');source.className='review-source';source.textContent='В Telegram';source.href=item.source;source.target='_blank';source.rel='noopener';card.append(source);}
    if(item.target||!(typeof isMember!=='undefined'&&isMember)){
-   const button=document.createElement('button');button.className='lec-link-btn access-btn';button.textContent=item.target?'Узнать как':'Хочу так же';button.addEventListener('click',()=>go(item,button));card.append(button);
+   const button=document.createElement('button');button.className='lec-link-btn access-btn';button.textContent=item.target?'Открыть занятие':'Хочу так же';button.addEventListener('click',()=>go(item,button));card.append(button);
    }
    el('review-list').append(card);
   }
@@ -50845,23 +50893,43 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
   el('review-count').textContent=String(selected.length);
  }
  function render(){
+  el('review-topics').hidden=false;
   pause();count=0;el('review-list').replaceChildren();el('review-filters').replaceChildren();
   for(const name of ['',...new Set(items.map(x=>x.topic).filter(Boolean))]){
-   const b=document.createElement('button');b.className='review-filter';b.textContent=name||'Все';b.setAttribute('aria-pressed',String(name===topic));b.addEventListener('click',()=>{topic=name;render();});el('review-filters').append(b);
+   const b=document.createElement('button');b.className='review-filter';b.textContent=name||'Все';b.setAttribute('aria-pressed',String(name===topic));b.addEventListener('click',()=>{
+    if(topic!==name){topic=name;render();}
+    el('review-topics').open=false;
+    const summary=el('review-topic');
+    summary.textContent=topic||'Искать по темам';
+    summary.focus({preventScroll:true});
+    summary.scrollIntoView({block:'nearest'});
+   });
+   el('review-filters').append(b);
   }
   more();
  }
+ async function catalogue(){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),9000);
+  try{
+   const r=await fetch('reviews/catalogue.json',{cache:'no-cache',signal:controller.signal});
+   if(!r.ok)throw Error('catalogue');
+   return await r.json();
+  }finally{clearTimeout(timer);}
+ }
  async function open(){
+  if(!el('view-reviews').classList.contains('active'))fromClub=el('view-club-info').classList.contains('active');
   root.ClubAppRescue?.target('reviews');switchView('reviews');const current=++generation;
   el('review-status').textContent='';el('review-retry').hidden=true;
   if(items){render();return;}
   el('review-retry').hidden=true;el('review-status').textContent='Загружаем отзывы…';
   try{
-   if(!flight)flight=fetch('reviews/catalogue.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('catalogue');return r.json();}).finally(()=>{flight=null;});
+   if(!flight)flight=catalogue().finally(()=>{flight=null;});
    const data=await flight;
    if(!Array.isArray(data)||!data.length)throw Error('empty');
-   items=data.filter(x=>x&&/^[a-z0-9_-]+$/.test(x.id)&&/^reviews\/[a-zA-Z0-9_./-]+\.(png|jpg|jpeg|webp|mp4)$/.test(x.src)&&(!x.source||/^https:\/\/t\.me\//.test(x.source)));
-   if(!items.length)throw Error('empty');
+   const valid=data.filter(x=>x&&/^[a-z0-9_-]+$/.test(x.id)&&/^reviews\/[a-zA-Z0-9_./-]+\.(png|jpg|jpeg|webp|mp4)$/.test(x.src)&&(!x.source||/^https:\/\/t\.me\//.test(x.source)));
+   if(!valid.length)throw Error('empty');
+   items=valid;
    if(current!==generation)return;
    el('review-status').textContent='';render();
   }catch(e){if(current!==generation)return;root.ClubAppRescue?.fail('content_error');el('review-status').textContent='Не удалось загрузить отзывы.';el('review-retry').hidden=false;}
@@ -50870,7 +50938,7 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
   el('review-more').addEventListener('click',more);el('review-retry').addEventListener('click',()=>{el('review-retry').hidden=true;open();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
  }
- root.ClubReviews={open,stop};
+ root.ClubReviews={open,stop,back};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);
 </script>
