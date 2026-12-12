@@ -13,10 +13,39 @@ test('expired token replaced once; network errors preserve token',async()=>{
 test('cached authenticated session still consumes a newly opened invitation',async()=>{
  const e=env(async u=>u.endsWith('/session')?{token:'new',authenticated:true}:{ok:true});e.c.telegramId=77;
  await e.c.kqSession();e.storage.set('club_quiz_invite_pending','invite');await e.c.kqSession();
- assert.equal(e.calls.filter(c=>c.u.endsWith('/session')).length,1);assert(e.calls[1].u.endsWith('/visit/invite'));assert(!e.storage.has('club_quiz_invite_pending'));
+ assert.equal(e.calls.filter(c=>c.u.endsWith('/session')).length,1);assert(e.calls[1].u.endsWith('/visit/invite'));await new Promise(setImmediate);assert(!e.storage.has('club_quiz_invite_pending'));
 });
 test('guest visit retained, login claims original guest session',async()=>{
  const e=env(async u=>u.endsWith('/session')?{token:'same',authenticated:!!e.c.telegramId}:{ok:true});e.storage.set('club_quiz_invite_pending','invite');
  await e.c.kqSession();assert(e.storage.has('club_quiz_invite_pending'));e.c.telegramId=77;await e.c.kqSession();
  assert.equal(JSON.parse(e.calls[1].o.body).token,'same');assert(!e.storage.has('club_quiz_invite_pending'));
+});
+test('a pending visit neither blocks quiz data nor consumes a newer invitation',async()=>{
+ let finish;const pending=new Promise(r=>finish=r);
+ const e=env(async u=>u.endsWith('/session')?{token:'new',authenticated:true}:u.includes('/visit/')?pending:{quizzes:[]});
+ e.c.telegramId=77;e.storage.set('club_quiz_invite_pending','first');
+ let loaded=false;
+ const load=e.c.kqAPI('').then(()=>loaded=true);
+ await new Promise(setImmediate);
+ assert(loaded);await load;await e.c.kqSession();
+ assert.equal(e.calls.filter(x=>x.u.includes('/visit/')).length,1);
+ e.storage.set('club_quiz_invite_pending','second');finish({ok:true});
+ await new Promise(setImmediate);assert.equal(e.storage.get('club_quiz_invite_pending'),'second');
+});
+test('failed visit is retained without retrying on each answer',async()=>{
+ const e=env(async u=>u.endsWith('/session')?{token:'new',authenticated:true}:{ok:false});
+ e.c.telegramId=77;e.storage.set('club_quiz_invite_pending','first');
+ await e.c.kqSession();await new Promise(setImmediate);await e.c.kqSession();
+ assert.equal(e.storage.get('club_quiz_invite_pending'),'first');
+ assert.equal(e.calls.filter(x=>x.u.includes('/visit/')).length,1);
+});
+test('direct quiz entry skips a second catalogue and ignores stale home results',async()=>{
+ const e=env(async()=>({}));let finish;
+ e.c.kqPanel=()=>({hidden:true});e.c.kqDots=()=>{};
+ e.c.kqAPI=()=>new Promise(r=>finish=r);
+ const old=e.c.kqLoad();
+ vm.runInContext('kqViewEpoch++;kqCatalog={fresh:true}',e.c);
+ finish({fresh:false});await old;
+ e.c.kqPanel=()=>({hidden:false});let count=0;e.c.kqAPI=async()=>{count++;return{}};
+ assert.equal((await e.c.kqLoad()).fresh,true);assert.equal(count,0);
 });

@@ -5,3 +5,11 @@ test('leaving during session prevents share for a different quiz',async()=>{cons
 test('leaving after share preparation prevents bot send',async()=>{const e=env(),d=deferred();e.c.kqAPI=async(p,b)=>{e.sent.push({p,b});return d.promise};const p=e.c.kqShare(true);await new Promise(r=>setImmediate(r));e.c.kqLeave();d.resolve({id:'share-one'});await p;assert.equal(e.sent.length,1);assert.equal(e.toasts.length,0)});
 test('late web image does not reopen preview after leaving',async()=>{const e=env(),d=deferred();e.c.telegramId=null;e.c.fetch=async()=>({ok:true,blob:()=>d.promise});const p=e.c.kqShare(true);await new Promise(r=>setImmediate(r));e.c.kqLeave();d.resolve('image');await p;assert.equal(e.previews(),0)});
 test('image deadline releases lock and allows retry',async()=>{const e=env();e.c.telegramId=null;e.c.setTimeout=f=>setTimeout(f,5);e.c.fetch=(u,o)=>new Promise((r,reject)=>o.signal.addEventListener('abort',()=>reject(Object.assign(Error('aborted'),{name:'AbortError'}))));await e.c.kqShare(true);assert.equal(e.c.gameShareBusy,false);assert.equal(e.toasts.length,1);e.c.fetch=async()=>({ok:true,blob:async()=>new Blob(['image'])});await e.c.kqShare(true);assert.equal(e.previews(),1)});
+test('web result keeps the personal link when card download fails',async()=>{
+ const e=env();e.c.telegramId=null;
+ e.c.kqAPI=async()=>({id:'share',url:'https://test/quiz',caption:'Result https://test/quiz'});
+ e.c.fetch=async()=>{throw Error('offline')};
+ await e.c.kqShare(true);
+ assert.equal(e.previews(),1);assert.equal(e.c.gameShareFile,null);
+ assert.equal(e.c.gameShareData.caption,'Result https://test/quiz');assert.equal(e.c.gameShareBusy,false);
+});
