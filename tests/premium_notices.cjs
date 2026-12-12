@@ -33,3 +33,19 @@ test('profile premium links describe benefits without offering a second purchase
   assert(!f.calls.some(([url])=>url.includes('/orders')));
  }
 });
+
+test('premium links on both member pages target a single benefits section',async()=>{
+ for(const active of [false,true]){
+  const f=fixture(active);
+  await f.api.open('offer');
+  assert.equal(f.view.innerHTML.match(/id="vp-benefits"/g)?.length,1);
+  assert.match(f.view.innerHTML,/data-vp-info>VIP · ПРЕМИУМ<\/a>/);
+  assert.match(f.view.innerHTML,/data-vp-info>премиум<\/a>/);
+ }
+});
+test('checkout links are separate from the purchase action and consent starts unchecked',async()=>{
+ const f=fixture();await f.api.open('checkout');
+ assert.match(f.view.innerHTML,/<input id="vp-consent" type="checkbox"><span>[^<]+<a [^>]+data-vp-info>премиум<\/a>/);
+ assert.doesNotMatch(f.view.innerHTML,/<button[^>]*data-vp="buy"[^>]*>[^<]*<a/);
+ assert(!f.calls.some(([url])=>url.endsWith('/buy')));
+});
