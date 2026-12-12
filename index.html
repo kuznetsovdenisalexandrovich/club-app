@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v818';
+window.CLUB_BUILD_ID = 'app-v819';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4710,6 +4710,11 @@ body.onboarding-bar-visible header{margin-bottom:106px}
    прокручивается»). Закрытие свайпом (initSwipeToClose) слушает касания
    пассивно и прокрутке не мешает; pan-y разрешает вертикаль, contain не
    даёт прокрутке утечь в страницу под шторкой */
+#levels-popup .reward-item.locked{opacity:1}
+#levels-popup .reward-item.locked .reward-cost{color:var(--text-dim)}
+#levels-popup .reward-body{min-width:0;overflow-wrap:anywhere}
+#levels-popup .levels-retry{display:grid;justify-items:start;gap:16px}
+#levels-popup .levels-retry button{min-height:44px}
 .sched-popup-handle{width:40px;height:4px;border-radius:2px;background:var(--card2);margin:12px auto 16px}
 .sched-popup-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .sched-popup-title{font-family:var(--disp);font-weight:700;font-size:15px}
@@ -15989,7 +15994,7 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
     <div class="sched-popup-handle"></div>
     <div class="sched-popup-header">
       <div class="sched-popup-title">Уровни клуба</div>
-      <button class="icon-btn" onclick="closeLevelsPopup()">✕</button>
+      <button type="button" class="icon-btn" aria-label="Закрыть" onclick="closeLevelsPopup()">✕</button>
     </div>
     <div id="levels-body"></div>
   </div>
@@ -26393,7 +26398,6 @@ function renderLevelCardInner(){
 
 function openLevelsPopup(){
   document.getElementById('levels-overlay').classList.add('open');
-  document.getElementById('levels-body').innerHTML = '<div class="sm-hint" style="padding:16px 0;text-align:center">Загружаю…</div>';
   loadLevels();
 }
 function closeLevelsPopup(){ document.getElementById('levels-overlay').classList.remove('open'); }
@@ -26445,13 +26449,21 @@ function closeLevelUpPopup(){
   ivAskSoon('level');   // v458
 }
 
+let levelsRequest = null;
 async function loadLevels(){
-  try {
-    const levels = await apiRequest(`${API_URL}/levels`, {}, 10000);
-    renderLevels(levels);
-  } catch (e) {
-    document.getElementById('levels-body').innerHTML = '<div class="sm-hint" style="padding:16px 0;text-align:center">Не получилось загрузить</div>';
-  }
+  if (levelsRequest) return levelsRequest;
+  const body = document.getElementById('levels-body');
+  body.innerHTML = '<div class="sm-hint" style="padding:16px 0;text-align:center">Загружаю…</div>';
+  levelsRequest = apiRequest(`${API_URL}/levels`, {}, 10000)
+    .then(levels => {
+      if (!Array.isArray(levels)) throw new Error('Invalid level list');
+      renderLevels(levels);
+    })
+    .catch(() => {
+      body.innerHTML = '<div class="levels-retry"><span class="sm-hint">Уровни пока не загрузились.</span><button type="button" class="lec-link-btn" onclick="loadLevels()">Попробовать ещё раз</button></div>';
+    })
+    .finally(() => { levelsRequest = null; });
+  return levelsRequest;
 }
 
 function renderLevels(levels){
@@ -26463,13 +26475,13 @@ function renderLevels(levels){
   el.innerHTML = `<div class="sm-hint" style="margin-bottom:10px">Сейчас ты на уровне <b>${rewardLevel}</b> · заработано всего <b>${lifetimePoints}</b> баллов</div>` +
     levels.map(l => {
       const reached = rewardLevel >= l.level;
-      const rewardsText = l.rewards.length ? l.rewards.join(', ') : '—';
+      const rewardsText = Array.isArray(l.rewards) && l.rewards.length ? escapeHtml(l.rewards.join(', ')) : '—';
       return `<div class="reward-item${reached ? '' : ' locked'}">
         <div class="reward-body">
-          <div class="reward-title">Уровень ${l.level}${reached ? ' ✓' : ''}</div>
+          <div class="reward-title">Уровень ${escapeHtml(l.level)}${reached ? ' ✓' : ''}</div>
           <div class="reward-hint">${rewardsText}</div>
         </div>
-        <div class="reward-cost">${l.points_required}</div>
+        <div class="reward-cost">${escapeHtml(l.points_required)}</div>
       </div>`;
     }).join('');
 }
