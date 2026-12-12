@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v844 -->
+<!-- FILE_VERSION: index-v845 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v844';
+window.CLUB_BUILD_ID = 'app-v845';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11134,6 +11134,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
          вне переключаемых экранов и позиционируется поверх этой заглушки:
          переносить iframe по документу нельзя, он перезагрузится.
          Настройке не подлежит сознательно: появляется по событию и сам исчезает -->
+    <button id="pa-home" class="card" type="button" hidden aria-label="Денис ответил на твой вопрос"><span>Денис ответил<span class="pa-extra"> на твой вопрос</span></span></button>
     <div id="registration-next" class="guest-route club-join-accent" style="display:none;margin-bottom:18px;padding:22px" role="status">
       <p id="registration-next-text" style="line-height:1.5;margin:0 0 14px"></p>
       <button id="registration-next-button" class="lec-link-btn access-btn" style="min-height:46px;white-space:normal" onclick="continueClubRegistration()"></button>
@@ -11597,6 +11598,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 
     <div id="member-profile-card" class="card" hidden></div>
     <div class="mp-profile-menu">
+    <button id="pa-profile" type="button" class="help-btn profile-main-action" hidden>Ответы Дениса</button>
     <button id="mp-people-entry" class="help-btn profile-main-action" data-mp="people" data-text="mp.people" hidden>Найти участника</button>
     <button class="help-btn profile-main-action" onclick="openAppSettingsPopup()" data-text="mp.settings">Настройки приложения</button>
     </div>
@@ -17467,6 +17469,7 @@ let clubPassPending = null;
 let accessRestricted = false;
 const CLUB_PASS_KEY = 'club_pass_v1';
 function clubPassUse(id){
+  if(clubPassId!==String(id||''))window.ClubAnswers?.clear();
   clubPass = ''; clubPassId = String(id || '');
   try {
     const all = JSON.parse(localStorage.getItem(CLUB_PASS_KEY) || '{}') || {};
@@ -18112,7 +18115,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Установка и вход';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 13.12.2026 Ответы Дениса';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -18440,6 +18443,7 @@ function appBackLayer(){
   const ignoreHost=document.getElementById('club-ignore-host'),ignoreDialog=ignoreHost?.shadowRoot?.querySelector('dialog[open]');
   if(ignoreDialog)return {el:ignoreHost,dismiss:()=>window.ClubIgnoreGame?.back()};
   const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1);
+  if(dialog?.id==='pa-sheet')return {el:dialog,dismiss:()=>dialog.close()};
   if(dialog?.id==='vp-details'||dialog?.id==='kq-lecture')return {el:dialog,dismiss:()=>dialog.close()};
   if(dialog?.id==='lead-data-consent')return {el:dialog,dismiss:()=>window.closeClubDataConsent?.()};
   if(dialog?.id==='lead-material-dialog')return {el:dialog,dismiss:()=>window.LeadMaterialNavigation?.back()};
@@ -20937,7 +20941,7 @@ function guestTourTry(){
 }
 
 function renderDemoBanner(){
-  if(!isMember){window.ClubIntroduction?.render();window.MemberProfiles?.refreshSummary();}
+  if(!isMember){window.ClubAnswers?.clear();window.ClubIntroduction?.render();window.MemberProfiles?.refreshSummary();}
   const guide=document.querySelector('[onclick="openHowToUsePopup()"] .tile-label');
   if(guide)guide.textContent=isMember?'Как пользоваться клубом':isPaused?'Как вернуться в клуб':'Что доступно в демо';
   const el = document.getElementById('demo-banner');
@@ -50122,6 +50126,151 @@ function search(){sheet().dataset.offset='0';document.getElementById('mp-results
 window.MemberProfiles={premiumBack,resumePremium,hasPremiumOrigin:()=>!!premiumOrigin,forgetPremium:()=>{premiumOrigin=null},isPremium:()=>!!state?.premium_active,load,openEditor,refreshSummary:ownCard,fromChat:id=>person('/from-chat/'+Number(id)),person:id=>person('/people/'+Number(id))};
 })();
 </script>
+<style id="personal-answer-style">
+#pa-home[hidden],#pa-profile[hidden]{display:none!important}
+#pa-home{display:flex;align-items:center;text-align:left;justify-content:space-between;font:inherit;font-weight:700;font-size:16px;line-height:1.45;color:var(--text);width:100%;margin:16px 0 22px;gap:16px;padding:16px 20px;cursor:pointer;border:1px solid #f47e45;box-shadow:0 0 2px #f47342,0 6px 21px #f47e4538}
+@media(max-width:359px), (max-height:700px){
+  #pa-home{min-height:44px;padding:10px 16px;margin:16px 0}
+  #pa-home .pa-extra{display:none}
+  #pa-home:not([hidden]) + #registration-next{padding:11px 16px!important}
+}
+#pa-home:after{content:'';flex:none;width:9px;height:9px;transform:rotate(-45deg);border-right:2px solid #ee6b2e;border-bottom:2px solid #ee6b2e}
+#pa-sheet{position:fixed;inset:0;margin:auto;padding:18px 20px;color:var(--text);box-sizing:border-box;width:min(540px,100% - 28px);max-width:100%;border:1px solid var(--border,#ffffff70);max-height:calc(100dvh - 40px - var(--safe-top,0px) - env(safe-area-inset-bottom,0px));top:var(--safe-top,0px);bottom:env(safe-area-inset-bottom,0px);background:linear-gradient(145deg,#fffaf4,#eee6dd);border-radius:26px}
+#pa-sheet::backdrop{background:rgba(16,12,24,.54);backdrop-filter:blur(7px)}
+#pa-sheet[open]{display:flex;flex-direction:column;gap:16px}
+#pa-sheet .pa-fixed-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0;margin:0;position:static;background:none;flex:none}
+#pa-sheet .pa-snippet{display:block;font-size:14px;line-height:1.55;font-weight:400;margin:12px 0 0}
+#pa-sheet details[open] .pa-snippet{display:none}
+[data-theme="dark"] #pa-sheet{background:linear-gradient(145deg,#282341,#171628);color:#faf8ff}
+#pa-sheet .ci-close{display:grid;place-items:center;position:static;flex:none;width:44px;height:44px;line-height:1;padding:0;z-index:2}
+#pa-sheet .pa-content{display:flex;flex-direction:column;min-height:0;gap:16px;overflow:auto;overscroll-behavior:contain;padding:0 6px 6px;margin:0 -6px;-webkit-overflow-scrolling:touch}
+#pa-sheet .pa-content>*{flex:none;min-width:0;margin:0;overflow-wrap:anywhere}
+#pa-sheet #pa-title{display:flex;align-items:center;padding:0;min-width:0;margin:0;min-height:44px;font-size:20px;line-height:1.35}
+#pa-sheet .pa-question{background:#95837912;border-radius:16px;padding:0 15px}
+#pa-sheet summary{cursor:pointer;line-height:1.5;font-size:15px;font-weight:700;padding:12px 0}
+#pa-sheet blockquote{margin:0;padding:0 0 16px;line-height:1.6;font-size:15px;white-space:pre-wrap}
+#pa-sheet .pa-text{font-size:16px;line-height:1.62;white-space:pre-wrap;overflow-wrap:anywhere}
+#pa-sheet .pa-choice{font:inherit;text-align:left;padding:14px 16px;white-space:normal;width:100%;min-height:46px}
+#pa-sheet :focus-visible,#pa-home:focus-visible,#pa-profile:focus-visible{outline:2px solid #e5793b;outline-offset:3px}
+body:has(#pa-sheet[open]){overflow:hidden}
+</style>
+<script id="personal-answer-module">
+/* Personal answers only. No local storage, tracking payloads or polling. */
+window.ClubAnswers=(()=>{
+  let owner=null, items=[], epoch=0, dialog, host;
+  const home=()=>document.getElementById('pa-home');
+  const profile=()=>document.getElementById('pa-profile');
+  const allowed=()=>isMember && !!owner && owner===telegramId;
+  const node=(tag,txt,cls='')=>{
+    const el=document.createElement(tag);el.className=cls;el.textContent=txt;return el;
+  };
+  function button(title,fn){
+    const b=node('button',title,'help-btn pa-choice');b.type='button';b.onclick=fn;return b;
+  }
+  function paint(){
+    const unread=allowed()&&items.some(x=>x.unread);
+    if(home())home().hidden=!unread;
+    if(profile())profile().hidden=!allowed()||!items.length;
+  }
+  function clear(){
+    ++epoch;items=[];owner=null;dialog?.close();host?.replaceChildren();paint();
+  }
+  function sync(id,rows){
+    if(!isMember||!telegramId){clear();return;}
+    if(id!==telegramId)return;
+    if(owner!==id)clear();
+    owner=id;
+    items=(Array.isArray(rows)?rows:[]).filter(x=>Number.isSafeInteger(x?.id)&&x.id>0&&x.version);
+    if(dialog?.open&&host.dataset.version&&!items.some(x=>x.version===host.dataset.version)){
+      dialog.close();host.replaceChildren();
+    }
+    paint();
+  }
+  function mount(){
+    if(!dialog){
+      dialog=node('dialog','','ci-sheet');dialog.id='pa-sheet';
+      dialog.setAttribute('aria-labelledby','pa-title');
+      const close=node('button','×','ci-close');close.setAttribute('aria-label','Закрыть');
+      close.onclick=()=>dialog.close();
+      host=node('div','','pa-content');
+      const head=node('header','','pa-fixed-head');head.append(node('h2',''),close);head.firstChild.id='pa-title';dialog.append(head,host);document.body.append(dialog);
+      dialog.addEventListener('close',()=>{if(!dialog.open){++epoch;host.replaceChildren();delete host.dataset.version;}});
+      dialog.addEventListener('click',e=>{
+        if(e.target!==dialog)return;
+        const b=dialog.getBoundingClientRect();
+        if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close();
+      });
+    }
+    delete host.dataset.version;
+    host.replaceChildren();
+    if(!dialog.open)dialog.showModal();
+  }
+  function title(label){
+    dialog.querySelector('#pa-title').textContent=label;host.scrollTop=0;
+  }
+  function list(){
+    if(!allowed())return clear();
+    ++epoch;mount();title('Ответы Дениса');
+    for(const row of items){
+      const date=new Date(row.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+      host.append(button((row.unread?'Новый · ':'')+date+' · № '+row.id,()=>openOne(row)));
+    }
+    dialog.querySelector('.ci-close').focus({preventScroll:true});
+  }
+  async function openOne(row){
+    if(!allowed()||!row)return clear();
+    mount();title('Ответ Дениса');
+    const req=++epoch;
+    const valid=()=>allowed()&&req===epoch&&dialog.open;
+    const url=API_URL+'/personal-answers/'+row.id;
+    host.append(node('p','Открываю ответ…'));
+    let data;
+    try{
+      data=await apiRequest(url,{cache:'no-store'});
+      if(!valid())return;
+      if(data.id!==row.id||!data.answer||!data.question||!data.version)throw Error('empty');
+    }catch(e){
+      if(!valid())return;
+      host.lastChild.remove();
+      host.append(node('p','Пока не удалось открыть ответ.'),button('Попробовать ещё раз',()=>openOne(row)));
+      return;
+    }
+    host.lastChild.remove();
+    host.dataset.version=data.version;
+    const quote=node('details','','pa-question');
+    quote.open=data.question.length<180;
+    const summary=node('summary','Твой вопрос');
+    if(!quote.open)summary.append(node('span',Array.from(data.question).slice(0,62).join('').trimEnd()+'…','pa-snippet'));
+    quote.append(summary,node('blockquote',data.question));
+    const reply=node('div',data.answer,'pa-text');
+    host.append(quote,reply);
+    if(items.length>1)host.append(button('Все ответы',list));
+    host.scrollTop=0;dialog.querySelector('.ci-close').focus({preventScroll:true});
+    if(!row.unread&&row.version===data.version)return;
+    // Do not count a response that arrived after closing or backgrounding.
+    const mark=async()=>{
+      if(!valid())return;
+      if(document.hidden){document.addEventListener('visibilitychange',mark,{once:true});return;}
+      if(!reply.getClientRects().length)return;
+      try{
+        const ack=await apiRequest(url+'/opened',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:data.version})});
+        if(allowed()&&ack.ok){
+          const seen=items.find(x=>x.id===row.id&&x.version===data.version);
+          if(seen)seen.unread=false;
+          paint();
+        }
+      }catch(_){/* A later open can acknowledge this version. */}
+    };
+    requestAnimationFrame(()=>requestAnimationFrame(mark));
+  }
+  document.addEventListener('click',e=>{
+    if(e.target.closest('#pa-home'))openOne(items.find(x=>x.unread));
+    if(e.target.closest('#pa-profile'))items.length===1?openOne(items[0]):list();
+  });
+  window.addEventListener('pagehide',()=>{dialog?.close();host?.replaceChildren()});
+  return {sync,clear};
+})();
+</script>
 <script id="introduction-module">
 /* Optional introduction: separate from guest sales and the media players. */
 function dockIntroductionProgress(){
@@ -50203,10 +50352,10 @@ window.ClubIntroduction = (function(){
   function sameView(revision){return revision===viewRevision&&!document.getElementById('ci-overlay')?.hidden;}
   function status(text){const el=document.getElementById('ci-status');if(el)el.textContent=text;}
   async function ciLoad(){
-    if(!isMember||!telegramId){state=null;ciRender();return false;}
+    if(!isMember||!telegramId){window.ClubAnswers?.clear();state=null;ciRender();return false;}
     if(loading)return loading;
     homeFrame(true);
-    loading=(async()=>{try{state=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(active())homeVisit(true);ciRender();return active();}catch(e){return active();}finally{loading=null;homeFrame();}})();
+    loading=(async()=>{try{const id=telegramId, next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(id!==telegramId||!isMember)return false;window.ClubAnswers?.sync(id,next.personal_answers);state=next;if(active())homeVisit(true);ciRender();return active();}catch(e){return active();}finally{loading=null;homeFrame();}})();
     return loading;
   }
   function ciRender(){

@@ -46,9 +46,9 @@ window.ClubIntroduction = (function(){
   function sameView(revision){return revision===viewRevision&&!document.getElementById('ci-overlay')?.hidden;}
   function status(text){const el=document.getElementById('ci-status');if(el)el.textContent=text;}
   async function ciLoad(){
-    if(!isMember||!telegramId){state=null;ciRender();return false;}
+    if(!isMember||!telegramId){window.ClubAnswers?.clear();state=null;ciRender();return false;}
     if(loading)return loading;
-    loading=(async()=>{try{state=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});ciRender();return active();}catch(e){return active();}finally{loading=null;}})();
+    loading=(async()=>{try{const id=telegramId, next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(id!==telegramId||!isMember)return false;window.ClubAnswers?.sync(id,next.personal_answers);state=next;ciRender();return active();}catch(e){return active();}finally{loading=null;}})();
     return loading;
   }
   function ciRender(){
