@@ -1,7 +1,7 @@
 /* Separate VIP purchase; native application shell and existing card reveal. */
 window.ClubPremium=(()=>{
 'use strict';
-let goalPending=null,goalLoadedAt=0;
+let goalPending=null,goalLoadedAt=0,goalRevision=0;
 let state=null,screen='offer',plan='year',currency='rubles',busy=false,order=null,requestId=null,goalState=null;
 let interestPending=null,interestRecorded=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -19,13 +19,18 @@ function recordInterest(){
 }
 async function vpOpen(next='offer'){
  vpMount();screen=next;switchView('premium');document.getElementById('view-premium').innerHTML='<div class="card">Загружаю…</div>';
- try{state=await api('/state');if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';if(screen==='goals')goalState=await api('/goals');vpRender();}catch(e){document.getElementById('view-premium').innerHTML='<div class="card"><p>'+esc(e.message)+'</p>'+btn('Повторить','reload')+'</div>';}
+ try{state=await api('/state');if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';if(screen==='goals'){goalState=await api('/goals');goalRevision++;goalLoadedAt=Date.now();}vpRender();}catch(e){document.getElementById('view-premium').innerHTML='<div class="card"><p>'+esc(e.message)+'</p>'+btn('Повторить','reload')+'</div>';}
 }
 function plans(){return '<div class="vp-plans">'+['year','forever'].map(p=>'<button class="'+(p===plan?'selected':'')+'" data-vp-plan="'+p+'"><small>'+(p==='year'?'На год':'Навсегда')+'</small><strong>'+fmt(state.config[p+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</strong><small>Один платёж</small></button>').join('')+'</div>';}
 function benefits(){const c=state.config;return feature('Личная консультация с Денисом','Разберём твой бизнес и найдём, как использовать клуб для твоих задач.')+feature('Закрытые мастер-майнды','Ежемесячные разборы в отдельной группе.')+feature('Твои вопросы — первыми','VIP-бейдж и приоритет вопросов на эфирах.')+feature('Оформление и ссылки','Премиальное оформление профиля, ссылки на твои проекты и возможность делиться ими в чате.')+feature(c.cards+' карты за продление','Вместо одной. Повышенный шанс получить легендарную карту.')+feature('Больше баллов','×'+c.activity_multiplier+' за занятия, сбор маршрута и продление клуба.')+feature('PDF-выжимки','Скачивай выжимки занятий и возвращайся к ним без приложения.');}
+function pointsWord(n){
+ return ({one:'балл',few:'балла',many:'баллов'})[new Intl.PluralRules('ru').select(n)]||'баллов';
+}
 function goalCard(r){
+ const left=r.cost-goalState.points;
+
  const selected=goalState.goal?.key===r.key,ready=goalState.points>=r.cost,percent=Math.min(100,Math.max(0,100*goalState.points/r.cost));
- return '<div class="card vp-goal-card'+(selected?' vp-goal-selected':'')+(selected&&ready?' vp-goal-ready':'')+'"><h2>'+esc(r.title)+'</h2><p>'+fmt(r.cost)+' баллов · '+(ready?'Уже хватает':'осталось '+fmt(r.cost-goalState.points))+'</p><button class="vp-secondary" aria-pressed="'+selected+'" data-vp-goal="'+esc(r.key)+'">'+(selected?'Твоя цель':'Копить на это')+'</button>'+(selected?'<div class="vp-goal-progress" role="progressbar" aria-label="Прогресс накопления на '+esc(r.title)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(percent)+'"><i style="width:'+percent+'%"></i></div>':'')+'</div>';
+ return '<div class="card vp-goal-card'+(selected?' vp-goal-selected':'')+(selected&&ready?' vp-goal-ready':'')+'"><h2>'+esc(r.title)+'</h2><p class="vp-cost"><span>'+fmt(r.cost)+' баллов</span>'+(ready?'Уже хватает':'<a href="#donate-section" data-vp-earn="'+esc(r.key)+'">осталось '+fmt(left)+' '+pointsWord(left)+'</a>')+'</p><button class="vp-secondary" aria-pressed="'+selected+'" data-vp-goal="'+esc(r.key)+'">'+(selected?'Твоя цель':'Копить на это')+'</button>'+(selected?'<div class="vp-goal-progress" role="progressbar" aria-label="Прогресс накопления на '+esc(r.title)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(percent)+'"><i style="width:'+percent+'%"></i></div>':'')+'</div>';
 }
 function vpRender(){
  const c=state.config,p=state.profile;let h='';
@@ -37,7 +42,7 @@ function vpRender(){
  if(screen==='consult')h='<h1>Встреча с Денисом</h1><form class="card vp-form" id="vp-consult"><label>Что у тебя за бизнес?<input name="business" maxlength="1500" required></label><label>С чем хочешь разобраться?<textarea name="question" maxlength="3000" required></textarea></label><label>Когда тебе удобно?<input name="availability" maxlength="500" placeholder="Дни, время и часовой пояс" required></label><button class="vp-primary">Отправить заявку</button></form>';
  if(screen==='goals')h='<h1>На что копим?</h1><p>Выбери цель. Баллы остаются доступными — ничего не списывается и не резервируется.</p>'+(goalState.unavailable?'<p class="vp-note">Прошлая цель сейчас недоступна. Можно выбрать другую.</p>':'')+goalState.items.map(goalCard).join('');
  if(screen==='notifications')h='<div class="card"><h1>Полезные штуки</h1><p>Можно отключить сообщения знакомства с приложением. Сам список шагов останется в приложении.</p>'+btn('Не получать уведомления о полезных штуках','unsubscribe')+btn('Снова получать подсказки','subscribe',true)+'</div>';
- document.getElementById('view-premium').innerHTML='<div class="vp-content">'+h+'<p id="vp-status" role="status"></p></div>';window.scrollTo(0,0);
+ document.getElementById('view-premium').innerHTML='<div class="vp-content">'+h+'<p id="vp-status" role="status"></p></div>';if(document.getElementById('view-premium').classList.contains('active'))window.scrollTo(0,0);
  recordInterest();
 }
 async function act(name){if(busy)return;
@@ -56,9 +61,17 @@ async function act(name){if(busy)return;
  if(name==='unsubscribe'||name==='subscribe'){await apiRequest(API_URL+'/introduction/notifications',{method:'POST',headers:{'Content-Type':'application/json',...sessionHeaders()},body:JSON.stringify({enabled:name==='subscribe'})},20000);showError(name==='unsubscribe'?'Уведомления знакомства отключены.':'Уведомления знакомства включены.');}
  }catch(e){showError(e.message||'Не получилось. Попробуй ещё раз.');}finally{busy=false;}
 }
-async function refreshGoal(){if(!isMember){document.getElementById('vp-goal-bar')?.remove();return;}if(goalPending)return goalPending;if(Date.now()-goalLoadedAt<30000){drawGoal();return;}goalPending=(async()=>{try{goalState=await api('/goals');goalLoadedAt=Date.now();drawGoal();}catch(e){}finally{goalPending=null;}})();return goalPending;}
+async function refreshGoal(){if(!isMember){document.getElementById('vp-goal-bar')?.remove();return;}if(goalPending)return goalPending;if(Date.now()-goalLoadedAt<30000){drawGoal();return;}const revision=goalRevision;goalPending=(async()=>{try{const fresh=await api('/goals');if(revision!==goalRevision)return;goalState=fresh;goalLoadedAt=Date.now();drawGoal();}catch(e){}finally{goalPending=null;}})();return goalPending;}
 function drawGoal(){const host=document.getElementById('level-card');if(!host)return;let el=document.getElementById('vp-goal-bar');if(!el){el=document.createElement('button');el.id='vp-goal-bar';el.onclick=e=>{e.stopPropagation();vpOpen('goals');};host.append(el);}const g=goalState?.goal;el.hidden=!g;if(!g)return;const balance=typeof points==='number'?points:goalState.points;const left=Math.max(0,g.cost-balance);el.classList.toggle('vp-goal-reached',left===0);el.innerHTML='<span>'+esc(g.title)+' · '+(left?'осталось '+fmt(left)+' баллов':'Можно забрать')+'</span><i><b style="width:'+Math.min(100,100*balance/g.cost)+'%"></b></i>';}
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){plan=b.dataset.vpPlan;requestId=null;vpRender();return;}if(b.dataset.vpGoal){if(busy)return;busy=true;try{await api('/goal','PUT',{key:b.dataset.vpGoal});goalState=await api('/goals');vpRender();drawGoal();ClubIntroduction.load();}catch(e){showError(e.message);}finally{busy=false;}return;}act(b.dataset.vp);});
+document.addEventListener('click',async e=>{
+ const link=e.target.closest('[data-vp-earn]');
+ if(link){
+  e.preventDefault();
+  const item=goalState?.items.find(r=>r.key===link.dataset.vpEarn);
+  if(item&&!busy)openPointsForGoal(item,goalState.points);
+  return;
+ }
+ const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){plan=b.dataset.vpPlan;requestId=null;vpRender();return;}if(b.dataset.vpGoal){if(busy)return;busy=true;try{await api('/goal','PUT',{key:b.dataset.vpGoal});goalState=await api('/goals');vpRender();drawGoal();ClubIntroduction.load();}catch(e){showError(e.message);}finally{busy=false;}return;}act(b.dataset.vp);});
 document.addEventListener('submit',async e=>{if(e.target.id!=='vp-consult')return;e.preventDefault();if(busy)return;busy=true;try{await api('/consultation','POST',Object.fromEntries(new FormData(e.target)));showError('Заявка сохранена для Дениса. Время согласуем с тобой отдельно.');}catch(x){showError(x.message);}finally{busy=false;}});
 
 let mastermind=null,mmPending=null,mmLoaded=0,mmShown='',mmFocus=null;
@@ -95,5 +108,10 @@ document.addEventListener('click',async e=>{
  if(a==='check'){b.disabled=true;const r=await refreshMastermind(true);b.disabled=false;const t=document.getElementById('vp-mastermind-status');if(t&&r)t.textContent=r.joined?'Вступление подтверждено.':r.status==='unknown'?'Telegram пока не подтвердил состояние. Попробуй ещё раз позже.':'Вступление ещё не подтверждено. Подай заявку по кнопке «Вступить в чат».';}
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mastermind?.required&&!mastermind.joined)refreshMastermind(true);});
-return {open:vpOpen,refreshGoal,drawGoal,refreshMastermind};
+function updateBalance(balance){
+ if(!goalState)return;
+ goalRevision++;goalState.points=balance;drawGoal();
+ if(screen==='goals')vpRender();
+}
+return {open:vpOpen,refreshGoal,drawGoal,refreshMastermind,updateBalance};
 })();
