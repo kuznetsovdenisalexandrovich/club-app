@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v830 -->
+<!-- FILE_VERSION: index-v831 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v830';
+window.CLUB_BUILD_ID = 'app-v831';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4660,12 +4660,22 @@ body.onboarding-bar-visible header{margin-bottom:106px}
 .fullscreen-popup-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);z-index:250;display:none;align-items:center;justify-content:center;padding:20px}
 .fullscreen-popup-overlay.open{display:flex;animation:overlayFadeIn .22s ease forwards}
 .fullscreen-popup-card{position:relative;background:var(--bg2);border-radius:20px;padding:16px;width:100%;max-width:420px;max-height:88vh;overflow-y:auto;animation:cardEntrance .3s cubic-bezier(0.34,1.56,0.64,1) both}
-#video-popup-onboarding-overlay .fullscreen-popup-card{padding-top:60px}
-#video-slot-onboarding{height:min(62vh,520px,calc(88vh - 90px));overflow:auto;overscroll-behavior:contain}
+#video-popup-onboarding-overlay .fullscreen-popup-card{
+  --guide-ratio:.5625;--guide-height:min(62vh,520px,calc(88vh - 90px));
+  padding-top:60px;width:min(100%,calc(var(--guide-height) * var(--guide-ratio) + 34px));max-width:760px}
+#video-slot-onboarding{height:auto;width:100%;aspect-ratio:auto;overflow:visible;background:transparent}
+#video-slot-onboarding>.native-film:not(:fullscreen):not(.club-video-expanded){width:100%;height:auto;aspect-ratio:var(--guide-ratio)}
+#video-slot-onboarding>.native-film>.native-film-start{
+  width:60px;height:60px;min-height:0;max-width:none;padding:0;gap:0;font-size:0;line-height:0;
+  border-radius:50%;border:1px solid rgba(255,255,255,.55);color:white;background:rgba(22,18,23,.44);
+  box-shadow:0 3px 14px rgba(0,0,0,.18);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+#video-slot-onboarding>.native-film>.native-film-start::before{
+  margin-left:4px;border-top-width:11px;border-bottom-width:11px;border-left-width:17px}
+#video-slot-onboarding>.native-film>.native-film-start:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
 #video-slot-onboarding .native-film-help:not(:has(>button:not([hidden]))){min-height:0;padding:0}
 #video-slot-onboarding .native-film-start{font-size:16px;min-height:48px;padding:12px 16px;max-width:calc(100% - 24px);border-radius:16px}
 #video-slot-onboarding .native-film-fullscreen{right:6px}
-#video-slot-onboarding .intro-video-status{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;min-height:100%;padding:16px;text-align:center;color:#fff;line-height:1.45}
+#video-slot-onboarding .intro-video-status{background:#121015;border-radius:12px;aspect-ratio:var(--guide-ratio);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;width:100%;padding:16px;text-align:center;color:#fff;line-height:1.45}
 #video-slot-onboarding .intro-video-status button{position:static;transform:none;max-width:100%}
 #video-slot-onboarding .intro-video-status button::before{display:none}
 .fullscreen-popup-close{position:absolute;top:10px;right:10px;z-index:2}
@@ -18001,7 +18011,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Видео знакомства';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Формат видео знакомства';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -36826,10 +36836,22 @@ function funnelToLogin(){
 const VIDEO_POPUP_CODES = { sales: 'd9uzmOdM' };
 let onboardingReturnOwner=null, onboardingPopupPlayer=null, onboardingPopupGeneration=0;
 
+function fitGuideVideo(slot,video){
+  const card=slot.closest('.fullscreen-popup-card');
+  const fit=()=>{
+    if(!slot.contains(video)||!video.videoWidth||!video.videoHeight)return;
+    card.style.setProperty('--guide-ratio',String(video.videoWidth/video.videoHeight));
+  };
+  video.addEventListener('loadedmetadata',fit);
+  video.addEventListener('resize',fit);
+  fit();
+}
+
 async function videoPopupMount(which){
   if(which==='onboarding'){
     if(onboardingPopupPlayer)return;
     const slot=document.getElementById('video-slot-onboarding');
+    slot.closest('.fullscreen-popup-card').style.removeProperty('--guide-ratio');
     const generation=++onboardingPopupGeneration;
     const viewer=telegramId;
     const status=document.createElement('div');status.className='intro-video-status';status.setAttribute('role','status');
@@ -36839,6 +36861,7 @@ async function videoPopupMount(which){
       if(generation!==onboardingPopupGeneration||viewer!==telegramId||!isMember)return;
       onboardingPopupPlayer=new ClubFilmPlayer(slot,{sources:manifest.sources,expiresIn:manifest.expires_in,text:k=>k==='film.start'?t('guide.watch'):k==='funnel.title'?'Как пользоваться клубом':t(k),
         refreshSources:()=>apiRequest(`${API_URL}/media/onboarding`,{},7000),onEvent:event=>viewer===telegramId&&window.ClubIntroduction?.videoProgress(event)});
+      fitGuideVideo(slot,onboardingPopupPlayer.video);
     }catch(e){
       if(generation!==onboardingPopupGeneration||viewer!==telegramId||!isMember)return;
       status.textContent=t('guide.retry');
