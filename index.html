@@ -3,7 +3,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v819';
+window.CLUB_BUILD_ID = 'app-v820';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13591,6 +13591,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 
 .hblock{position:relative;transition:opacity .34s var(--ui-spring)}
 .hinner{position:relative;transition:transform .42s var(--ui-spring)}
+.home-edit #home-blocks > .hblock{box-sizing:border-box;min-height:112px;padding-right:42px}
 .home-edit .hinner{transform:scale(.935);transform-origin:left center;pointer-events:none}
 
 .home-edit .hblock::after{content:"";position:absolute;inset:-4px -6px;border-radius:22px;
@@ -13632,7 +13633,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
    поэтому translateY(-50%) ему не нужен — иначе уехал бы на пол-блока вверх */
 @keyframes hcEyeIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
 /* Область нажатия шире самих точек — попадать пальцем по шести точкам тяжело */
-.hgrip::before{content:"";position:absolute;inset:-10px -6px}
+.hgrip::before{content:"";position:absolute;inset:0 -6px}
 .hgrip:active{cursor:grabbing}
 .hgrip-dots{display:grid;grid-template-columns:repeat(2,3.5px);gap:3.5px;
   justify-content:center;align-content:center;transition:transform .2s var(--ui-spring)}
@@ -13678,10 +13679,11 @@ body.guest-film-priority #digest-top-notice{display:none!important}
    служебных знака рядом читаются как одна панель управления блоком.
    Отсчёт от .hblock (а не от содержимого) и лежит он СНАРУЖИ .hinner —
    поэтому масштаб режима настройки его не трогает и не сдвигает */
-.home-edit .heye-corner{display:flex;position:absolute;right:-2px;top:50%;z-index:4;
+.home-edit .hblock:has(.heye-corner) > .hgrip{top:calc(50% + 20px)}
+.home-edit .heye-corner{display:flex;position:absolute;right:-2px;top:calc(50% + 20px);z-index:4;
   pointer-events:auto;
   /* середина блока минус половина ручки, минус свой рост, минус зазор */
-  margin-top:-53px;
+  margin-top:-66px;
   animation:hcEyeIn .42s var(--ui-spring) both}
 .hbody{position:relative}
 /* Косая полоса света по иконке, тоже три прохода */
@@ -21613,7 +21615,6 @@ function stopHomeEdit(){
   homeEditing = false;
   document.body.classList.remove('home-edit');
   homeRenderChrome();
-  homeSave();
   /* v445: свайпы НЕ ВКЛЮЧАЕМ обратно — они выключены на всё приложение при
      старте (tgSetupWhenReady). Включение здесь ломало это для всех экранов
      после первой настройки главной — см. ggChrome */
@@ -21623,6 +21624,7 @@ function stopHomeEdit(){
 /* Показательный подъём верхней карточки: за секунду видно, что блоки
    двигаются, и подписывать это не нужно */
 function homePlayLiftDemo(){
+  if (!homeEditing) return;
   const el = document.querySelector('#home-blocks .hblock:not([style*="display: none"])');
   if (!el) return;
   el.classList.add('hc-demo');
@@ -21653,7 +21655,7 @@ function hcDropIndex(pointerY, mids){
 }
 
 function homeDragStart(ev, key){
-  if (!homeEditing || homeDrag) return;
+  if (!homeEditing || homeDrag || document.querySelector('#home-blocks .hc-drop')) return;
   ev.preventDefault();
   const el = document.querySelector('.hblock[data-block="' + key + '"]');
   if (!el) return;
@@ -21664,7 +21666,7 @@ function homeDragStart(ev, key){
   slot.style.height = r.height + 'px';
   el.parentNode.insertBefore(slot, el);
 
-  homeDrag = { key:key, el:el, slot:slot, dx:ev.clientX - r.left, dy:ev.clientY - r.top,
+  homeDrag = { pointerId:ev.pointerId, key:key, el:el, slot:slot, dx:ev.clientX - r.left, dy:ev.clientY - r.top,
                y:ev.clientY, raf:0, last:0 };
   el.classList.add('hc-drag');
   el.style.width = r.width + 'px';
@@ -21680,7 +21682,7 @@ function homeDragStart(ev, key){
 }
 
 function homeDragMove(ev){
-  if (!homeDrag) return;
+  if (!homeDrag || ev.pointerId !== homeDrag.pointerId) return;
   homeDrag.y = ev.clientY;
   homeDrag.el.style.left = (ev.clientX - homeDrag.dx) + 'px';
   homeDrag.el.style.top  = (ev.clientY - homeDrag.dy) + 'px';
@@ -21763,8 +21765,8 @@ function homeEdgeScroll(now){
   homeDrag.raf = requestAnimationFrame(homeEdgeScroll);
 }
 
-function homeDragEnd(){
-  if (!homeDrag) return;
+function homeDragEnd(ev){
+  if (!homeDrag || ev.pointerId !== homeDrag.pointerId) return;
   window.removeEventListener('pointermove', homeDragMove);
   window.removeEventListener('pointerup', homeDragEnd);
   window.removeEventListener('pointercancel', homeDragEnd);
@@ -21772,6 +21774,13 @@ function homeDragEnd(){
 
   const d = homeDrag; homeDrag = null;
   document.body.classList.remove('hc-dragging');
+
+  if (ev.type === 'pointercancel'){
+    d.slot.remove();
+    d.el.classList.remove('hc-drag');
+    for (const property of ['width','left','top']) d.el.style.removeProperty(property);
+    return;
+  }
 
   // Новый порядок читаем из разметки: место уже стоит там, где надо.
   // Скрытые блоки лежат тут же со своим display:none и порядок сохраняют
