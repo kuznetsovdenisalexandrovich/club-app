@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v826 -->
+<!-- FILE_VERSION: index-v827 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v826';
+window.CLUB_BUILD_ID = 'app-v827';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -8031,6 +8031,17 @@ html[data-tg-native-back] .cv-back{display:none!important}
 .cv-sheet-ico svg{width:18px;height:18px;display:block}
 .cv-sheet-cancel{text-align:center;font-size:13px;color:var(--text-dim);padding:10px;cursor:pointer}
 
+#reveal-overlay.showcase .reveal-stats{gap:12px}
+button.cv-share{padding:0}
+.cv-sheet{max-height:100%;overflow:auto;overscroll-behavior:contain}
+.cv-sheet-title,.cv-sheet-item{margin-bottom:16px}
+.cv-sheet-item span:last-child{min-width:0;overflow-wrap:anywhere}
+.cv-sheet-item b{font-size:15px}
+.cv-sheet-item i,#cv-share-status{font-size:13px;line-height:1.45;margin-top:4px;color:var(--text)}
+#cv-share-status:empty{display:none}
+#cv-share-status{margin-bottom:16px;text-align:center}
+button.cv-sheet-cancel{width:100%;border:0;background:none;font:inherit;font-size:15px;color:var(--text);min-height:44px;border-radius:12px}
+.cv-sheet button:focus-visible,button.cv-share:focus-visible{outline:2px solid var(--warm);outline-offset:1px}
 /* Рамка на полке. ⚠️ МЕЛКАЯ ВЕРСИЯ, а не полная: рамок полсотни по 750 КБ, и
    полноразмерные в сетке альбома съели бы сотни мегабайт трафика.
 
@@ -15982,7 +15993,8 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       </span>
       <span><b data-text="share.img_t">Экспортировать картинку</b><i data-text="share.img_x">Карта в своей рамке — файлом</i></span>
     </button>
-    <div class="cv-sheet-cancel" data-text="share.cancel" onclick="closeCardShareSheet()">Отмена</div>
+    <div id="cv-share-status" role="status"></div>
+    <button type="button" class="cv-sheet-cancel" data-text="share.cancel" onclick="closeCardShareSheet()">Отмена</button>
   </div>
 </div>
 
@@ -17951,7 +17963,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Коллекция и правила';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Экспорт карточек';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -23780,6 +23792,8 @@ const APP_TEXTS = {
   'share.img_x': {
     c:'Шеринг', l:'Второй способ — пояснение', w:'Витрина карточки → поделиться', i:false,
     t:'Карта в своей рамке — файлом' },
+  'share.failed': {c:'Шеринг',l:'Ошибка картинки',w:'Витрина карточки',i:false,t:'Попробуй ещё раз или получи карту в боте.'},
+  'share.download': {c:'Шеринг',l:'Скачать файл',w:'Витрина карточки',i:false,t:'Скачать картинку'},
   'share.cancel': {
     c:'Шеринг', l:'Отказ в окне выбора', w:'Витрина карточки → поделиться', i:false,
     t:'Отмена' },
@@ -42845,13 +42859,13 @@ function showCardDetail(card, pointsAwarded, cardId, alreadyClaimed, copies, for
   // Системная иконка «поделиться» (коробка со стрелкой вверх) вместо трёх
   // кружков: её узнают без подписи на любой платформе
   const shareBtn = canShare
-    ? '<div class="cv-share" id="card-share-btn" onclick="openCardShareSheet(' + jsArg(card.key) + ')"'
+    ? '<button type="button" class="cv-share" id="card-share-btn" onclick="openCardShareSheet(' + jsArg(card.key) + ')"'
       + ' title="Поделиться" aria-label="Поделиться">'
       + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"'
       + ' stroke-linecap="round" stroke-linejoin="round">'
       + '<path d="M8.5 11H7a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1.5"></path>'
       + '<line x1="12" y1="3" x2="12" y2="14"></line>'
-      + '<polyline points="8.6,6.4 12,3 15.4,6.4"></polyline></svg></div>'
+      + '<polyline points="8.6,6.4 12,3 15.4,6.4"></polyline></svg></button>'
     : '';
 
   el.innerHTML =
@@ -42866,59 +42880,87 @@ function showCardDetail(card, pointsAwarded, cardId, alreadyClaimed, copies, for
    Два пути, и они не заменяют друг друга. Бот удобен тем, кто уже в Telegram:
    переслать фото из чата проще, чем скачать и залить заново. Картинка файлом
    нужна для сторис и для всего, что вне Telegram. */
-let cardShareKey = '';
-
+let cardExport = null;
 function openCardShareSheet(cardKey){
-  cardShareKey = cardKey || '';
-  const ov = document.getElementById('card-share-sheet');
-  if (ov) ov.classList.add('open');
+  closeCardShareSheet();
+  const btn = document.getElementById('cv-share-img');
+  cardExport = {key:cardKey, owner:telegramId, label:btn.querySelector('b').textContent};
+  document.getElementById('card-share-sheet').classList.add('open');
+  document.getElementById('cv-share-bot').focus({preventScroll:true});
 }
 function closeCardShareSheet(){
-  const ov = document.getElementById('card-share-sheet');
-  if (ov) ov.classList.remove('open');
-}
-
-function cardShareViaBot(){
-  const key = cardShareKey;
-  closeCardShareSheet();
-  if (key) shareCollectionCard(key);
-}
-
-/* Картинка собирается НА СЕРВЕРЕ: арт в рамке ЭТОГО экземпляра. Скачивать
-   `image_full_url` напрямую было бы неверно — с 22.08 там лежит чистый арт, и
-   в файл не попадало бы ровно то, что делает карту уникальной */
-async function cardShareImage(){
-  const key = cardShareKey;
+  const job = cardExport;
+  cardExport = null;
+  document.getElementById('card-share-sheet')?.classList.remove('open');
+  if (!job) return;
+  job.controller?.abort();
   const btn = document.getElementById('cv-share-img');
-  if (!key || !telegramId){ closeCardShareSheet(); return; }
-  if (btn){ btn.disabled = true; }
-  try {
-    const url = `${API_URL}/cards/card.png?telegram_id=` + encodeURIComponent(telegramId)
-              + '&card_key=' + encodeURIComponent(key);
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error('сервер ответил ' + resp.status);
-    const blob = await resp.blob();
-    const file = new File([blob], key + '.png', { type: 'image/png' });
+  btn.disabled = false;
+  btn.querySelector('b').textContent = job.label;
+  document.getElementById('cv-share-status').textContent = '';
+  document.getElementById('card-share-btn')?.focus({preventScroll:true});
+}
+function cardShareViaBot(){
+  const job = cardExport;
+  closeCardShareSheet();
+  if (job?.key && job.owner === telegramId) shareCollectionCard(job.key);
+}
 
-    // Системное меню С ФАЙЛОМ — то, что нужно для сторис. Поддержка есть не
-    // везде, поэтому сначала спрашиваем canShare именно про файлы
-    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share){
-      try { await navigator.share({ files: [file], title: 'Карточка пантеона' }); }
-      catch(e){ /* передумал — не ошибка */ }
-      closeCardShareSheet();
-      return;
+// Сервер собирает карту с рамкой экземпляра. Ответ принадлежит только открытой шторке.
+async function cardShareImage(){
+  const job = cardExport;
+  if (!job?.key || !telegramId || job.owner !== telegramId){ closeCardShareSheet(); return; }
+  const btn = document.getElementById('cv-share-img');
+  if (btn.disabled) return;
+  const current = () => cardExport === job && telegramId === job.owner;
+  const status = document.getElementById('cv-share-status');
+  status.textContent = '';
+  btn.disabled = true;
+  let timer;
+  try {
+    if (!job.file){
+      job.controller = new AbortController();
+      timer = setTimeout(()=>job.controller.abort(), 20000);
+      const url = API_URL + '/cards/card.png?telegram_id=' + encodeURIComponent(job.owner)
+                + '&card_key=' + encodeURIComponent(job.key);
+      const resp = await fetch(url,{signal:job.controller.signal});
+      if (!current()) return;
+      if (!resp.ok) throw Error();
+      const blob = await resp.blob();
+      if (!current()) return;
+      if (!blob.size || blob.type !== 'image/png') throw Error();
+      job.file = new File([blob],job.key + '.png',{type:'image/png'});
     }
-    const href = URL.createObjectURL(blob);
+    const files = [job.file];
+    if (!job.download && navigator.share && navigator.canShare){
+      try {
+        if (navigator.canShare({files})){
+          await navigator.share({files,title:'Карточка пантеона'});
+          if (current()) closeCardShareSheet();
+          return;
+        }
+      } catch(e){
+        if (!current() || e.name === 'AbortError') return;
+        // Повторное нажатие с готовым файлом возвращает жест пользователя.
+        job.download = true;
+        btn.querySelector('b').textContent = t('share.download');
+        return;
+      }
+    }
+    const href = URL.createObjectURL(job.file);
     const a = document.createElement('a');
-    a.href = href; a.download = file.name;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function(){ URL.revokeObjectURL(href); }, 4000);
-    showToast('Картинка сохранена');
-    closeCardShareSheet();
+    a.href = href; a.download = job.file.name;
+    document.body.appendChild(a);
+    try { a.click(); } finally { a.remove(); setTimeout(()=>URL.revokeObjectURL(href),4000); }
+    if (current()) closeCardShareSheet();
   } catch(e){
-    showToast('Не получилось собрать картинку: ' + (e.message || e));
+    if (current()) status.textContent = t('share.failed');
   } finally {
-    if (btn){ btn.disabled = false; }
+    clearTimeout(timer);
+    if (cardExport === job){
+      if (!current()) closeCardShareSheet();
+      else btn.disabled = false;
+    }
   }
 }
 
