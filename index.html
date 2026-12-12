@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v829 -->
+<!-- FILE_VERSION: index-v830 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v829';
+window.CLUB_BUILD_ID = 'app-v830';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4660,6 +4660,14 @@ body.onboarding-bar-visible header{margin-bottom:106px}
 .fullscreen-popup-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);z-index:250;display:none;align-items:center;justify-content:center;padding:20px}
 .fullscreen-popup-overlay.open{display:flex;animation:overlayFadeIn .22s ease forwards}
 .fullscreen-popup-card{position:relative;background:var(--bg2);border-radius:20px;padding:16px;width:100%;max-width:420px;max-height:88vh;overflow-y:auto;animation:cardEntrance .3s cubic-bezier(0.34,1.56,0.64,1) both}
+#video-popup-onboarding-overlay .fullscreen-popup-card{padding-top:60px}
+#video-slot-onboarding{height:min(62vh,520px,calc(88vh - 90px));overflow:auto;overscroll-behavior:contain}
+#video-slot-onboarding .native-film-help:not(:has(>button:not([hidden]))){min-height:0;padding:0}
+#video-slot-onboarding .native-film-start{font-size:16px;min-height:48px;padding:12px 16px;max-width:calc(100% - 24px);border-radius:16px}
+#video-slot-onboarding .native-film-fullscreen{right:6px}
+#video-slot-onboarding .intro-video-status{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;min-height:100%;padding:16px;text-align:center;color:#fff;line-height:1.45}
+#video-slot-onboarding .intro-video-status button{position:static;transform:none;max-width:100%}
+#video-slot-onboarding .intro-video-status button::before{display:none}
 .fullscreen-popup-close{position:absolute;top:10px;right:10px;z-index:2}
 /* Шеринг рядом с крестиком: 36px кнопка плюс 10px зазор = 56px от края */
 .fullscreen-popup-share{position:absolute;top:10px;right:56px;z-index:2}
@@ -12867,7 +12875,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 
 <div class="fullscreen-popup-overlay" id="video-popup-onboarding-overlay" onclick="if(event.target===this) closeVideoPopup('onboarding')">
   <div class="fullscreen-popup-card">
-    <button class="icon-btn fullscreen-popup-close" onclick="closeVideoPopup('onboarding')">✕</button>
+    <button class="icon-btn fullscreen-popup-close" aria-label="Закрыть видео" onclick="closeVideoPopup('onboarding')">✕</button>
     <div class="video-embed-player" id="video-slot-onboarding"></div>
   </div>
 </div>
@@ -17993,7 +18001,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Продолжение бонуса';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Видео знакомства';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -23155,6 +23163,9 @@ const APP_TEXTS = {
   'film.other_server': {c:'Первый экран',l:'Помощь с видео',w:'Свой плеер',i:true,t:'Попробовать другой сервер'},
   'film.low': {c:'Первый экран',l:'Помощь с видео',w:'Свой плеер',i:true,t:'Включить 360p'},
   'film.auto': {c:'Первый экран',l:'Помощь с видео',w:'Свой плеер',i:true,t:'Автоматическое качество'},
+  'guide.watch': {c:'Знакомство',l:'Запуск обзора',w:'Видео',i:true,t:'Смотреть обзор'},
+  'guide.wait': {c:'Знакомство',l:'Загрузка обзора',w:'Видео',i:true,t:'Загружаем видео…'},
+  'guide.retry': {c:'Знакомство',l:'Повтор загрузки обзора',w:'Видео',i:true,t:'Видео пока не загрузилось'},
   'film.try_again': {c:'Первый экран',l:'Помощь с видео',w:'Свой плеер',i:true,t:'Попробовать ещё раз'},
   'film.start': {c:'Первый экран',l:'Запуск фильма',w:'Свой плеер',i:true,t:'Смотреть фильм'},
   'film.resume': {c:'Первый экран',l:'Продолжение фильма',w:'Свой плеер',i:true,t:'Продолжить'},
@@ -36813,24 +36824,26 @@ function funnelToLogin(){
    не делят общий конфиг (см. комментарий у предзагрузки), а заодно не грузят
    чужое окружение, пока их никто не смотрит */
 const VIDEO_POPUP_CODES = { sales: 'd9uzmOdM' };
-let onboardingPopupPlayer=null, onboardingPopupGeneration=0;
+let onboardingReturnOwner=null, onboardingPopupPlayer=null, onboardingPopupGeneration=0;
 
 async function videoPopupMount(which){
   if(which==='onboarding'){
     if(onboardingPopupPlayer)return;
     const slot=document.getElementById('video-slot-onboarding');
     const generation=++onboardingPopupGeneration;
-    slot.textContent=t('film.boot');
+    const viewer=telegramId;
+    const status=document.createElement('div');status.className='intro-video-status';status.setAttribute('role','status');
+    status.textContent=t('guide.wait');slot.replaceChildren(status);
     try{
       const manifest=await apiRequest(`${API_URL}/media/onboarding`,{},7000);
-      if(generation!==onboardingPopupGeneration)return;
-      onboardingPopupPlayer=new ClubFilmPlayer(slot,{sources:manifest.sources,expiresIn:manifest.expires_in,text:t,
-        refreshSources:()=>apiRequest(`${API_URL}/media/onboarding`,{},7000),onEvent:event=>window.ClubIntroduction?.videoProgress(event)});
+      if(generation!==onboardingPopupGeneration||viewer!==telegramId||!isMember)return;
+      onboardingPopupPlayer=new ClubFilmPlayer(slot,{sources:manifest.sources,expiresIn:manifest.expires_in,text:k=>k==='film.start'?t('guide.watch'):k==='funnel.title'?'Как пользоваться клубом':t(k),
+        refreshSources:()=>apiRequest(`${API_URL}/media/onboarding`,{},7000),onEvent:event=>viewer===telegramId&&window.ClubIntroduction?.videoProgress(event)});
     }catch(e){
-      if(generation!==onboardingPopupGeneration)return;
-      slot.textContent=t('film.unavailable');
+      if(generation!==onboardingPopupGeneration||viewer!==telegramId||!isMember)return;
+      status.textContent=t('guide.retry');
       const retry=document.createElement('button');retry.className='native-film-start';retry.textContent=t('film.try_again');
-      retry.onclick=()=>videoPopupMount('onboarding');slot.appendChild(retry);
+      retry.onclick=()=>videoPopupMount('onboarding');status.appendChild(retry);
     }
     return;
   }
@@ -36872,8 +36885,9 @@ function filmWidgetOpen(){
   else openVideoPopup('sales');
 }
 
-function openVideoPopup(which){
+function openVideoPopup(which,fromSteps=false){
   if(which==='onboarding' && !isMember)return openHowToUsePopup();
+  if(which==='onboarding')onboardingReturnOwner=fromSteps?telegramId:null;
   videoPopupMount(which);
   document.getElementById(`video-popup-${which}-overlay`).classList.add('open');
   /* Бар сам не узнает, что поверх него лег плеер — толкаем перерисовку */
@@ -36884,6 +36898,10 @@ function openVideoPopup(which){
 function closeVideoPopup(which){
   document.getElementById(`video-popup-${which}-overlay`).classList.remove('open');
   videoPopupUnmount(which);
+  if(which==='onboarding'){
+    const owner=onboardingReturnOwner;onboardingReturnOwner=null;
+    if(owner&&owner===telegramId&&isMember&&window.ClubIntroduction?.active())window.ClubIntroduction.steps();
+  }
   stopVideoHeartbeat();
   if (typeof renderLevelCard === 'function') renderLevelCard();
 }
@@ -49899,11 +49917,21 @@ window.ClubIntroduction = (function(){
     if(plan>=0&&home>=0&&plan>home){const item=ordered.splice(plan,1)[0];ordered.splice(home,0,item);}
     return ordered;
   }
-  async function videoProgress(event){
-    if(!active()||!['time','stop'].includes(event?.method)||!Number.isFinite(event.duration)||event.duration<=0||event.time/event.duration<.95)return;
+  // Retry only on an explicit return to the checklist. Never poll on timeupdate.
+  const failedVideoReceipts=new Set();
+  async function videoProgress(event,retry=false){
+    if(!active()||!telegramId)return;
+    if(!retry&&(!['time','stop'].includes(event?.method)||!Number.isFinite(event.time)||!Number.isFinite(event.duration)||event.duration<=0||event.time/event.duration<.95))return;
     const step=state.steps.find(s=>videoStep(s)&&!s.done);if(!step)return;
-    const receipt=String(telegramId)+':'+step.id;if(videoReceipts.has(receipt))return;videoReceipts.add(receipt);
-    try{state=await ciApi('/complete',{step_id:step.id,platform:nbPlatform()});ciRender();}catch(e){}
+    const owner=telegramId,receipt=String(owner)+':'+step.id;
+    if(videoReceipts.has(receipt)||retry!==failedVideoReceipts.has(receipt))return;
+    videoReceipts.add(receipt);
+    try{
+      const updated=await ciApi('/complete',{step_id:step.id,platform:nbPlatform()});
+      failedVideoReceipts.delete(receipt);
+      if(owner===telegramId&&active()){state=updated;ciRender();}
+    }catch(e){failedVideoReceipts.add(receipt);}
+    finally{videoReceipts.delete(receipt);}
   }
 
   async function ciApi(path,body){return apiRequest(API_URL+'/introduction'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{},25000);}
@@ -49967,6 +49995,7 @@ window.ClubIntroduction = (function(){
   }
   async function steps(){
     if(!active()&&!await ciLoad())return;
+    if(failedVideoReceipts.size)void videoProgress(null,true);
     const ordered=orderedSteps();
     shownStepSignature=ordered.map(s=>s.id+':'+s.done).join('|');
     const next=ordered.find(s=>!s.done);
@@ -49983,7 +50012,7 @@ window.ClubIntroduction = (function(){
   }
   async function doStep(id){
     const s=state.steps.find(x=>x.id===id);if(!s)return;
-    if(videoStep(s)){ciClose();openVideoPopup('onboarding');return;}
+    if(videoStep(s)){ciClose();openVideoPopup('onboarding',true);return;}
     if(s.action==='first')return ciStart();
     if(s.action==='profile')return profile();
     if(s.action==='game'){ciClose();openQuiz(false,'member');return;}

@@ -16,11 +16,21 @@ window.ClubIntroduction = (function(){
     if(plan>=0&&home>=0&&plan>home){const item=ordered.splice(plan,1)[0];ordered.splice(home,0,item);}
     return ordered;
   }
-  async function videoProgress(event){
-    if(!active()||!['time','stop'].includes(event?.method)||!Number.isFinite(event.duration)||event.duration<=0||event.time/event.duration<.95)return;
+  // Retry only on an explicit return to the checklist. Never poll on timeupdate.
+  const failedVideoReceipts=new Set();
+  async function videoProgress(event,retry=false){
+    if(!active()||!telegramId)return;
+    if(!retry&&(!['time','stop'].includes(event?.method)||!Number.isFinite(event.time)||!Number.isFinite(event.duration)||event.duration<=0||event.time/event.duration<.95))return;
     const step=state.steps.find(s=>videoStep(s)&&!s.done);if(!step)return;
-    const receipt=String(telegramId)+':'+step.id;if(videoReceipts.has(receipt))return;videoReceipts.add(receipt);
-    try{state=await ciApi('/complete',{step_id:step.id,platform:nbPlatform()});ciRender();}catch(e){}
+    const owner=telegramId,receipt=String(owner)+':'+step.id;
+    if(videoReceipts.has(receipt)||retry!==failedVideoReceipts.has(receipt))return;
+    videoReceipts.add(receipt);
+    try{
+      const updated=await ciApi('/complete',{step_id:step.id,platform:nbPlatform()});
+      failedVideoReceipts.delete(receipt);
+      if(owner===telegramId&&active()){state=updated;ciRender();}
+    }catch(e){failedVideoReceipts.add(receipt);}
+    finally{videoReceipts.delete(receipt);}
   }
 
   async function ciApi(path,body){return apiRequest(API_URL+'/introduction'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{},25000);}
@@ -80,6 +90,7 @@ window.ClubIntroduction = (function(){
   }
   async function steps(){
     if(!active()&&!await ciLoad())return;
+    if(failedVideoReceipts.size)void videoProgress(null,true);
     const ordered=orderedSteps();
     shownStepSignature=ordered.map(s=>s.id+':'+s.done).join('|');
     const next=ordered.find(s=>!s.done);
@@ -96,7 +107,7 @@ window.ClubIntroduction = (function(){
   }
   async function doStep(id){
     const s=state.steps.find(x=>x.id===id);if(!s)return;
-    if(videoStep(s)){ciClose();openVideoPopup('onboarding');return;}
+    if(videoStep(s)){ciClose();openVideoPopup('onboarding',true);return;}
     if(s.action==='first')return ciStart();
     if(s.action==='profile')return profile();
     if(s.action==='game'){ciClose();openQuiz(false,'member');return;}

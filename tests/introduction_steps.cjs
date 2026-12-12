@@ -7,10 +7,29 @@ function fixture(source){
  let state={active:true,points:25,percent:0,steps};let fail=false;
  const c={window:null,isMember:true,telegramId:1,API_URL:'https://mock',points:25,sessionFirstMemberOpen:false,localStorage:{getItem:()=>null,setItem(){}},document:{body:{classList:{toggle(){}}},getElementById:node,querySelector:s=>s==='#ci-overlay .ci-sheet'?node('sheet'):null,querySelectorAll:()=>[],addEventListener:(k,fn)=>events[k]=fn},addEventListener(){},requestAnimationFrame:fn=>fn(),renderLevelCard(){},nbPlatform:()=> 'tg',openVideoPopup:k=>calls.push(['video',k]),nbDoStep:k=>calls.push(['join',k]),apiRequest:async(url,opts)=>{if(url.endsWith('/complete')){calls.push(['complete',JSON.parse(opts.body)]);if(fail)throw Error('offline');state={...state,percent:17,steps:state.steps.map(s=>s.id==='onboarding_video'?{...s,done:true}:s)}}return structuredClone(state)}};c.window=c;vm.createContext(c);
  vm.runInContext(source==='external'?fs.readFileSync(path.join(root,'introduction.js'),'utf8'):html.match(/<script id="introduction-module">([\s\S]*?)<\/script>/)[1],c);
- return{c,node,calls,setState:s=>state=s,getState:()=>state,fail:()=>fail=true,click:id=>events.click({target:{closest:()=>({dataset:{ci:'step',id}})}})};
+ return{c,node,calls,setState:s=>state=s,getState:()=>state,fail:(value=true)=>fail=value,click:id=>events.click({target:{closest:()=>({dataset:{ci:'step',id}})}})};
 }
 for(const source of ['external','inline']){
  test(source+': pending channel/chat precede video; joined rows disappear; 15% is display only',async()=>{const f=fixture(source);await f.c.ClubIntroduction.load();assert.match(f.node('ci-progress').innerHTML,/15%/);assert.equal(f.c.points,25);await f.c.ClubIntroduction.steps();let body=f.node('ci-body').innerHTML;const ids=[...body.matchAll(/data-id="([^"]+)"/g)].map(x=>x[1]);assert.deepEqual(ids,['channel','chat','onboarding_video','first','plan','home']);f.setState({...f.getState(),percent:100/3,steps:f.getState().steps.map(s=>['channel','chat'].includes(s.action)?{...s,done:true}:s)});await f.c.ClubIntroduction.load();await f.c.ClubIntroduction.steps();body=f.node('ci-body').innerHTML;assert(!body.includes('data-id="channel"'));assert(!body.includes('data-id="chat"'));assert(body.indexOf('data-id="onboarding_video"')<body.indexOf('data-id="first"'));f.click('onboarding_video');assert.deepEqual(f.calls,[['video','onboarding']]);assert.equal(f.node('ci-overlay').hidden,true);});
  test(source+': video completion requires playback evidence and sends one zero-reward receipt',async()=>{const f=fixture(source);await f.c.ClubIntroduction.load();for(const e of [{method:'play',time:100,duration:100},{method:'time',time:5,duration:100},{method:'time',time:99,duration:Infinity}])await f.c.ClubIntroduction.videoProgress(e);assert.equal(f.calls.length,0);await Promise.all(Array.from({length:20},()=>f.c.ClubIntroduction.videoProgress({method:'time',time:96,duration:100})));assert.equal(f.calls.length,1);assert.equal(f.calls[0][1].step_id,'onboarding_video');assert.equal(f.c.points,25);});
  test(source+': failed video receipt never creates a request loop or blocks playback',async()=>{const f=fixture(source);f.fail();await f.c.ClubIntroduction.load();for(let i=0;i<20;i++)await f.c.ClubIntroduction.videoProgress({method:'time',time:99,duration:100});assert.equal(f.calls.length,1);});
+
+ test(source+': failed completion retries on return, once, without another viewing',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   await intro.load();
+   await intro.videoProgress({method:'time',duration:100});
+   assert.equal(f.calls.length,0);
+   f.fail();await intro.videoProgress({method:'stop',time:100,duration:100});
+   f.fail(false);await Promise.all([intro.steps(),intro.steps()]);await flush();
+   assert.equal(f.calls.length,2);
+   assert(f.getState().steps.find(s=>s.id==='onboarding_video').done);
+   await intro.steps();assert.equal(f.calls.length,2);
+ });
+ test(source+': account switch never replays the prior viewer receipt',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   await intro.load();f.fail();
+   await intro.videoProgress({method:'time',time:98,duration:100});
+   f.c.telegramId=99;f.fail(false);await intro.load();await intro.steps();await flush();
+   assert.equal(f.calls.length,1);
+ });
 }
