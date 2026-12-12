@@ -1,7 +1,7 @@
 /* Public player for reviewed lesson quizzes; answers and ownership stay server-side. */
 let kqCatalog=null,kqAttempt=null,kqQuiz=null,kqSelected=[],kqBusy=false,kqScreen='list';
 let kqViewEpoch=0;
-function kqLeave(){kqViewEpoch++;kqBusy=false;document.documentElement.removeAttribute('data-kq-playing');}
+function kqLeave(){if(kqLectureDialog?.open)kqLectureDialog.close();kqViewEpoch++;kqBusy=false;document.documentElement.removeAttribute('data-kq-playing');}
 function kqCurrent(epoch){return epoch===kqViewEpoch&&!kqPanel().hidden&&document.getElementById('view-games')?.classList.contains('active');}
 const KQ_LOCK='<svg width="18" height="20" viewBox="0 0 20 22" fill="none" aria-hidden="true"><rect x="3" y="9" width="14" height="11" rx="3" stroke="currentColor"/><path d="M6 9V6a4 4 0 0 1 8 0v3" stroke="currentColor"/></svg>';
 function kqSetScreen(screen){kqScreen=screen;document.documentElement.dataset.kqScreen=screen;kqHeaderSync()}
@@ -36,7 +36,7 @@ function kqList(){
  gameProgressSync();
 }
 async function kqBuy(){if(kqBusy)return;kqBusy=true;try{const access=await kqAPI('/access/buy',{});points=access.points;renderLevelCard();await kqOpen();showToast('Квизы открыты до конца подписки')}catch(e){showToast(e.message||'Не удалось открыть доступ')}finally{kqBusy=false}}
-function kqIntro(id){kqLeave();document.documentElement.removeAttribute('data-kq-playing');ggToTop();const q=kqCatalog.quizzes.find(q=>q.id===id);if(!q)return;if(!kqCatalog.access.allowed&&!gameInviteQuiz()){kqList();return}kqQuiz=q;kqStreamKey=q.stream_key||'';document.querySelector('.kq-categories').hidden=true;kqSetScreen('intro');kqPanel().innerHTML='<button class="lec-link-btn kq-local-back" onclick="kqReturnToStream()">← К занятиям</button><h2>'+escapeHtml(q.title)+'</h2><p class="kq-rules">'+escapeHtml(q.rules)+'</p><p class="kq-stats">'+q.question_count+' вопросов · Для прохождения '+q.pass_percent+'%</p>'+(q.progress_percent>0?'<p class="kq-muted">Новая попытка начнётся с первого вопроса. Лучший результат сохранится.</p>':'')+'<button class="lec-link-btn access-btn" onclick="kqStart()">Начать</button>'+kqLectureButton()+kqResultLink();try{Telegram.WebApp.BackButton.show()}catch(e){}}
+function kqIntro(id){kqLeave();document.documentElement.removeAttribute('data-kq-playing');ggToTop();const q=kqCatalog.quizzes.find(q=>q.id===id);if(!q)return;if(!kqCatalog.access.allowed&&!gameInviteQuiz()){kqList();return}kqQuiz=q;kqStreamKey=q.stream_key||'';document.querySelector('.kq-categories').hidden=true;kqSetScreen('intro');kqPanel().innerHTML='<button class="lec-link-btn kq-local-back" onclick="kqReturnToStream()">← К занятиям</button><h2>'+escapeHtml(q.title)+'</h2><p class="kq-rules">'+escapeHtml(q.rules)+'</p><p class="kq-stats">'+q.question_count+' вопросов · Для прохождения '+q.pass_percent+'%</p>'+(q.progress_percent>0?'<p class="kq-muted">Новая попытка начнётся с первого вопроса. Лучший результат сохранится.</p>':'')+'<div class="kq-intro-actions"><button class="lec-link-btn access-btn" onclick="kqStart()">Начать</button>'+kqLectureButton()+'</div>'+kqResultLink();try{Telegram.WebApp.BackButton.show()}catch(e){}}
 async function kqStart(){if(kqBusy)return;const epoch=kqViewEpoch;kqBusy=true;try{const attempt=await kqAPI('/'+kqQuiz.id+'/start',{});if(!kqCurrent(epoch))return;kqAttempt=attempt;kqQuiz.new=false;kqDots();kqRenderQuestion()}catch(e){if(kqCurrent(epoch))showToast(e.message||'Квиз недоступен')}finally{if(epoch===kqViewEpoch)kqBusy=false}}
 function kqRenderQuestion(){if(kqAttempt.finished){kqFinish();return}kqSetScreen('question');document.documentElement.setAttribute('data-kq-playing','');kqSelected=[];const q=kqAttempt.question;kqPanel().innerHTML='<div class="kq-progress" role="progressbar" aria-valuenow="'+kqAttempt.index+'" aria-valuemin="0" aria-valuemax="'+kqAttempt.total+'"><span style="width:'+Math.round(kqAttempt.index/kqAttempt.total*100)+'%"></span></div><p class="kq-muted">Вопрос '+(kqAttempt.index+1)+' из '+kqAttempt.total+' · '+(q.multiple?'Выбери все правильные ответы':'Один правильный ответ')+'</p><h2>'+escapeHtml(q.text)+'</h2>'+(q.image_url?'<img class="kq-image" src="'+escapeHtml(q.image_url)+'" alt="Иллюстрация к вопросу">':'')+'<div class="kq-options">'+q.options.map((o,i)=>'<button type="button" aria-pressed="false" data-kq-option="'+i+'" onclick="kqSelect('+i+')">'+escapeHtml(o)+'</button>').join('')+'</div><button class="lec-link-btn access-btn" id="kq-answer" onclick="kqAnswer()" disabled>Ответить</button><div id="kq-feedback" aria-live="polite"></div>'+kqResultLink();ggToTop()}
 function kqSelect(i){if(kqBusy||kqScreen!=='question')return;if(kqAttempt.question.multiple){kqSelected=kqSelected.includes(i)?kqSelected.filter(x=>x!==i):[...kqSelected,i]}else kqSelected=[i];kqPanel().querySelectorAll('[data-kq-option]').forEach(b=>b.setAttribute('aria-pressed',kqSelected.includes(Number(b.dataset.kqOption))));document.getElementById('kq-answer').disabled=!kqSelected.length}
@@ -46,7 +46,7 @@ function kqFinish(){
  const a=kqAttempt;kqRememberAttempt();kqLastResults[kqQuiz.id]=a.attempt_id;if(a.passed)kqQuiz.completed=true;
  const next=a.next_quiz_id&&a.next_lesson;
  const message=!a.passed?'Спасибки за игру, если кайф набрать соточку, смотри лекцию с ответами':next?'Вот это красота! Поздравляю, квиз пройден, го следующий? Или сначала посмотришь урок?':'Вот это красота! Поздравляю, квиз пройден! Следующие квизы мы пока пишем, приходи попозже';
- const actions=!a.passed?(a.lecture_slug?'<button class="lec-link-btn access-btn" onclick="kqWatchLecture()">Смотреть</button>':''):next?'<button class="lec-link-btn access-btn" onclick="openKnowledgeQuiz('+jsArg(a.next_quiz_id)+')">Сразу квиз!</button><button class="lec-link-btn" onclick="openLectureByKey('+jsArg(a.next_lesson.slug)+')">Сначала подготовлюсь</button>':'';
+ const actions=!a.passed?(a.lecture_slug?'<button class="lec-link-btn access-btn" onclick="kqWatchLecture()">Смотреть</button>':''):next?'<button class="lec-link-btn access-btn" onclick="openKnowledgeQuiz('+jsArg(a.next_quiz_id)+')">Сразу квиз!</button><button class="lec-link-btn" onclick="kqWatchLecture('+jsArg(a.next_lesson.slug)+')">Сначала подготовлюсь</button>':'';
  kqPanel().innerHTML='<div class="kq-result-score">'+(a.score100??Math.round(a.correct_count/a.total*100))+'<span>из 100</span></div><p class="kq-result-message">'+escapeHtml(message)+'</p><p class="kq-muted">Правильных ответов: '+a.correct_count+' из '+a.total+'</p><div class="kq-result-actions">'+actions+'</div>'+kqResultLink()+'<div class="kq-result-secondary"><button class="kq-breadcrumb" onclick="kqStart()">Пройти ещё раз</button><button class="kq-breadcrumb" onclick="kqOpen()">К списку квизов</button></div>';
  if(a.awarded&&!a.displayedReward){a.displayedReward=true;points+=a.awarded;renderLevelCard()}
 }
@@ -126,7 +126,66 @@ function kqRememberAttempt(){
 
 // Route through the normal library access gate; no direct media URL or access grant.
 function kqLectureButton(){return kqQuiz?.lecture_slug?'<button class="lec-link-btn" onclick="kqWatchLecture()">Посмотреть занятие</button>':''}
-function kqWatchLecture(){if(kqQuiz?.lecture_slug)return openLectureByKey(kqQuiz.lecture_slug)}
+let kqLectureDialog=null,kqLectureItems=[];
+async function kqWatchLecture(slug){
+ const key=slug||(kqScreen==='result'&&kqAttempt?.lecture_slug)||kqQuiz?.lecture_slug;
+ if(!key||kqBusy)return;
+ // Keep the existing guest preview, consent and tour routes.
+ if(typeof isMember==='undefined'||!isMember||tourActive||!window.HTMLDialogElement)return openLectureByKey(key);
+ const epoch=kqViewEpoch;
+ if(!ensureBotAccess(()=>{if(kqCurrent(epoch))kqWatchLecture(key)}))return;
+ if(kqLectureDialog?.open)return;
+ const dialog=document.createElement('dialog');
+ kqLectureDialog=dialog;
+ dialog.id='kq-lecture';
+ dialog.className='center-modal';
+ dialog.setAttribute('aria-labelledby','kq-lecture-title');
+ dialog.innerHTML='<div class="ui-dialog-heading"><h2 id="kq-lecture-title">Занятие</h2><button class="ui-close-control" aria-label="Закрыть" autofocus><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div role="status">Загружаем занятие…</div>';
+ const body=dialog.lastElementChild,controller=new AbortController();
+ dialog.querySelector('button').onclick=()=>dialog.close();
+ dialog.onclick=e=>{
+  if(e.target!==dialog)return;
+  const r=dialog.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+ };
+ dialog.onclose=()=>{controller.abort();dialog.remove();if(kqLectureDialog===dialog)kqLectureDialog=null};
+ document.body.append(dialog);
+ dialog.showModal();
+ const active=()=>dialog.open&&dialog===kqLectureDialog&&kqCurrent(epoch);
+ try{
+  let l=allLectures.find(item=>item.slug===key);
+  if(!l||l.recording_access===false||(!l.link&&!l.link_vk)){
+   l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(key),{signal:controller.signal},10000);
+  }
+  if(!active())return;
+  if(!l||l.slug!==key||!l.title)throw Error('missing');
+  if(!isMember||l.recording_access===false){dialog.close();return openLectureByKey(key)}
+  kqLectureItems=[l];
+  dialog.querySelector('h2').textContent=l.title;
+  body.replaceChildren();
+  const links=document.createElement('div');
+  links.className='lec-links';
+  function action(label,run){
+   const button=document.createElement('button');
+   button.className='lec-link-btn';button.textContent=label;
+   button.onclick=()=>{if(active()){dialog.close();run()}};
+   links.append(button);
+  }
+  if(l.link)action('Смотреть в ТГ',()=>openLectureLink(0,'tg','quiz-lesson'));
+  if(l.link_vk)action('Смотреть в VK',()=>openLectureLink(0,'vk','quiz-lesson'));
+  if(l.has_audio||l.audio_url)action('Слушать',()=>playLecture(0,'quiz-lesson'));
+  if(l.key_insights?.length)action('Главные идеи',()=>openInsightsModal(0,'quiz-lesson'));
+  if(!links.childElementCount)throw Error('empty');
+  body.append(links);
+  if(l.description){
+   const desc=document.createElement('p');desc.textContent=l.description;body.append(desc);
+  }
+ }catch(e){
+  if(!active())return;
+  body.innerHTML='<p>Не удалось открыть занятие.</p><div class="lec-links"><button class="lec-link-btn">Попробовать ещё раз</button></div>';
+  body.querySelector('button').onclick=()=>{dialog.close();kqWatchLecture(key)};
+ }
+}
 
 let kqGuestToken='',kqSessionFlight=null,kqSessionIdentity=null,kqLastResults={};
 try{kqGuestToken=localStorage.getItem('club_quiz_guest_v1')||''}catch(e){}
