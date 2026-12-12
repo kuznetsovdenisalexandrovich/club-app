@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v805 -->
+<!-- FILE_VERSION: index-v822 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v821';
+window.CLUB_BUILD_ID = 'app-v822';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4825,6 +4825,13 @@ body.onboarding-bar-visible header{margin-bottom:106px}
 /* ── Карточки пантеона ── */
 .pack-banner{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,rgba(232,97,74,.18),rgba(232,97,74,.05));
   border:1px solid var(--warm);border-radius:16px;padding:16px;margin-bottom:14px;cursor:pointer;position:relative}
+#raffle-block .pack-banner{cursor:default;align-items:flex-start}
+#raffle-block .pack-banner>div:last-child{flex:1;min-width:0;overflow-wrap:anywhere;display:grid;gap:14px}
+#raffle-block .pack-banner-sub,#raffle-block .sm-hint,#raffle-block button{margin:0}
+#raffle-block .pack-banner-icon{color:var(--warm)}
+#raffle-block img{flex:none}
+#raffle-block button{min-height:44px;color:var(--text);border-color:var(--warm);white-space:normal}
+#raffle-block button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 .pack-banner-dot{position:absolute;top:12px;right:12px;width:9px;height:9px;border-radius:50%;background:var(--warm);
   box-shadow:0 0 0 0 rgba(232,97,74,.6);animation:packPulse 2s infinite}
 @keyframes packPulse{0%{box-shadow:0 0 0 0 rgba(232,97,74,.55)}70%{box-shadow:0 0 0 11px rgba(232,97,74,0)}100%{box-shadow:0 0 0 0 rgba(232,97,74,0)}}
@@ -17915,7 +17922,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 11.12.2026 Диагностика запуска';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Розыгрыш';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -20047,6 +20054,7 @@ async function loadProfileData() {
     window.ClubAccessDiagnostics?.record('profile',!u.found?'not_found':isPaused?'paused':isMember?'member':'nonmember',{observed_id:telegramId,found:u.found,member:!!u.is_member,paused:!!u.paused});
     pausedUntil=u.paused_until||'';
     markProfileReady();
+    if (typeof syncRaffleProfile === 'function') syncRaffleProfile();
     if(typeof u.found==='boolean'&&window.ClubAppRescue)ClubAppRescue.mark('profile');
     if(u.found&&!profileVisitsStarted.has(String(telegramId))){
       const visitId=String(telegramId);profileVisitsStarted.add(visitId);
@@ -43040,27 +43048,50 @@ function specialShelfHtml(owned, newKeys){
 
 let raffleCurrent = null;
 let raffleLast    = null;
+let raffleRead = 0, raffleOwner = null, rafflePending = null;
+
+// A restored web session may learn its ID after the public home feed.
+function syncRaffleProfile(){
+  if (!raffleCurrent) return;
+  if (raffleOwner !== telegramId){ loadRaffle(); return; }
+  renderRaffleBlock();
+}
 
 async function loadRaffle(){
+  const read = ++raffleRead, owner = telegramId;
+  if (raffleOwner !== owner){
+    raffleCurrent = raffleLast = null;
+    raffleOwner = owner;
+    renderRaffleBlock();
+  }
   try {
     const url = telegramId
       ? `${API_URL}/raffles/current?telegram_id=${telegramId}`
       : `${API_URL}/raffles/current`;
     const d = await apiRequest(url, {}, 10000);
+    if (read !== raffleRead || !d || !('current' in d)) return;
+    if (owner !== telegramId && (owner || d.current)) return loadRaffle();
+    if (d.current && d.current.key === raffleCurrent?.key && raffleCurrent?.registered) d.current.registered = true;
     raffleCurrent = d.current || null;
     raffleLast    = d.last || null;
-  } catch(e){ raffleCurrent = null; raffleLast = null; }
+  } catch(e){ return; }
   renderRaffleBlock();
 }
 
+// The API serializes datetime.utcnow() without a zone.
+function raffleDeadline(iso){
+  if (!iso) return NaN;
+  return Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : iso+'Z');
+}
 function raffleDaysLeft(iso){
-  if (!iso) return '';
-  const ms = new Date(iso).getTime() - Date.now();
-  if (isNaN(ms) || ms <= 0) return 'регистрация закрыта';
-  const days = Math.ceil(ms / 86400000);
-  if (days <= 1) return 'остался последний день';
-  if (days < 5) return 'осталось ' + days + ' дня';
-  return 'осталось ' + days + ' дней';
+  const end = raffleDeadline(iso);
+  if (!Number.isFinite(end)) return '';
+  const days = Math.ceil((end-Date.now())/86400000);
+  if (days <= 0) return 'регистрация закрыта';
+  if (days === 1) return 'остался последний день';
+  const unit = new Intl.PluralRules('ru').select(days);
+  if (unit === 'one') return 'остался ' + days + ' день';
+  return 'осталось ' + days + (unit === 'few' ? ' дня' : ' дней');
 }
 
 function renderRaffleBlock(){
@@ -43074,10 +43105,10 @@ function renderRaffleBlock(){
     if (raffleLast && raffleLast.winner_name){
       el.style.display = '';
       el.innerHTML = '<div class="pack-banner" style="cursor:default">'
-        + '<div class="pack-banner-icon">🏆</div><div>'
+        + '<div class="pack-banner-icon">✦</div><div>'
         + '<div class="pack-banner-title">' + escapeHtml(t('raffle.winner')) + ' '
           + escapeHtml(raffleLast.winner_name) + '</div>'
-        + '<div class="pack-banner-sub">Участников: ' + (raffleLast.participants_count || 0) + '</div>'
+        + '<div class="pack-banner-sub">Записалось: ' + (Number(raffleLast.participants) || 0) + '</div>'
         + '</div></div>';
       return;
     }
@@ -43087,46 +43118,60 @@ function renderRaffleBlock(){
 
   const art = (r.prize && r.prize.image_url)
     ? '<img src="' + escapeHtml(r.prize.image_url) + '" alt="" style="width:52px;aspect-ratio:3/4;object-fit:cover;border-radius:8px;display:block">'
-    : '<div class="pack-banner-icon">🎁</div>';
+    : '<div class="pack-banner-icon">✦</div>';
 
   let action;
   if (r.registered){
     action = '<div class="pack-banner-sub">' + escapeHtml(t('raffle.registered')) + '</div>';
+  } else if (raffleDeadline(r.register_to) <= Date.now()){
+    action = '';
   } else if (!isMember){
     action = '<div class="pack-banner-sub">' + escapeHtml(t('raffle.guest')) + '</div>';
   } else {
-    action = '<button class="lec-link-btn access-btn" style="margin-top:6px" '
-      + 'onclick="event.stopPropagation();registerForRaffle()">' + escapeHtml(t('raffle.cta')) + '</button>';
+    action = '<button class="lec-link-btn access-btn" ' + (rafflePending?.key === r.key ? 'disabled aria-busy="true" ' : '') + ' '
+      + 'onclick="event.stopPropagation();registerForRaffle()">' + escapeHtml(rafflePending?.key === r.key ? 'Записываем…' : t('raffle.cta')) + '</button>';
   }
 
   el.style.display = '';
-  el.innerHTML = '<div class="pack-banner" style="cursor:default;align-items:flex-start">'
+  el.innerHTML = '<div class="pack-banner">'
     + art
     + '<div style="flex:1">'
       + '<div class="pack-banner-title">' + escapeHtml(r.title || t('raffle.title')) + '</div>'
-      + '<div class="pack-banner-sub">' + escapeHtml(r.prize && r.prize.title ? r.prize.title : '')
-        + (r.register_to ? ' · ' + escapeHtml(raffleDaysLeft(r.register_to)) : '') + '</div>'
-      + (r.description ? '<div class="sm-hint" style="margin-top:4px">' + escapeHtml(r.description) + '</div>' : '')
+      + '<div class="pack-banner-sub">' + escapeHtml([r.prize?.title, raffleDaysLeft(r.register_to)].filter(Boolean).join(' · ')) + '</div>'
+      + (r.description ? '<div class="sm-hint">' + escapeHtml(r.description) + '</div>' : '')
       + action
-      + '<div class="sm-hint" style="margin-top:4px;opacity:.7">Записалось: ' + (r.participants || 0) + '</div>'
+      + '<div class="sm-hint">Записалось: ' + (r.participants || 0) + '</div>'
     + '</div></div>';
 }
 
 async function registerForRaffle(){
-  if (!raffleCurrent) return;
-  if (!telegramId || !isMember){ openPaywall(); return; }
+  const r = raffleCurrent, owner = telegramId;
+  if (!r || r.registered || rafflePending || raffleOwner !== owner) return;
+  if (raffleDeadline(r.register_to) <= Date.now()){ renderRaffleBlock(); return; }
+  if (!owner || !isMember){ openPaywall(); return; }
+  const active = () => owner === telegramId && raffleCurrent?.key === r.key;
+  rafflePending = r;
+  renderRaffleBlock();
   try {
-    await apiRequest(`${API_URL}/raffles/register`, {
+    const result = await apiRequest(API_URL + '/raffles/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: telegramId, key: raffleCurrent.key })
+      body: JSON.stringify({ telegram_id: owner, key: r.key })
     }, 15000);
-    showToast('Записал(о)сь — удачи');
+    if (!active()) return;
+    if (!result?.registered) throw Error('unconfirmed');
+    raffleCurrent.registered = true;
+    showToast('Ты участвуешь в розыгрыше');
     loadRaffle();
   } catch(e){
-    // Не участник — это не ошибка, а повод предложить вступить
-    if (e && e.status === 402){ openPaywall(); return; }
-    showToast(e.message || 'Не получилось записаться');
+    if (!active()) return;
+    if (e?.status === 402){ openPaywall(); return; }
+    await loadRaffle();
+    if (active() && !raffleCurrent.registered && !(raffleDeadline(raffleCurrent.register_to) <= Date.now()))
+      showToast('Не удалось подтвердить участие. Попробуй ещё раз');
+  } finally {
+    rafflePending = null;
+    if (owner === telegramId) renderRaffleBlock();
   }
 }
 
