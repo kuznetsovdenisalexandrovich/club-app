@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v827 -->
+<!-- FILE_VERSION: index-v828 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v827';
+window.CLUB_BUILD_ID = 'app-v828';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -16639,7 +16639,7 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       if(!v||this.resumePending||v.seeking||v.readyState<2)return false;
       const advancing=v.currentTime>this.position+.02;this.position=v.currentTime;
       if(!advancing||v.paused)return false;
-      this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
+      this.nativeBurstAt=null;this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
       if(!this.diagFrame||this.diagWaiting){this.diagnostic(this.diagWaiting?'recovered':'frame');this.diagWaiting=false;this.diagFrame=true;}
       this.progress();this.emit('time');return true;
     }
@@ -16745,6 +16745,35 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       }catch(e){if(!this.destroyed)this.diagnostic('refresh_failed',{http:Number(e.status)||0,reason:'manifest_failed'});}
       finally{this.refreshing=false;}
       if(!this.destroyed)this.switchSource(false);
+    }
+    // A native HLS stack can reject both hosts and both renditions within
+    // one network interruption. Give the last low stream one spaced retry.
+    retryNativeBurst(){
+      if(!this.options.burstRecovery||!this.wantsPlay||
+         this.engine!=='native'||this.sources[this.index]?.type!=='hls'||this.sources.length<2||
+         this.resumeRetryUsed||document.hidden)return false;
+      const now=Date.now();
+      if(this.diagFrame&&this.quality==='auto')this.nativeBurstAt=now;
+      if(this.nativeBurstAt==null||now-this.nativeBurstAt>1000||this.quality!=='360'||
+         this.failedSources.size!==this.sources.length-1||this.failedSources.has(this.index))return false;
+      this.resumeRetryUsed=true;
+      const generation=this.generation;
+      this.diagnostic('milestone',{reason:'native_burst_wait'});
+      this.status('film.buffering');
+      if(root.MediaSource&&!root.Hls)this.options.burstRecovery().catch(()=>{});
+      clearTimeout(this.timer);
+      const retry=setTimeout(()=>{
+        if(this.timer!==retry||this.destroyed||generation!==this.generation)return;
+        this.timer=null;
+        if(!this.wantsPlay||document.hidden||this.sampleProgress())return;
+        if(root.Hls?.isSupported()){
+          this.forceHls=true;
+          this.diagnostic('milestone',{reason:'native_to_hls'});
+        }
+        this.switchSource(false,true);
+      },1500);
+      this.timer=retry;
+      return true;
     }
     switchSource(manual,same=false){
       if(this.destroyed||this.refreshing)return;
@@ -16863,6 +16892,7 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
       on('error',()=>{
         const code=v.error&&v.error.code||0;
         this.failure('media_error',{media:code});
+        if(code===4&&this.retryNativeBurst())return;
         // An identical bitstream on another host does not repair decoding.
         // Try the separately encoded low rendition once, including a failed
         // paused resume. Preserve play intent: preloading must not autoplay.
@@ -17963,7 +17993,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Экспорт карточек';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Восстановление бонусного видео';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -29811,6 +29841,7 @@ async function playNativeBonus(bonusKey, itemKey, it){
     const saved=window.ClubMaterialHistory?.get('bonus',bonusKey+':'+itemKey);
     if(saved)position=saved.completed?0:saved.position;
     bonusNativePlayer = new ClubFilmPlayer(slot, {
+      burstRecovery:()=>filmEngineReady(true),
       adaptiveRecovery:true,
       sources:results[1].sources, position:position, text:key=>key==='film.start'?'Смотреть видео':key==='funnel.title'?(it.title||'Видео мастер-класса'):t(key), expiresIn:results[1].expires_in,
       onBotFallback:canWatchVideoInBot()?()=>watchVideoInBot(bonusKey,itemKey):null,

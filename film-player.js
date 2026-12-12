@@ -112,7 +112,7 @@
       if(!v||this.resumePending||v.seeking||v.readyState<2)return false;
       const advancing=v.currentTime>this.position+.02;this.position=v.currentTime;
       if(!advancing||v.paused)return false;
-      this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
+      this.nativeBurstAt=null;this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
       if(!this.diagFrame||this.diagWaiting){this.diagnostic(this.diagWaiting?'recovered':'frame');this.diagWaiting=false;this.diagFrame=true;}
       this.progress();this.emit('time');return true;
     }
@@ -218,6 +218,35 @@
       }catch(e){if(!this.destroyed)this.diagnostic('refresh_failed',{http:Number(e.status)||0,reason:'manifest_failed'});}
       finally{this.refreshing=false;}
       if(!this.destroyed)this.switchSource(false);
+    }
+    // A native HLS stack can reject both hosts and both renditions within
+    // one network interruption. Give the last low stream one spaced retry.
+    retryNativeBurst(){
+      if(!this.options.burstRecovery||!this.wantsPlay||
+         this.engine!=='native'||this.sources[this.index]?.type!=='hls'||this.sources.length<2||
+         this.resumeRetryUsed||document.hidden)return false;
+      const now=Date.now();
+      if(this.diagFrame&&this.quality==='auto')this.nativeBurstAt=now;
+      if(this.nativeBurstAt==null||now-this.nativeBurstAt>1000||this.quality!=='360'||
+         this.failedSources.size!==this.sources.length-1||this.failedSources.has(this.index))return false;
+      this.resumeRetryUsed=true;
+      const generation=this.generation;
+      this.diagnostic('milestone',{reason:'native_burst_wait'});
+      this.status('film.buffering');
+      if(root.MediaSource&&!root.Hls)this.options.burstRecovery().catch(()=>{});
+      clearTimeout(this.timer);
+      const retry=setTimeout(()=>{
+        if(this.timer!==retry||this.destroyed||generation!==this.generation)return;
+        this.timer=null;
+        if(!this.wantsPlay||document.hidden||this.sampleProgress())return;
+        if(root.Hls?.isSupported()){
+          this.forceHls=true;
+          this.diagnostic('milestone',{reason:'native_to_hls'});
+        }
+        this.switchSource(false,true);
+      },1500);
+      this.timer=retry;
+      return true;
     }
     switchSource(manual,same=false){
       if(this.destroyed||this.refreshing)return;
@@ -336,6 +365,7 @@
       on('error',()=>{
         const code=v.error&&v.error.code||0;
         this.failure('media_error',{media:code});
+        if(code===4&&this.retryNativeBurst())return;
         // An identical bitstream on another host does not repair decoding.
         // Try the separately encoded low rendition once, including a failed
         // paused resume. Preserve play intent: preloading must not autoplay.
