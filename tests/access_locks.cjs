@@ -22,3 +22,22 @@ test('blocked download never uses stale link or issues network request',async()=
 test('manual grant still uses normal signed VK PDF flow',async()=>{const {c,calls}=context(true,1,true),btn={dataset:{},textContent:'PDF'};await c.downloadPdf('lesson',btn);assert(calls.includes('fetch'));assert.equal(btn.dataset.pdfUrl,'signed');assert.equal(btn.disabled,false);});
 test('onboarding quiz lock clears when tour ends',()=>{const values=[];const c={onbActive:true,document:{querySelector:()=>({classList:{toggle:(name,v)=>values.push(v)}})},showToast:()=>{},t:x=>x};vm.createContext(c);vm.runInContext(fn('onbApplyLocks')+'\n'+fn('onbQuizBlocked'),c);c.onbApplyLocks();assert(c.onbQuizBlocked());c.onbActive=false;c.onbApplyLocks();assert(!c.onbQuizBlocked());assert.deepEqual(values,[true,false]);});
 test('plan glow stays behind only expanded groups and clears prior glows',()=>{let removed=0;const children=[],style={setProperty(){}};const c={document:{getElementById:()=>({querySelectorAll:()=>[{remove:()=>removed++}],appendChild:x=>children.push(x)}),createElement:()=>({style:{...style}})},pfRoots:()=>['root','closed','single'],planDraft:{expanded:['root','single']},pfCluster:k=>k==='alone'?'single':'root',pfPos:{a:{x:0,y:0},b:{x:200,y:80},alone:{x:0,y:0}},pfSizes:{},PF_COLORS:['red']};vm.createContext(c);vm.runInContext(fn('pfGlows'),c);c.pfGlows({list:['a','b','alone'],color:{}});assert.equal(removed,1);assert.equal(children.length,1);assert.equal(children[0].className,'pf-glow');assert(!children[0].style.transform.includes('NaN'));});
+test('PDF requires delivery confirmation for the requested channel',async()=>{
+ for(const [web,data,expected] of [[true,{},false],[true,{ok:true},false],[false,{},false],[false,{ok:false},false],[false,{ok:true},true]]){
+  const {c}=context(true,3),btn={dataset:{},textContent:'PDF'};
+  c.isInsideVk=()=>false;c.hasRealTg=()=>!web;c.fetch=async()=>({ok:true,json:async()=>data});
+  await c.downloadPdf('lesson',btn);
+  assert.equal(btn.textContent,expected?'lib.pdf_sent_tg':'lib.pdf_retry');
+  assert.equal(btn.disabled,expected);
+ }
+});
+test('failed PDF retry never resets a new signed link with a stale timer',async()=>{
+ const {c}=context(true,3),btn={dataset:{},textContent:'PDF'},timers=[];
+ c.setTimeout=(fn,ms)=>timers.push({fn,ms});
+ const ok=c.fetch;c.fetch=async()=>{throw Error('offline')};
+ await c.downloadPdf('lesson',btn);assert.equal(btn.disabled,false);
+ c.fetch=ok;await c.downloadPdf('lesson',btn);
+ for(const timer of timers.filter(x=>x.ms<=3000))timer.fn();
+ assert.equal(btn.textContent,'lib.pdf_open');assert.equal(btn.dataset.pdfUrl,'signed');
+ timers.find(x=>x.ms>3000).fn();assert.equal(btn.textContent,'PDF');assert(!btn.dataset.pdfUrl);
+});

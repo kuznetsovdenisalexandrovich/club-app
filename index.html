@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v836 -->
+<!-- FILE_VERSION: index-v837 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v836';
+window.CLUB_BUILD_ID = 'app-v837';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10965,6 +10965,20 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #web-add-home-screen-screen .mark,#web-login-screen .mark{margin-top:14px}
 #web-login-screen p{margin:0;line-height:1.5}
 #web-login-screen #web-login-btn{background:linear-gradient(120deg,#ffab69,#f57839);font-weight:700;color:#30201a;min-height:48px}
+#insights-modal-overlay{padding: max(16px,var(--safe-top,0px),env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom))}
+#insights-modal{max-height:min(86dvh,100%);display:flex;flex-direction:column;padding:18px;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+#insights-modal .center-modal-header{gap:16px;flex:none;margin-bottom:10px}
+#insights-modal-title{min-width:0;line-height:1.35}
+#insights-modal .icon-btn{flex:none}
+#insights-scroll{min-height: min(160px,35dvh);overflow-y:auto;padding:6px 16px 16px;margin:-6px -16px -16px}
+#insights-modal-links{display:flex;flex-wrap:wrap;gap:16px;margin-top:18px}
+#insights-modal-pdf{margin-top:16px}
+#insights-modal .lec-link-btn{min-width:0;min-height:44px;margin:0;padding:10px 6px;white-space:normal;line-height:1.35;font-size:13px;color:var(--text);overflow-wrap:anywhere}
+#insights-modal summary{cursor:pointer;font-size:14px;line-height:1.5;font-weight:600;padding:5px 0}
+#insights-modal summary,#insights-modal .lec-share-btn{color:#ffb47c}
+[data-theme=light] #insights-modal :is(summary,.lec-share-btn){color:#933d16}
+#insights-modal-pdf .access-btn{background:linear-gradient(115deg,#ffa563,#f16c32);color:#28180e}
+#insights-modal :is(button,summary):focus-visible{outline:2px solid var(--warm);outline-offset:3px}
 #web-login-screen #phone-login-input{font-size:18px;min-height:48px;box-sizing:border-box;width:100%}
 #web-login-screen #web-login-consent{display:flex;flex-direction:column;align-items:center;gap:12px;margin:0!important}
 #web-login-screen #web-login-consent button,#web-login-screen #web-login-resend,#web-login-options button,#web-login-options summary{font:inherit;font-size:14px;line-height:1.4;padding:8px 0;min-height:36px;color:var(--text);border:0;background:none;text-decoration:underline;text-underline-offset:3px;cursor:pointer;box-shadow:none;margin:0}
@@ -16169,14 +16183,16 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
 </div>
 
 <div class="center-modal-overlay" id="insights-modal-overlay" onclick="if(event.target===this) closeInsightsModal()">
-  <div class="center-modal" id="insights-modal" style="max-width:420px;max-height:82vh;display:flex;flex-direction:column">
+  <div class="center-modal" id="insights-modal" style="max-width:420px" role="dialog" aria-labelledby="insights-modal-title">
     <div class="center-modal-header">
       <div class="center-modal-title" id="insights-modal-title">Главные идеи</div>
-      <button class="icon-btn" onclick="closeInsightsModal()">✕</button>
+      <button class="icon-btn" aria-label="Закрыть главные идеи" onclick="closeInsightsModal()">✕</button>
     </div>
-    <div id="insights-modal-body" style="overflow-y:auto;flex:1;min-height:0"></div>
-    <div id="insights-modal-links" style="display:flex;flex-wrap:wrap;flex-shrink:0;gap:8px;margin-top:14px"></div>
-  <div id="insights-modal-pdf" style="margin-top:10px"></div>
+    <div id="insights-scroll">
+      <div id="insights-modal-body"></div>
+      <div id="insights-modal-links"></div>
+      <div id="insights-modal-pdf" aria-live="polite"></div>
+    </div>
   </div>
 </div>
 
@@ -24398,6 +24414,7 @@ const APP_TEXTS = {
   'lib.pdf_making': { c:'Библиотека', l:'Кнопка буклета выжимки, пока он готовится', w:'Окно выжимки', i:false, t:'Готовлю…' },
   'lib.pdf_open': { c:'Библиотека', l:'Кнопка буклета во ВКонтакте, когда он готов', w:'Окно выжимки', i:true, t:'Открыть выжимку' },
   'lib.pdf_sent_tg': { c:'Библиотека', l:'Буклет ушёл в Telegram-бота', w:'Окно выжимки', i:true, t:'Отправлено в Telegram' },
+  'lib.pdf_retry': { c:'Библиотека', l:'Повтор запроса PDF', w:'Окно выжимки', i:true, t:'Повторить запрос PDF' },
   'lib.pdf_fail': { c:'Библиотека', l:'Буклет не получился', w:'Окно выжимки', i:false, t:'Что-то пошло не так, попробуй позже' },
   'weblink.expired': { c:'Вход', l:'Разовая ссылка в браузер не сработала', w:'Веб-версия, всплывашка', i:true, t:'Ссылка уже открыта или устарела — попроси в боте новую или войди по номеру' },
   /* v410: экран ожидания оплаты и ссылка «после оплаты» из бота */
@@ -33226,18 +33243,18 @@ function openInsightsModal(index, src){
   if (!l || !(l.key_insights||[]).length) return;
   if (isMember) try { nbEvent('lecture', 'открыл выжимку'); } catch(e){}   // v395: выжимка тоже закрывает шаг
 
-  window.ClubMaterialHistory?.stopScroll(document.getElementById('insights-modal-body'));
+  window.ClubMaterialHistory?.stopScroll(document.getElementById('insights-scroll'));
   document.getElementById('insights-modal-title').textContent = l.title;
 
   document.getElementById('insights-modal-body').innerHTML = l.key_insights.map(ins => {
-    const hasPhrase = ins.phrase && ins.phrase.trim();
+    const hasPhrase = String(ins.phrase || '').trim();
     return `
       <div style="padding:14px 0;border-bottom:1px solid var(--line)">
-        <div style="font-size:14px;line-height:1.55;font-weight:600">${ins.insight}</div>
+        <div style="font-size:14px;line-height:1.55;font-weight:600">${escapeHtml(ins.insight)}</div>
         ${hasPhrase ? `
-          <details style="margin-top:8px">
-            <summary style="cursor:pointer;color:var(--warm);font-size:12.5px;font-weight:700">Пример фразы ›</summary>
-            <div style="font-style:italic;color:var(--text-dim);font-size:13px;margin-top:6px;line-height:1.5">${ins.phrase}</div>
+          <details style="margin-top:12px">
+            <summary>Пример фразы</summary>
+            <div style="font-style:italic;color:var(--text-dim);font-size:13px;margin-top:10px;line-height:1.5">${escapeHtml(ins.phrase)}</div>
           </details>` : ''}
       </div>`;
   }).join('');
@@ -33245,12 +33262,12 @@ function openInsightsModal(index, src){
   const links = [];
   if (isMember) {
     // Участник — обычные кнопки видео
-    if (l.link)    links.push(`<button class="lec-link-btn" style="flex:1" onclick="openTgVideo('${l.link}')">Смотреть в ТГ</button>`);
-    if (l.link_vk) links.push(`<button class="lec-link-btn" style="flex:1" onclick="openUrl('${l.link_vk}')">Смотреть в VK</button>`);
+    if (l.link)    links.push(`<button class="lec-link-btn" style="flex:1" onclick="openTgVideo(${jsArg(l.link)})">Смотреть в ТГ</button>`);
+    if (l.link_vk) links.push(`<button class="lec-link-btn" style="flex:1" onclick="openUrl(${jsArg(l.link_vk)})">Смотреть в VK</button>`);
   } else {
     // Демо — кнопки с замком, ведут на paywall
-    if (l.link)    links.push(`<button class="lec-link-btn" style="flex:1;opacity:.55" onclick="openPaywall()">Смотреть в ТГ 🔒</button>`);
-    if (l.link_vk) links.push(`<button class="lec-link-btn" style="flex:1;opacity:.55" onclick="openPaywall()">Смотреть в VK 🔒</button>`);
+    if (l.link)    links.push(`<button class="lec-link-btn" style="flex:1;opacity:.85" onclick="openPaywall()">Видео в ТГ · для участников</button>`);
+    if (l.link_vk) links.push(`<button class="lec-link-btn" style="flex:1;opacity:.85" onclick="openPaywall()">Видео в VK · для участников</button>`);
   }
   /* v463: поделиться выжимкой — та же ссылка `li_` с личным хвостом, что у
      «поделиться» в карточке; друг-гость сразу попадёт в главные мысли */
@@ -33261,7 +33278,7 @@ function openInsightsModal(index, src){
   _renderPdfBtn(l.slug);
 
   document.getElementById('insights-modal-overlay').classList.add('open');
-  window.ClubMaterialHistory?.watchScroll('insights',l.slug,l.title,document.getElementById('insights-modal-body'));
+  window.ClubMaterialHistory?.watchScroll('insights',l.slug,l.title,document.getElementById('insights-scroll'));
 }
 
 function _renderPdfBtn(slug) {
@@ -33273,15 +33290,15 @@ function _renderPdfBtn(slug) {
   const locked = !pdfAccessAllowed();
   if (locked) {
     pdfEl.innerHTML = isMember
-      ? `<button class="lec-link-btn" style="width:100%;opacity:.5;cursor:pointer" onclick="openPdfLockNotice(${pdfLevel})">Скачать выжимку (с ${pdfLevel} уровня)</button>`
-      : '<button class="lec-link-btn" style="width:100%;opacity:.5;cursor:pointer" onclick="openPaywall()">PDF-выжимки — участникам клуба</button>';
+      ? `<button class="lec-link-btn" style="width:100%;opacity:.85;cursor:pointer" onclick="openPdfLockNotice(${pdfLevel})">Скачать выжимку (с ${pdfLevel} уровня)</button>`
+      : '<button class="lec-link-btn" style="width:100%;opacity:.85;cursor:pointer" onclick="openPaywall()">PDF-выжимки — участникам клуба</button>';
   } else {
-    pdfEl.innerHTML = `<button class="lec-link-btn access-btn" style="width:100%" data-slug="${slug}" onclick="downloadPdf('${slug}', this)">Скачать выжимку</button>`;
+    pdfEl.innerHTML = `<button class="lec-link-btn access-btn" style="width:100%" data-slug="${escapeHtml(slug)}" onclick="downloadPdf(this.dataset.slug, this)">Скачать выжимку</button>`;
   }
 }
 
 function closeInsightsModal(){
-  window.ClubMaterialHistory?.stopScroll(document.getElementById('insights-modal-body'));
+  window.ClubMaterialHistory?.stopScroll(document.getElementById('insights-scroll'));
   nurtureOfferCollapsed();
   document.getElementById('insights-modal-overlay').classList.remove('open');
 }
@@ -33308,14 +33325,16 @@ async function downloadPdf(slug, btn){
     return;
   }
   if (btn.dataset.pdfUrl){ openUrl(btn.dataset.pdfUrl); return; }
-  const orig = btn.textContent;
+  if (btn.disabled) return;
+  const orig = btn.dataset.pdfLabel || (btn.dataset.pdfLabel = btn.textContent);
   const viaLink = (typeof isInsideVk === 'function' && isInsideVk()) || !hasRealTg();
   btn.textContent = t('lib.pdf_making') || 'Готовлю…';
   btn.disabled = true;
   try {
     // Используем fetch напрямую чтобы поймать статус-код
-    const url = `${API_URL}/lectures/${slug}/pdf?telegram_id=${telegramId}` + (viaLink ? '&deliver=link' : '') + (window.__nurtureToken?'&nt='+encodeURIComponent(window.__nurtureToken):'');
-    const r = await fetch(url);
+    const url = `${API_URL}/lectures/${encodeURIComponent(slug)}/pdf?telegram_id=${telegramId}` + (viaLink ? '&deliver=link' : '') + (window.__nurtureToken?'&nt='+encodeURIComponent(window.__nurtureToken):'');
+    const signal = window.AbortSignal?.timeout?.(viaLink ? 15000 : 45000);
+    const r = await fetch(url, {signal});
     const data = await r.json().catch(() => ({}));
     if (r.status === 403) {
       btn.textContent = orig;
@@ -33324,19 +33343,20 @@ async function downloadPdf(slug, btn){
       return;
     }
     if (!r.ok) throw new Error(data.detail || `ошибка ${r.status}`);
-    if (data.url){
+    if (data.ok === false) throw new Error('PDF unavailable');
+    if (typeof data.url === 'string' && data.url.trim()){
       btn.dataset.pdfUrl = data.url;
       btn.textContent = t('lib.pdf_open') || 'Открыть выжимку';
       btn.disabled = false;
       setTimeout(function(){ delete btn.dataset.pdfUrl; btn.textContent = orig; }, 25 * 60 * 1000);
       return;
     }
+    if (viaLink || data.ok !== true || data.deliver === 'link') throw new Error('PDF not confirmed');
     btn.textContent = t('lib.pdf_sent_tg') || 'Отправлено в Telegram';
     setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 3000);
   } catch(e) {
-    btn.textContent = t('lib.pdf_fail') || 'Что-то пошло не так, попробуй позже';
+    btn.textContent = t('lib.pdf_retry') || 'Повторить запрос PDF';
     btn.disabled = false;
-    setTimeout(() => { btn.textContent = orig; }, 3000);
   }
 }
 
