@@ -5,7 +5,7 @@ function fixture(active=false,fail=false){
  const ctx={window:{scrollTo(){}},document:{getElementById:id=>id==='view-premium'?view:null,addEventListener(){}},API_URL:'https://test',sessionHeaders:()=>({}),switchView(){},isMember:true,console,
  apiRequest:async(url,opt)=>{calls.push([url,opt.method]);if(url.endsWith('/interest')&&fail)throw Error('offline');return url.endsWith('/goals')?{items:[]}:state;}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../premium.js'),'utf8'),ctx);
- return {api:ctx.window.ClubPremium,calls};
+ return {api:ctx.window.ClubPremium,calls,view};
 }
 const settle=()=>new Promise(r=>setImmediate(r));
 test('opening offer records once without blocking rendering',async()=>{
@@ -23,4 +23,13 @@ test('existing premium does not announce interest',async()=>{
 test('failed notice does not break offer and later opening can retry',async()=>{
  const f=fixture(false,true);await f.api.open();await settle();await f.api.open();await settle();
  assert.equal(f.calls.filter(x=>x[0].endsWith('/interest')).length,2);
+});
+
+test('profile premium links describe benefits without offering a second purchase',async()=>{
+ for(const active of [false,true]){
+  const f=fixture(active);await f.api.open('info');
+  assert.match(f.view.innerHTML,/Оформление и ссылки/);
+  assert.equal(f.view.innerHTML.includes('data-vp="checkout"'),!active);
+  assert(!f.calls.some(([url])=>url.includes('/orders')));
+ }
 });

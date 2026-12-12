@@ -14,12 +14,17 @@ const note='<p class="vp-note">Основная подписка клуба оп
 function vpMount(){if(document.getElementById('view-premium'))return;const el=document.createElement('section');el.id='view-premium';el.className='view';document.getElementById('view-profile').parentNode.append(el);}
 function showError(text){const el=document.getElementById('vp-status');if(el)el.textContent=text;}
 function recordInterest(){
- if(interestRecorded||interestPending||!['offer','checkout'].includes(screen)||state?.profile?.entitled||state?.profile?.active||!document.getElementById('view-premium')?.classList.contains('active'))return;
+ if(interestRecorded||interestPending||!['offer','info','checkout'].includes(screen)||state?.profile?.entitled||state?.profile?.active||!document.getElementById('view-premium')?.classList.contains('active'))return;
  interestPending=api('/interest','POST',{}).then(()=>{interestRecorded=true;}).catch(()=>{}).finally(()=>{interestPending=null;});
 }
+function premiumReturn(){
+ return window.MemberProfiles?.hasPremiumOrigin?.()?'<button type="button" class="mp-premium-back" data-vp="return-profile">Вернуться в профиль</button>':'';
+}
+let premiumRequest=0;
 async function vpOpen(next='offer'){
- vpMount();screen=next;switchView('premium');document.getElementById('view-premium').innerHTML='<div class="card">Загружаю…</div>';
- try{state=await api('/state');if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';if(screen==='goals'){goalState=await api('/goals');goalRevision++;goalLoadedAt=Date.now();}vpRender();}catch(e){document.getElementById('view-premium').innerHTML='<div class="card"><p>'+esc(e.message)+'</p>'+btn('Повторить','reload')+'</div>';}
+ const request=++premiumRequest;
+ vpMount();screen=next;switchView('premium');document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card">Загружаю…</div>';
+ try{const fresh=await api('/state');if(request!==premiumRequest)return;state=fresh;if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';if(screen==='goals'){const goals=await api('/goals');if(request!==premiumRequest)return;goalState=goals;goalRevision++;goalLoadedAt=Date.now();}vpRender();}catch(e){if(request!==premiumRequest)return;document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card"><p>'+(screen==='info'?'Не удалось загрузить информацию о премиуме.':esc(e.message))+'</p>'+btn('Повторить','reload')+'</div>';}
 }
 function plans(){return '<div class="vp-plans">'+['year','forever'].map(p=>'<button class="'+(p===plan?'selected':'')+'" data-vp-plan="'+p+'"><small>'+(p==='year'?'На год':'Навсегда')+'</small><strong>'+fmt(state.config[p+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</strong><small>Один платёж</small></button>').join('')+'</div>';}
 function benefits(){const c=state.config;return feature('Личная консультация с Денисом','Разберём твой бизнес и найдём, как использовать клуб для твоих задач.')+feature('Закрытые мастер-майнды','Ежемесячные разборы в отдельной группе.')+feature('Твои вопросы — первыми','VIP-бейдж и приоритет вопросов на эфирах.')+feature('Оформление и ссылки','Премиальное оформление профиля, ссылки на твои проекты и возможность делиться ими в чате.')+feature(c.cards+' карты за продление','Вместо одной. Повышенный шанс получить легендарную карту.')+feature('Больше баллов','×'+c.activity_multiplier+' за занятия, сбор маршрута и продление клуба.')+feature('PDF-выжимки','Скачивай выжимки занятий и возвращайся к ним без приложения.');}
@@ -34,7 +39,7 @@ function goalCard(r){
 }
 function vpRender(){
  const c=state.config,p=state.profile;let h='';
- if(screen==='offer')h='<section class="card vp-hero">'+badge+'<h1>Ближе к Денису.<br>Больше от клуба.</h1><p>Личная консультация, закрытые разборы и возможности для твоего бизнеса.</p></section><div class="card">'+benefits()+'</div><div class="card"><h2>Подарок за покупку</h2><p>+'+fmt(c.gift_points)+' баллов при оплате рублями.</p></div>'+note+btn('Выбрать премиум','checkout');
+ if(screen==='offer'||screen==='info')h='<section class="card vp-hero">'+badge+'<h1>Ближе к Денису.<br>Больше от клуба.</h1><p>Личная консультация, закрытые разборы и возможности для твоего бизнеса.</p></section><div class="card">'+benefits()+'</div><div class="card"><h2>Подарок за покупку</h2><p>+'+fmt(c.gift_points)+' баллов при оплате рублями.</p></div>'+note+(p.active||p.entitled?'':btn('Выбрать премиум','checkout'));
  if(screen==='checkout')h=badge+'<h1>Твой премиум</h1>'+plans()+'<div class="card"><small>Разовая покупка · без автопродления</small><div class="vp-price">'+fmt(c[plan+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</div><p>Личная консультация включена.</p><p>'+(currency==='rubles'?'Подарок: '+fmt(c.gift_points)+' баллов.':'Подарочные баллы за эту покупку не начисляются.')+'</p></div>'+note+'<label class="vp-check"><input id="vp-consent" type="checkbox"> Понимаю: премиум — отдельный апгрейд, подписка клуба оплачивается отдельно</label>'+btn(currency==='rubles'?'Перейти к оплате':'Купить за '+fmt(c[plan+'_points'])+' баллов','buy')+btn(currency==='rubles'?'Посмотреть вариант за баллы':'Оплатить рублями','currency',true);
  if(screen==='pending')h='<div class="card"><h1>Проверяем оплату</h1><p>Премиум появится после подтверждения платежа.</p><p>Если деньги уже списались, повторно платить не нужно.</p>'+btn('Проверить статус','check')+'</div>';
  if(screen==='success')h='<div class="card vp-hero">'+badge+'<h1>Добро пожаловать<br>в премиум</h1><p>Начнём с твоего бизнеса.</p></div>'+btn('Записаться на консультацию','consult')+btn('Мой премиум','active',true);
@@ -42,10 +47,10 @@ function vpRender(){
  if(screen==='consult')h='<h1>Встреча с Денисом</h1><form class="card vp-form" id="vp-consult"><label>Что у тебя за бизнес?<input name="business" maxlength="1500" required></label><label>С чем хочешь разобраться?<textarea name="question" maxlength="3000" required></textarea></label><label>Когда тебе удобно?<input name="availability" maxlength="500" placeholder="Дни, время и часовой пояс" required></label><button class="vp-primary">Отправить заявку</button></form>';
  if(screen==='goals')h='<h1>На что копим?</h1><p>Выбери цель. Баллы остаются доступными — ничего не списывается и не резервируется.</p>'+(goalState.unavailable?'<p class="vp-note">Прошлая цель сейчас недоступна. Можно выбрать другую.</p>':'')+goalState.items.map(goalCard).join('');
  if(screen==='notifications')h='<div class="card"><h1>Полезные штуки</h1><p>Можно отключить сообщения знакомства с приложением. Сам список шагов останется в приложении.</p>'+btn('Не получать уведомления о полезных штуках','unsubscribe')+btn('Снова получать подсказки','subscribe',true)+'</div>';
- document.getElementById('view-premium').innerHTML='<div class="vp-content">'+h+'<p id="vp-status" role="status"></p></div>';if(document.getElementById('view-premium').classList.contains('active'))window.scrollTo(0,0);
+ document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="vp-content">'+h+'<p id="vp-status" role="status"></p></div>';if(document.getElementById('view-premium').classList.contains('active'))window.scrollTo(0,0);
  recordInterest();
 }
-async function act(name){if(busy)return;
+async function act(name){if(name==='return-profile')return MemberProfiles.premiumBack();if(busy)return;
  if(name==='reload')return vpOpen(screen);if(['checkout','active','consult'].includes(name)){screen=name;vpRender();return;}
  if(name==='currency'){currency=currency==='rubles'?'points':'rubles';requestId=null;vpRender();return;}
  if(name==='appearance'){MemberProfiles.openEditor();return;}if(name==='cards'){switchView('cards');await loadCards();return;}if(name==='base'){switchView('access');return;}
