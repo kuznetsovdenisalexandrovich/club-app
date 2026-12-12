@@ -81,7 +81,7 @@
    else if(x.kind==='digest')await openDigest(x.id);
    else if(x.kind==='personal_digest'){const [start,end]=x.id.split(':');await openPersonalDigest(start,end);}
    else if(x.kind==='meeting')await openMeetingRecording(Number(x.id));
-   else if(x.kind==='bonus'){await loadBonuses();const [bonus,itemKey]=x.id.split(':');openBonusPopup(bonus);playBonusVideo(bonus,itemKey);}
+   else if(x.kind==='bonus')await resumeBonusVideo(x.id);
    else if(x.kind==='game'){
     if(x.platform)return false;
     switchView('games');await waitProfile(4000);await ggLoad();
