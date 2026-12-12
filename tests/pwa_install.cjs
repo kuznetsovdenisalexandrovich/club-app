@@ -37,3 +37,9 @@ test('a transport failure retains the install ticket for explicit retry',async()
  assert(await c.webLinkLogin());assert.equal(attempts,1);
  c.fetch=original;assert(await c.webLinkLogin());assert.match(c.document.cookie,/Max-Age=0/);
 });
+test('Login shows privacy information without promoting bot mailings',()=>{
+ const notice=html.split('<p id="web-login-consent"')[1].split('</p>')[0];
+ assert.match(notice,/openLegalDoc\('privacy'\)/);
+ assert.doesNotMatch(notice,/рассыл|реклам|legalcenter\.(title|login")/i);
+ assert.doesNotMatch(html.match(/loginAccess:'([^']+)'/)[1],/рассыл|реклам/i);
+});
