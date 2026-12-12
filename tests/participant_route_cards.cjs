@@ -12,7 +12,7 @@ test('identified profile failures are still reported',async()=>{
 });
 test('every unfinished stage keeps a concrete action and progress entry',()=>{
  for(const mandatory of [false,true]){
- const host={};const c=context({isMember:true,nbState:{active:true,level:1,steps:[{done:1,cap:1},{done:0,cap:1}],next:{k:'ask',mand:mandatory,n:'Спроси помощника'}},document:{getElementById:()=>host},nbSeen:()=>true,nbStepKey:k=>k,nbT:()=>'',esc2:x=>x,nbStepName:n=>n.n,nbStepWhy:()=> 'Найди ответ',nbIsHero:()=>false});
+ const host={};const c=context({window:{},isMember:true,nbState:{active:true,level:1,steps:[{done:1,cap:1},{done:0,cap:1}],next:{k:'ask',mand:mandatory,n:'Спроси помощника'}},document:{getElementById:()=>host},nbSeen:()=>true,nbStepKey:k=>k,nbT:()=>'',esc2:x=>x,nbStepName:n=>n.n,nbStepWhy:()=> 'Найди ответ',nbIsHero:()=>false});
  vm.runInContext(between('function nbRenderStart(){','function nbStaffCached'),c);c.nbRenderStart();
  assert.match(host.innerHTML,/Спроси помощника/);assert.match(host.innerHTML,/nbDoStep\('ask'\)/);assert.match(host.innerHTML,/Все шаги и мой прогресс/);assert.doesNotMatch(host.innerHTML,/Что ещё есть/);
  }

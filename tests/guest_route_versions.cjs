@@ -7,7 +7,7 @@ function setup(fetch,peer=17){
  const calls=[];
  const t=c.module.exports.createRFParallelTransport({endpoints:['https://primary.test','https://reserve.test'],storage:{getItem:()=>JSON.stringify({active:1,returnBarrier:17}),setItem(){}},timeoutMs:40,fetch:async(url,o)=>{
   calls.push({url,headers:new Headers(o.headers),method:o.method||'GET'});
-  if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:true,node:'selectel',own_seq:100,peer_seq:peer});
+  if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:true,node:url.startsWith('https://reserve.test')?'timeweb':'selectel',own_seq:100,peer_seq:peer});
   return fetch(url,o);
  }});return {t,calls};
 }
@@ -38,8 +38,10 @@ test('lost branch response is never replayed across nodes',async()=>{
 test('access denial is final and unrelated payment stays on existing route',async()=>{
  const {t,calls}=setup(async()=>json({detail:'denied'},403));
  assert.equal((await t.request('https://primary.test/guest-experiment/state')).status,403);
+ assert.equal(calls.filter(c=>c.url.endsWith('/guest-experiment/state')).length,1);
  calls.length=0;await t.request('https://primary.test/payments/checkouts',{method:'POST',body:'{}'});
- assert.equal(calls.length,1);assert(calls[0].url.startsWith('https://reserve.test'));
+ assert.deepEqual(calls.filter(c=>c.method==='POST').map(c=>c.url),['https://reserve.test/payments/checkouts']);
+ assert(calls.filter(c=>c.method!=='POST').every(c=>c.url.endsWith('/rf/readiness')));
 });
 function feature(apiRequest,flag){
  const nodes={};const node=id=>nodes[id]||(nodes[id]={classList:{add(){},remove(){}},appendChild(){},remove(){},innerHTML:''});

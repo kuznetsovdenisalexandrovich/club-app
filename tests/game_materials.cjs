@@ -15,7 +15,7 @@ function player(){
  const pending=[],events=[],els={},lec={slug:'lesson',title:'Lesson'};
  const audio={src:'old',currentTime:3,readyState:0,paused:true,addEventListener:(name,f)=>events.push(f)};
  const c={plQueue:[lec],plIndex:0,plAudio:audio,plPendingSeek:{slug:'lesson',sec:1},plResolveAudioUrl:()=>new Promise(resolve=>pending.push(resolve)),plSpeeds:[1],plSpeedIdx:0,plSourceLabel:'Test',plEl:id=>els[id]||(els[id]={}),plCoverHtml:()=>'',plPositions:()=>({lesson:4}),plUpdateNavButtons:()=>{},plRenderList:()=>{},plRenderMarkers:()=>{},rememberLastLecture:()=>{},plPlay:()=>{},plSyncIcon:()=>{}};
- vm.createContext(c);vm.runInContext('let plLoadGeneration=0;\n'+fn('plLoadCurrent'),c);return {c,audio,pending,events};
+ c.window=c;vm.createContext(c);vm.runInContext('let plLoadGeneration=0;\n'+fn('plLoadCurrent'),c);return {c,audio,pending,events};
 }
 test('explicit seek waits for target source metadata and supports zero',async()=>{for(const sec of [0,1]){const {c,audio,pending,events}=player();c.plPendingSeek.sec=sec;c.plLoadCurrent(true);assert.equal(audio.currentTime,3);pending[0]('new');await Promise.resolve();assert.equal(events.length,1);events[0]();assert.equal(audio.currentTime,sec);}});
 test('stale resolution and metadata cannot seek a newer selection',async()=>{const {c,audio,pending,events}=player();c.plLoadCurrent(true);pending[0]('first');await Promise.resolve();c.plPendingSeek={slug:'lesson',sec:2};c.plLoadCurrent(true);events[0]();assert.equal(audio.currentTime,3);pending[1]('second');await Promise.resolve();events[1]();assert.equal(audio.currentTime,2);});

@@ -6,5 +6,5 @@ test('render failure distinguished from a failed profile request',async()=>{cons
 test('caught profile timeouts also reach the bounded technical reporter',async()=>{
  const notices=[];const c={API_URL:'https://fixture',telegramId:77,window:{__reportError:(...x)=>notices.push(x)},apiRequest:async()=>{throw Object.assign(new Error('Aborted'),{name:'AbortError'})},track:()=>{},document:{getElementById:()=>({appendChild:()=>{}}),createElement:()=>({})}};
  vm.createContext(c);vm.runInContext(source,c);await c.loadProfile();
- assert.deepEqual(notices,[['Не удалось загрузить профиль','category=timeout; error=AbortError; endpoint=users/me/bootstrap','profile_timeout']]);
+ assert.deepEqual(notices,[['Не удалось загрузить профиль','category=timeout; error=AbortError; endpoint=users/me/bootstrap; attempt=unknown','profile_timeout']]);
 });

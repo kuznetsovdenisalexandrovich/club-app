@@ -17,7 +17,10 @@ function env(mode,saved){
  e=env('fast');assert.equal((await (await e.transport.request('https://primary.test/lectures')).json()).node,0);await new Promise(r=>setTimeout(r,25));assert.equal(e.calls.length,1);
  e=env('stale',{active:1,returnBarrier:30});await assert.rejects(e.transport.request('https://reserve.test/settings'),{name:'AbortError'});assert(!e.calls.some(c=>c.url==='https://primary.test/settings'));
  e=env('slow');const c=new AbortController(),pending=e.transport.request('https://primary.test/media/film',{signal:c.signal});c.abort();await assert.rejects(pending,{name:'AbortError'});assert.equal(e.switches.length,0);
- e=env('post');await e.transport.request('https://primary.test/payments/checkouts',{method:'POST',body:'{}'});assert.equal(e.calls.length,1);assert(e.calls[0].opt.headers.has('Idempotency-Key'));
+ e=env('post');await e.transport.request('https://primary.test/payments/checkouts',{method:'POST',body:'{}'});const writes=e.calls.filter(x=>x.opt.method==='POST');
+ assert.equal(writes.length,1);assert.equal(writes[0].url,'https://primary.test/payments/checkouts');
+ assert(writes[0].opt.headers.has('Idempotency-Key'));
+ assert.deepEqual(e.calls.filter(x=>x.opt.method!=='POST').map(x=>x.url),['https://primary.test/rf/readiness']);
  e=env('badHealth');await assert.rejects(e.transport.request('https://primary.test/lectures'),{name:'AbortError'});assert.equal(e.switches.length,0);
  console.log('PASS: delayed primary, body readable, fast reads/writes, abort, replication barrier');
 })().catch(e=>{console.error(e);process.exit(1)});

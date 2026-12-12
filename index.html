@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v824 -->
+<!-- FILE_VERSION: index-v825 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v824';
+window.CLUB_BUILD_ID = 'app-v825';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10814,6 +10814,9 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #donate-section label{font-size:17px;font-weight:700}
 #donate-section .reward-hint{margin:0;color:var(--text-dim);line-height:1.45;font-size:14px}
 #donate-section input,#donate-section button{box-sizing:border-box;width:100%;margin:0;min-height:48px;font-size:16px;white-space:normal;line-height:1.35}
+#donate-section .points-presets{display:flex;flex-wrap:wrap;justify-content:space-evenly;gap:16px;align-items:center}
+#donate-section .points-presets button{width:auto;min-width:44px;min-height:32px;padding:0 2px;background:none;border:0;box-shadow:none;font:inherit;font-size:15px;font-weight:600;line-height:1.45;cursor:pointer;color:var(--text);text-decoration:underline;text-decoration-color:var(--warm);text-underline-offset:4px;text-decoration-thickness:1.5px}
+#donate-section .points-presets button:active{color:var(--warm)}
 #donate-section #donate-btn{border-color:var(--warm);color:var(--text);box-shadow:0 4px 16px #f563311f}
 #donate-section #donate-refresh{background:none;border:0;font:inherit;color:var(--text);text-decoration:underline;text-underline-offset:4px}
 #view-premium .vp-goal-card{position:relative;padding-bottom:26px;overflow:hidden}
@@ -11737,6 +11740,11 @@ body.guest-film-priority #digest-top-notice{display:none!important}
       <label for="donate-amount">Сколько баллов докупить?</label>
       <div class="reward-hint" id="donate-rate">1 балл = 1 ₽ · минимум 10 баллов<br>Разовая оплата без продления подписки</div>
       <input type="number" inputmode="numeric" class="ai-question-input" id="donate-amount" aria-label="Количество баллов" aria-describedby="donate-rate" placeholder="Количество баллов" min="10" step="1" oninput="updatePointsPrice()">
+      <div class="points-presets" role="group" aria-label="Выбрать количество баллов">
+        <button type="button" aria-label="1 000 баллов" onclick="selectPointsAmount(1000)">1&#8239;000</button>
+        <button type="button" aria-label="5 000 баллов" onclick="selectPointsAmount(5000)">5&#8239;000</button>
+        <button type="button" aria-label="10 000 баллов" onclick="selectPointsAmount(10000)">10&#8239;000</button>
+      </div>
       <button class="lec-link-btn access-btn" id="donate-btn" type="submit">Купить баллы</button>
       <div id="donate-status" class="reward-hint" role="status"></div>
       <button id="donate-refresh" type="button" onclick="refreshPurchasedPoints()" hidden>Обновить баланс</button>
@@ -17933,7 +17941,7 @@ window.addEventListener('clubthemechange',syncAppTheme);
    решалось гаданием: тема, кнопка, поведение — всё это косвенные признаки, и
    при кэше PWA они врут. Здесь прямой ответ: какой файл реально открыт.
    Видно в двух местах — Профиль → Отладка и `APP_BUILD` в консоли. */
-const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Баллы для цели';
+const APP_BUILD = window.CLUB_BUILD_ID.replace(/^app-/, '') + ' · 12.12.2026 Быстрый выбор баллов';
 
 // SDK is inline before the controller; refresh also supports a late host bridge.
 window.ClubTheme.refresh();
@@ -21303,6 +21311,7 @@ async function submitDonation(){
   }
   const peer=telegramId,revision=++pointsPurchaseRevision;
   btn.disabled=input.disabled=true;
+  for(const preset of document.querySelectorAll('#donate-section .points-presets button'))preset.disabled=true;
   btn.textContent='Открываем оплату…';status.textContent='';
   try{
     const d=pointsOrder?.peer===peer&&pointsOrder.amount===amount?pointsOrder:await apiRequest(API_URL+'/donate',{method:'POST',headers:{'Content-Type':'application/json',...sessionHeaders()},body:JSON.stringify({telegram_id:peer,amount})},20000);
@@ -21317,11 +21326,13 @@ async function submitDonation(){
     if(revision===pointsPurchaseRevision)status.textContent='Ссылка не открылась. Попробуй ещё раз.';
   }finally{
     if(revision===pointsPurchaseRevision){
-      btn.disabled=input.disabled=false;updatePointsPrice(true);
+      btn.disabled=input.disabled=false;
+      for(const preset of document.querySelectorAll('#donate-section .points-presets button'))preset.disabled=false;
+      updatePointsPrice(true);
       const nav=document.getElementById('tabbar').getBoundingClientRect();
       const last=document.getElementById('donate-refresh');
       const bottom=(last.hidden?status:last).getBoundingClientRect().bottom;
-      const limit=Math.min(window.innerHeight,nav.height?nav.top:window.innerHeight)-20;
+      const limit=Math.min(window.innerHeight,nav.height?nav.top:window.innerHeight)-34;
       if(bottom>limit)window.scrollBy({top:bottom-limit,behavior:'instant'});
     }
   }
@@ -21353,6 +21364,12 @@ function pointsInfoBack(){
   window.scrollTo(0,dest.top);
   const target=Array.from(document.querySelectorAll('[data-vp-goal]')).find(el=>el.dataset.vpGoal===dest.key);
   (target?.parentElement.querySelector('[data-vp-earn]')||target)?.focus({preventScroll:true});
+}
+function selectPointsAmount(amount){
+  const input=document.getElementById('donate-amount');
+  if(input.disabled)return;
+  input.value=String(amount);
+  updatePointsPrice();
 }
 function updatePointsPrice(keepStatus=false){
   const n=document.getElementById('donate-amount').valueAsNumber;

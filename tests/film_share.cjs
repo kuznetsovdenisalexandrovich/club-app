@@ -2,7 +2,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),tes
 const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8');
 function fixture(platform){
  const sent=[],classes=new Set(),copied=[];
- const c={URL,encodeURIComponent,navigator:{},localStorage:{getItem:()=>'',setItem(){}},BOT_LINK:'https://t.me/youselllikeagod_bot',APP_URL:'https://club.test/',telegramId:0,track(){},t:k=>k==='share.film_text'?'Фильм о продажах':'',isInsideVk:()=>platform==='vk',isInsideTelegram:()=>platform==='tg',isInsideMax:()=>false,document:{getElementById:()=>({classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}})},copyInviteText:x=>copied.push(x),showToast(){}};
+ const c={URL,encodeURIComponent,navigator:{},localStorage:{getItem:()=>'',setItem(){}},BOT_LINK:'https://t.me/youselllikeagod_bot',APP_URL:'https://club.test/',telegramId:0,track(){},t:k=>k==='share.film_text'?'Фильм о продажах':'',isInsideVk:()=>platform==='vk',isInsideTelegram:()=>platform==='tg',isInsideMax:()=>false,document:{body:{appendChild(el){this.overlay=el}},getElementById:()=>({style:{},classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}})},copyInviteText:x=>copied.push(x),showToast(){}};
  c.window=c;c.Telegram={WebApp:{initDataUnsafe:{},openTelegramLink:u=>sent.push(u)}};c.vkBridge={send:async(method,params)=>sent.push({method,...params})};vm.createContext(c);
  vm.runInContext(html.slice(html.indexOf('const VK_APP_LINK '),html.indexOf('function botLinkForPlatform()')),c);
  vm.runInContext(html.slice(html.indexOf('function shareFilm(){'),html.indexOf('function shareBonus(){')),c);

@@ -4,11 +4,13 @@ const code=html.slice(html.indexOf('async function submitDonation(){'), html.ind
 function setup(peer=7){
  const window={innerHeight:844},nodes={},calls=[],opened=[];
  const el=id=>nodes[id]??={getBoundingClientRect(){return {bottom:0,height:0}},focus(){},reset(){},elements:[]};
- const ctx={window,document:{getElementById:el},telegramId:peer,API_URL:'https://test',sessionHeaders:()=>({'X-Session':'test'}),
+ const ctx={window,document:{getElementById:el,querySelectorAll:()=>[]},telegramId:peer,API_URL:'https://test',sessionHeaders:()=>({'X-Session':'test'}),
   apiRequest:async (url,opt)=>{calls.push([url,JSON.parse(opt.body),opt.headers]);return {link:'https://payform.ru/test'}},
   ClubPaymentNavigation:{isPayment:u=>u==='https://payform.ru/test'},openUrl:u=>opened.push(u)};
  vm.runInNewContext(code,ctx);
- const input=el('donate-amount');input.valueAsNumber=245;
+ const input=el('donate-amount');
+ Object.defineProperty(input,'valueAsNumber',{get(){return Number(this.value)},set(n){this.value=String(n)}});
+ input.valueAsNumber=245;
  return {ctx,input,calls,opened};
 }
 test('points payment is one-time, repeated clicks reopen the same order',async()=>{
@@ -29,4 +31,19 @@ test('discard late checkout after leaving or switching accounts',async()=>{
  for(const leave of [ctx=>ctx.resetPointsPurchase(),ctx=>ctx.telegramId=8]){
   const {ctx,opened}=setup();const pending=ctx.submitDonation();leave(ctx);await pending;assert.equal(opened.length,0);
  }
+});
+
+test('quick amounts change the quote without creating an order and allow manual edits',async()=>{
+ const {ctx,input,calls}=setup();
+ const options=[...html.matchAll(/<button type="button"[^>]+onclick="selectPointsAmount\((\d+)\)"/g)].map(m=>Number(m[1]));
+ assert.deepEqual(options,[1000,5000,10000]);
+ for(const n of options){
+  ctx.selectPointsAmount(n);
+  assert.equal(input.valueAsNumber,n);
+  assert.equal(ctx.document.getElementById('donate-btn').textContent,'Оплатить '+n.toLocaleString('ru-RU')+' ₽');
+ }
+ assert.equal(calls.length,0);
+ input.valueAsNumber=351;
+ const pending=ctx.submitDonation();ctx.selectPointsAmount(1000);await pending;
+ assert.equal(input.valueAsNumber,351);assert.equal(calls[0][1].amount,351);
 });

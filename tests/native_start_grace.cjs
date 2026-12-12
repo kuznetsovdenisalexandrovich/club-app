@@ -10,7 +10,7 @@ advance(4000);assert.equal(p.index,0,'Metadata arrived: do not discard the first
 advance(800);p.video.readyState=3;p.video.currentTime=.5;p.video.fire('timeupdate');assert(p.diagFrame);assert.equal(p.index,0);p.destroy();
 const stuck=player();stuck.play();stuck.video.networkState=2;stuck.video.readyState=1;advance(7999);assert.equal(stuck.index,0);advance(1);assert.equal(stuck.index,1,'Grace must end at eight seconds');stuck.destroy();
 const empty=player();empty.play();empty.video.networkState=2;advance(4000);assert.equal(empty.index,1,'No metadata: keep fast fallback');empty.destroy();
-const resume=player({position:454});resume.play();resume.video.networkState=2;resume.video.readyState=1;advance(4000);assert.equal(resume.index,1);assert.equal(resume.position,454);resume.destroy();
+const resume=player({position:454});resume.play();resume.video.networkState=2;resume.video.readyState=1;advance(7999);assert.equal(resume.index,0);advance(1);assert.equal(resume.index,1);assert.equal(resume.position,454);resume.destroy();
 const explicit=player({stallMs:3000});explicit.play();explicit.video.networkState=2;explicit.video.readyState=1;advance(3000);assert.equal(explicit.index,1);explicit.destroy();
 const paused=player();paused.play();paused.video.networkState=2;paused.video.readyState=1;advance(4000);paused.action('pause');advance(10000);assert.equal(paused.index,0);assert.equal(timers.size,0);paused.destroy();
 console.log('PASS bounded first-frame grace, no-metadata fallback, resume, explicit deadline and pause');
