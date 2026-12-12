@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: home-v1 -->
+<!-- FILE_VERSION: home-v2 -->
 <html lang="ru" data-theme="dark">
 <head>
 <meta charset="utf-8">
@@ -32,7 +32,7 @@
      страницы, получает вместо логотипа уменьшенный снимок экрана, а на
      Android — ещё и адрес самой инструкции вместо приложения: `start_url`
      система берёт из манифеста той страницы, с которой добавляли. -->
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="app.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="БП Клуб">
@@ -97,7 +97,7 @@
   .hs-step-3{flex-direction:column;gap:6px;text-align:center}
   .hs-step-3 .hs-caption{font-size:11.5px;color:var(--text-faint)}
 
-  .tabs{display:flex;gap:8px;width:100%;max-width:360px}
+  .tabs{display:flex;gap:14px;width:100%;max-width:360px}
   .tab{flex:1;padding:10px;border-radius:14px;text-align:center;font-size:13px;
        background:var(--card);border:1px solid var(--border);color:var(--text-dim);cursor:pointer}
   .tab.on{background:linear-gradient(135deg,var(--lav),var(--warm));color:#fff;border-color:transparent}
@@ -109,10 +109,16 @@
   }
   .note{max-width:360px;font-size:12px;color:var(--text-faint);line-height:1.55;margin-top:4px}
   .requisites{
-    position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom));
+    position:static;margin-top:12px;padding-bottom:env(safe-area-inset-bottom);line-height:1.55;
     text-align:center;font-size:13px;color:#fff;opacity:.85;
   }
 </style>
+<style>
+#web-add-home-screen-screen .hs-step-num,#ios .hs-step-num{width:28px;color:var(--warm);text-align:center}
+#web-add-home-screen-screen .hs-step-content,#ios .hs-step-content{font-size:15px;line-height:1.5;text-align:left;color:var(--text);display:block}
+#web-add-home-screen-screen .hs-step,#ios .hs-step{align-items:flex-start;padding:14px 0}
+#web-add-home-screen-screen .hs-step-num,#ios .hs-step-num{line-height:23px}
+.tab.on,.open-btn{background:linear-gradient(120deg,#ffab69,#f57839);color:#30201a}</style>
 </head>
 <body>
 <div class="center-msg">
@@ -125,36 +131,7 @@
     <div class="tab" id="tab-android" onclick="pick('android')">Android</div>
   </div>
 
-  <div class="steps" id="ios">
-    <div class="hs-step">
-      <div class="hs-step-num">1 шаг</div>
-      <div class="hs-step-content">
-        <span>В Safari внизу экрана нажми на значок</span>
-        <span class="hs-icon-circle">•••</span>
-      </div>
-    </div>
-    <div class="hs-step">
-      <div class="hs-step-num">2 шаг</div>
-      <div class="hs-step-content">
-        <span class="hs-icon-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3v12M12 3l4 4M12 3 8 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Поделиться</span>
-      </div>
-    </div>
-    <div class="hs-step">
-      <div class="hs-step-num">3 шаг</div>
-      <div class="hs-step-content hs-step-3">
-        <span class="hs-icon-circle"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <span class="hs-caption">Показать больше</span>
-      </div>
-    </div>
-    <div class="hs-step">
-      <div class="hs-step-num">4 шаг</div>
-      <div class="hs-step-content">
-        <span class="hs-icon-square">+</span>
-        <span>Добавить на экран «Домой»</span>
-      </div>
-    </div>
-  </div>
-
+  <div class="steps" id="ios"></div>
   <div class="steps" id="android" style="display:none">
     <div class="hs-step">
       <div class="hs-step-num">1 шаг</div>
@@ -192,6 +169,42 @@
 /* Показываем сразу подходящую вкладку, но обе оставляем доступными: определение
    по строке браузера ошибается на планшетах и в редких прошивках, и человек
    должен иметь возможность переключиться руками */
+function iosSafariDevice(){
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+}
+function safariRelease(){
+  // Recent Safari freezes the OS field. Version/26 takes precedence.
+  const ua=navigator.userAgent;
+  const m=ua.match(/Version\/(\d+)(?:\.(\d+))?/)||ua.match(/OS (\d+)(?:_(\d+))?/);
+  return m ? [+m[1],+(m[2]||0)] : [0,0];
+}
+function supportsInstallCookies(){
+  const [major,minor]=safariRelease();
+  return major>17 || (major===17 && minor>=2);
+}
+function renderSafariSteps(root){
+  const [version]=safariRelease();
+  const modern=version>=26 || version===0;
+  const steps=modern ? [
+    'Нажми «Поделиться» в Safari. Если кнопки нет, открой '+(version>=27?'меню страницы.':'«Ещё» (•••).'),
+    'Прокрути список и выбери «На экран „Домой“».',
+    'Включи «Открывать как веб-приложение» и нажми «Добавить».'
+  ] : [
+    'Нажми «Поделиться» в Safari — значок квадрата со стрелкой вверх.',
+    'Прокрути список и выбери «На экран „Домой“». Если нужно, нажми «Показать больше».',
+    'Нажми «Добавить» в правом верхнем углу.'
+  ];
+  steps.push('Открой клуб с новой иконки на экране «Домой».');
+  root.replaceChildren();
+  steps.forEach((text,i)=>{
+    const row=document.createElement('div'),num=document.createElement('div'),content=document.createElement('div');
+    row.className='hs-step';num.className='hs-step-num';content.className='hs-step-content';
+    num.textContent=String(i+1);content.textContent=text;
+    row.append(num,content);root.append(row);
+  });
+}
+
+renderSafariSteps(document.getElementById('ios'));
 function pick(which){
   document.getElementById('ios').style.display = which === 'ios' ? 'block' : 'none';
   document.getElementById('android').style.display = which === 'android' ? 'block' : 'none';
