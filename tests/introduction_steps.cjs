@@ -10,7 +10,7 @@ function fixture(source){
  return{c,node,calls,setState:s=>state=s,getState:()=>state,fail:(value=true)=>fail=value,click:id=>events.click({target:{closest:()=>({dataset:{ci:'step',id}})}})};
 }
 for(const source of ['external','inline']){
- test(source+': pending channel/chat precede video; joined rows disappear; 15% is display only',async()=>{const f=fixture(source);await f.c.ClubIntroduction.load();assert.match(f.node('ci-progress').innerHTML,/15%/);assert.equal(f.c.points,25);await f.c.ClubIntroduction.steps();let body=f.node('ci-body').innerHTML;const ids=[...body.matchAll(/data-id="([^"]+)"/g)].map(x=>x[1]);assert.deepEqual(ids,['channel','chat','onboarding_video','first','plan','home']);f.setState({...f.getState(),percent:100/3,steps:f.getState().steps.map(s=>['channel','chat'].includes(s.action)?{...s,done:true}:s)});await f.c.ClubIntroduction.load();await f.c.ClubIntroduction.steps();body=f.node('ci-body').innerHTML;assert(!body.includes('data-id="channel"'));assert(!body.includes('data-id="chat"'));assert(body.indexOf('data-id="onboarding_video"')<body.indexOf('data-id="first"'));f.click('onboarding_video');assert.deepEqual(f.calls,[['video','onboarding']]);assert.equal(f.node('ci-overlay').hidden,true);});
+ test(source+': video and question precede optional setup; joined rows disappear; 15% is display only',async()=>{const f=fixture(source);await f.c.ClubIntroduction.load();assert.match(f.node('ci-progress').innerHTML,/15%/);assert.equal(f.c.points,25);await f.c.ClubIntroduction.steps();let body=f.node('ci-body').innerHTML;const ids=[...body.matchAll(/data-id="([^"]+)"/g)].map(x=>x[1]);assert.deepEqual(ids,['onboarding_video','first','channel','chat','plan','home']);f.setState({...f.getState(),percent:100/3,steps:f.getState().steps.map(s=>['channel','chat'].includes(s.action)?{...s,done:true}:s)});await f.c.ClubIntroduction.load();await f.c.ClubIntroduction.steps();body=f.node('ci-body').innerHTML;assert(!body.includes('data-id="channel"'));assert(!body.includes('data-id="chat"'));assert(body.indexOf('data-id="onboarding_video"')<body.indexOf('data-id="first"'));f.click('onboarding_video');assert.deepEqual(f.calls,[['video','onboarding']]);assert.equal(f.node('ci-overlay').hidden,true);});
  test(source+': video completion requires playback evidence and sends one zero-reward receipt',async()=>{const f=fixture(source);await f.c.ClubIntroduction.load();for(const e of [{method:'play',time:100,duration:100},{method:'time',time:5,duration:100},{method:'time',time:99,duration:Infinity}])await f.c.ClubIntroduction.videoProgress(e);assert.equal(f.calls.length,0);await Promise.all(Array.from({length:20},()=>f.c.ClubIntroduction.videoProgress({method:'time',time:96,duration:100})));assert.equal(f.calls.length,1);assert.equal(f.calls[0][1].step_id,'onboarding_video');assert.equal(f.c.points,25);});
  test(source+': failed video receipt never creates a request loop or blocks playback',async()=>{const f=fixture(source);f.fail();await f.c.ClubIntroduction.load();for(let i=0;i<20;i++)await f.c.ClubIntroduction.videoProgress({method:'time',time:99,duration:100});assert.equal(f.calls.length,1);});
 
@@ -31,5 +31,24 @@ for(const source of ['external','inline']){
    await intro.videoProgress({method:'time',time:98,duration:100});
    f.c.telegramId=99;f.fail(false);await intro.load();await intro.steps();await flush();
    assert.equal(f.calls.length,1);
+ });
+}
+
+for (const source of ['external','inline']) {
+ test(source+': anchored summary, escaped copy, next step and no unintended disclosure',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   f.c.plFmt=()=> '3:07';
+   const result={question_id:42,lecture:{slug:'sales',title:'Пример',has_audio:true,link:'https://example.test'},
+     fragments:[{seconds:187,summary:'Чужой <script>текст</script>'},{seconds:247,chapter:'Второй пример'}]};
+   f.setState({...f.getState(),result});
+   await intro.load();await intro.start();
+   const body=f.node('ci-body').innerHTML;
+   assert(!body.includes('<script>'));
+   assert(body.includes('Послушать с 3:07'));
+   assert(body.indexOf('Смотреть видео целиком')<body.indexOf('Второй пример'));
+   assert(body.includes('Тема фрагмента')&&body.includes('Вопрос сохранён'));
+   f.c.isMember=false;await intro.load();
+   assert(f.node('ci-overlay').hidden);
+   assert.equal(f.node('ci-body').innerHTML,'');
  });
 }

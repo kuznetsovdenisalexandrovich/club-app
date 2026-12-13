@@ -1,25 +1,170 @@
 /* Optional introduction: separate from guest sales and the media players. */
+function dockIntroductionProgress(){
+  const bar=document.getElementById('ci-progress'),card=document.getElementById('level-card');
+  const slot=card?.parentElement;
+  if(bar&&slot?.matches('#app-level-slot,#games-level-slot')&&bar.parentElement!==slot)slot.append(bar);
+  for(const id of ['app-level-slot','games-level-slot']){
+    const host=document.getElementById(id);
+    host?.classList.toggle('ci-level-joined',!!bar&&!bar.hidden&&bar.parentElement===host);
+  }
+}
+// Home-only preference: no writes to onboarding facts or extra API requests.
+function clubHomeVisit(storage,key,first,memo,commit){
+  if(memo.has(key))return memo.get(key);
+  try{
+    const raw=storage.getItem(key);
+    const previous=raw===null?(first===true?0:3):Number(raw);
+    if(!Number.isInteger(previous)||previous<0||previous>3)return 3;
+    const visit=Math.min(3,previous+1);
+    if(commit){storage.setItem(key,String(visit));memo.set(key,visit);}
+    return visit;
+  }catch(e){return 3;}
+}
 window.ClubIntroduction = (function(){
   'use strict';
   let state=null, busy=false, previousFocus=null, loading=null, profileNext=false, viewRevision=0;
+  const homeVisits=new Map();
+  function homeVisit(commit=false){
+    if(!isMember||!telegramId)return 3;
+    try{return clubHomeVisit(localStorage,'club_home_visit_v1:'+String(telegramId),sessionFirstMemberOpen,homeVisits,commit);}catch(e){return 3;}
+  }
+  function homeFrame(waiting=false){
+    const quiet=isMember&&homeVisit()<3&&(waiting||active())&&Number(state?.percent||0)<100;
+    document.body.classList.toggle('ci-home-quiet',quiet);
+    document.body.classList.toggle('ci-home-loading',quiet&&waiting);
+    return quiet;
+  }
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active=()=>!!(state?.active && isMember);
   const videoReceipts=new Set();
   let shownStepSignature='';
   const videoStep=s=>s.action==='custom'&&s.target==='onboarding_video';
   const displayPercent=()=>15+Math.round(.85*Math.min(100,Math.max(0,Number(state?.percent)||0)));
+  let viewer=null, draft='', fromList=false, flow='home', seen=new Set(), observer, timer=0, deferred=new Map();
+  let restoreAudio=null, supportReturn=null;
+  function reset(){
+    if(viewer===null&&!state)return;
+    viewer=null;state=null;draft='';fromList=false;restoreAudio=null;supportReturn=null;videoClock=null;seen.clear();deferred.clear();
+    if(timer)clearTimeout(timer);timer=0;observer?.disconnect();
+    ciClose();
+    const body=document.getElementById('ci-body');if(body)body.innerHTML='';
+  }
+  // One short flush after interactions, no wakeups while idle. No free text.
+  function flush(){
+    timer=0;
+    const batches=[...deferred.values()];deferred.clear();
+    if(!active()||viewer!==telegramId)return;
+    for(const batch of batches)void apiRequest(API_URL+'/introduction/observations',
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(batch)},4500).catch(()=>{});
+  }
+  function mark(event,source=flow,qid=0){
+    if(!active()||viewer!==telegramId||typeof setTimeout!=='function'||typeof document.visibilityState==='undefined')return;
+    const key=source+':'+qid;
+    if(seen.has(key+event))return;
+    seen.add(key+event);
+    if(!deferred.has(key))deferred.set(key,{source,question_id:qid,platform:typeof isInsideVk==='function'&&isInsideVk()?'vk':window.Telegram?.WebApp?.initData?'tg':'web',events:[]});
+    deferred.get(key).events.push(event);
+    if(!timer)timer=setTimeout(flush,1200);
+  }
+  function observe(){
+    observer?.disconnect();
+    if(typeof IntersectionObserver==='undefined'||document.hidden)return;
+    const revision=viewRevision,origin=flow,id=state?.result?.question_id||0;
+    observer=new IntersectionObserver(entries=>{
+      for(const x of entries){
+        if(!sameView(revision)||document.hidden||x.intersectionRatio<.5)continue;
+        const event=x.target.dataset.fact;
+        mark(event,origin,['result','digest','chapter','second'].includes(event)?id:0);
+        observer.unobserve(x.target);
+      }
+    },{threshold:.5});
+    for(const el of document.querySelectorAll('#ci-overlay [data-fact]'))observer.observe(el);
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden&&timer){clearTimeout(timer);flush();}
+    else if(!document.getElementById('ci-overlay')?.hidden)observe();
+  });
+  document.addEventListener('input',e=>{
+    if(e.target.id!=='ci-question')return;
+    draft=e.target.value;
+    if(draft.trim())mark('typing');
+    const help=document.getElementById('ci-help');if(help)help.hidden=true;
+    const send=document.querySelector('[data-ci=submit]');if(send)send.hidden=false;
+    status('');
+  });
+  function back(){
+    if(fromList&&document.querySelector('#ci-overlay:not([hidden]) .ci-flow'))return steps();
+    ciClose();
+  }
+  function listen(lec,sec){
+    const sheet=document.querySelector('.ci-sheet'),id=state.result.question_id,origin=flow;
+    mark('audio_click',origin,id);
+    restoreAudio={owner:viewer,id,origin,slug:lec.slug,top:sheet.scrollTop};
+    ciClose();
+    if(Number.isFinite(sec))plPendingSeek={slug:lec.slug,sec};
+    const marks=(state.result.fragments||[]).map(item=>({timecode:plFmt(item.seconds),insight:item.summary||item.chapter}));
+    playOneLecture({...lec,key_insights:marks});plOpenFull();
+    const selected=plTrack,owner=viewer;
+    if(!selected||!plAudio)return;
+    const ctl=new AbortController();
+    selected.controller.signal.addEventListener('abort',()=>ctl.abort(),{once:true});
+    let last=null,elapsed=0;
+    plAudio.addEventListener('timeupdate',()=>{
+      if(selected!==plTrack||owner!==viewer){ctl.abort();return;}
+      if(plAudio.seeking||plAudio.paused){last=null;return;}
+      const t=plAudio.currentTime;
+      if(last!==null&&t>last&&t-last<2)elapsed+=t-last;
+      last=t;
+      if(elapsed>=1)mark('audio_play',origin,id);
+      if(elapsed>=60){mark('audio_60',origin,id);ctl.abort();}
+    },{signal:ctl.signal});
+  }
+  function supportBack(){
+    const prev=supportReturn;supportReturn=null;
+    if(!prev||prev.owner!==viewer||!active()||viewer!==telegramId)return;
+    if(prev.sent){draft='';if(fromList)steps();return;}
+    const field=document.getElementById('ci-question'), sheet=document.querySelector('.ci-sheet');
+    if(!field||!sheet||field.value.trim()!==draft)return;
+    document.getElementById('ci-overlay').hidden=false;
+    sheet.scrollTop=prev.top;sheet.focus({preventScroll:true});observe();window.appSyncNavigation?.();
+  }
+  function supportSent(){
+    if(supportReturn?.owner===viewer&&supportReturn.copied)supportReturn.sent=true;
+  }
+  function audioBack(){
+    const prev=restoreAudio;restoreAudio=null;
+    if(!prev||prev.owner!==viewer||!active()||prev.id!==state.result?.question_id||prev.slug!==plTrack?.lec?.slug)return;
+    if(plTrack.failed)mark('play_failed',prev.origin,prev.id);
+    result();document.querySelector('.ci-sheet').scrollTop=prev.top;
+  }
+  function bindVideo(origin){
+    if(origin)flow=origin;
+    if(!active())return;
+    mark('video_open',flow);
+    videoClock={last:null,total:0,owner:viewer};
+  }
+  let videoClock=null;
+  function played(event){
+    if(!videoClock||videoClock.owner!==viewer||!Number.isFinite(event?.time)||event.method!=='time'||document.hidden)return;
+    const d=event.time-videoClock.last;
+    if(videoClock.last!==null&&d>0&&d<=3)videoClock.total+=d;
+    videoClock.last=event.time;
+    if(videoClock.total>=1)mark('video_play');
+    if(videoClock.total>=60){mark('video_60');videoClock=null;}
+  }
   function orderedSteps(){
     const ordered=state.steps.filter(s=>!(['channel','chat'].includes(s.action)&&s.done));
-    const rank=s=>s.action==='channel'?0:s.action==='chat'?1:videoStep(s)?2:3;
+    const rank=s=>videoStep(s)?0:s.action==='first'?1:s.action==='channel'?2:s.action==='chat'?3:4;
     ordered.sort((a,b)=>rank(a)-rank(b));
     const plan=ordered.findIndex(s=>s.action==='plan'),home=ordered.findIndex(s=>s.action==='home');
     if(plan>=0&&home>=0&&plan>home){const item=ordered.splice(plan,1)[0];ordered.splice(home,0,item);}
-    return ordered;
+    return ordered.map(s=>s.action==='first'?{...s,title:s.done?'Мой вопрос Денису':s.title,description:s.description}:s);
   }
   // Retry only on an explicit return to the checklist. Never poll on timeupdate.
   const failedVideoReceipts=new Set();
   async function videoProgress(event,retry=false){
     if(!active()||!telegramId)return;
+    played(event);
     if(!retry&&(!['time','stop'].includes(event?.method)||!Number.isFinite(event.time)||!Number.isFinite(event.duration)||event.duration<=0||event.time/event.duration<.95))return;
     const step=state.steps.find(s=>videoStep(s)&&!s.done);if(!step)return;
     const owner=telegramId,receipt=String(owner)+':'+step.id;
@@ -41,75 +186,129 @@ window.ClubIntroduction = (function(){
     document.body.appendChild(overlay);
     overlay.addEventListener('click',e=>{if(e.target===overlay)ciClose();});
   }
-  function ciShow(html){++viewRevision;ciMount();previousFocus=document.activeElement;document.getElementById('ci-body').innerHTML=html;document.getElementById('ci-status').textContent='';document.getElementById('ci-overlay').hidden=false;document.querySelector('#ci-overlay .ci-sheet').scrollTop=0;document.querySelector('#ci-overlay textarea, #ci-overlay button')?.focus();}
-  function ciClose(){++viewRevision;const o=document.getElementById('ci-overlay');if(o)o.hidden=true;previousFocus?.focus?.();}
+  function ciShow(html){++viewRevision;ciMount();if(document.getElementById('ci-overlay').hidden)previousFocus=document.activeElement;document.getElementById('ci-body').innerHTML=html;document.getElementById('ci-status').textContent='';document.getElementById('ci-overlay').hidden=false;document.querySelector('#ci-overlay .ci-sheet').scrollTop=0;const sheet=document.querySelector('#ci-overlay .ci-sheet');sheet.tabIndex=-1;sheet.focus({preventScroll:true});observe();window.appSyncNavigation?.();}
+  function ciClose(){++viewRevision;const o=document.getElementById('ci-overlay');if(o)o.hidden=true;observer?.disconnect();previousFocus?.focus?.({preventScroll:true});window.appSyncNavigation?.();}
   function sameView(revision){return revision===viewRevision&&!document.getElementById('ci-overlay')?.hidden;}
   function status(text){const el=document.getElementById('ci-status');if(el)el.textContent=text;}
   async function ciLoad(){
+    if(viewer!==null&&(viewer!==telegramId||!isMember))reset();
     if(!isMember||!telegramId){window.ClubAnswers?.clear();state=null;ciRender();return false;}
     if(loading)return loading;
-    loading=(async()=>{try{const id=telegramId, next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(id!==telegramId||!isMember)return false;window.ClubAnswers?.sync(id,next.personal_answers);state=next;ciRender();return active();}catch(e){return active();}finally{loading=null;}})();
+    homeFrame(true);
+    loading=(async()=>{try{const id=telegramId, next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(id!==telegramId||!isMember)return false;window.ClubAnswers?.sync(id,next.personal_answers);viewer=id;state=next;if(active())homeVisit(true);ciRender();return active();}catch(e){return active();}finally{loading=null;homeFrame();}})();
     return loading;
   }
   function ciRender(){
+    if(viewer!==null&&(viewer!==telegramId||!isMember))reset();
     document.body.classList.toggle("introduction-active",active());
+    const quiet=homeFrame();
     let bar=document.getElementById('ci-progress');
-    if(!bar){bar=document.createElement('button');bar.id='ci-progress';bar.className='ci-progress';bar.dataset.ci='steps';document.getElementById('app-level-slot')?.after(bar);}
+    if(!bar){bar=document.createElement('button');bar.id='ci-progress';bar.className='ci-progress';bar.dataset.ci='steps';document.getElementById('app-level-slot')?.append(bar);}
     bar.hidden=!active() || Number(state?.percent)>=100;
+    dockIntroductionProgress();
     const host=document.getElementById('nb-start-host');
     if(!active()){if(host?.dataset.ciOwned){host.innerHTML='';delete host.dataset.ciOwned;}return;}
     if(Number.isFinite(state.points))points=state.points;
     renderLevelCard();
     bar.innerHTML='<span>Знакомство '+displayPercent()+'%</span><i style="width:'+displayPercent()+'%"></i>';
     if(document.querySelector('#ci-overlay:not([hidden]) .ci-steps')&&shownStepSignature!==orderedSteps().map(s=>s.id+':'+s.done).join('|'))steps();
-    if(host){host.dataset.ciOwned='1';const game=state.result&&state.steps.some(s=>s.action==='profile'&&s.done)&&state.steps.some(s=>s.action==='game'&&!s.done);host.innerHTML='<button class="ci-start" data-ci="'+(game?'game':'start')+'">'+(game?'Узнать своего бога продаж':'С чего начать')+' <span aria-hidden="true">↗</span></button>'; }
+    if(!quiet){if(host){host.innerHTML='';host.dataset.ciOwned='1';}return;}
+    if(host){host.dataset.ciOwned='1';host.innerHTML='<button class="ci-start" data-ci="start">'+(state.result?'Мой вопрос Денису':'Задать вопрос Денису')+' <svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" style="flex-shrink:0"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'; }
   }
-  async function ciStart(){
+  async function ciStart(origin='home'){
     if(!active()){if(!await ciLoad())return showToast('Не удалось открыть знакомство. Попробуй ещё раз.');}
+    flow=origin;fromList=origin==='list';
     if(state.result)return result();
-    ciShow('<div class="ci-eyebrow">Первый шаг</div><h2>Что сейчас не получается?</h2><p>Напиши свой вопрос о продажах. Подберём занятие и запишем вопрос для личного разбора с Денисом.</p><label class="ci-field">Твой вопрос<textarea id="ci-question" maxlength="500" rows="4" placeholder="Например, клиент говорит «дорого». Что ответить?"></textarea></label><button class="ci-primary" data-ci="submit">Получить ответ</button>');
+    ciShow('<div class="ci-flow"><div class="ci-eyebrow" data-fact="form">Твой вопрос Денису</div><h2>Что хочешь разобрать?</h2><p>Опиши ситуацию. Денис увидит вопрос, а мы поищем подходящие моменты в занятиях.</p><label class="ci-field">Твой вопрос<textarea id="ci-question" maxlength="500" rows="4" placeholder="Например, клиент спросил цену и пропал. Что ему написать?">'+esc(draft)+'</textarea></label><button class="ci-primary" data-ci="submit">Отправить вопрос</button><div id="ci-help" hidden></div></div>');
+    if(busy){document.getElementById('ci-question').readOnly=true;status('Вопрос обрабатывается…');const b=document.querySelector('[data-ci=submit]');if(b)b.disabled=true;}
   }
-  async function submit(){
-    const question=document.getElementById('ci-question')?.value.trim();if(!question){status('Напиши свой вопрос.');return;}
-    const key='club_intro_request_'+telegramId;let id;try{id=sessionStorage.getItem(key)||crypto.randomUUID();sessionStorage.setItem(key,id);}catch(e){id='q_'+Date.now();}
-    const revision=viewRevision;busy=true;const button=document.querySelector('[data-ci="submit"]');button.disabled=true;status('Записываю вопрос и подбираю лекцию…');
-    try{state=await ciApi('/question',{question,request_id:id});ciRender();if(sameView(revision))result();}
-    catch(e){if(sameView(revision))status('Не удалось получить ответ. Нажми ещё раз — сохранённый вопрос не продублируется.');}
-    finally{busy=false;if(button.isConnected)button.disabled=false;}
+  async function submit(sendOnly=false){
+    const field=document.getElementById('ci-question'),question=field?.value.trim();
+    if(!question){status('Напиши свой вопрос.');field?.focus();return;}
+    const owner=viewer,revision=viewRevision;busy=true;draft=question;
+    const button=document.querySelector('[data-ci="submit"]');button.disabled=true;field.readOnly=true;
+    const help=document.getElementById('ci-help');if(help)help.hidden=true;
+    mark('submit');status('Сохраняем вопрос…');
+    try{
+      const payload={question,request_id:window.crypto?.randomUUID?.()||'q_'+Date.now()};
+      if(sendOnly)payload.send_only=true;
+      const next=await ciApi('/question',payload);
+      if(owner!==viewer||!active())return;
+      if(next.guidance){
+        if(!sameView(revision))return;
+        const support=next.guidance==='support';
+        mark(support?'support':'clarify');status('');
+        help.innerHTML='<p>'+esc(next.hint)+'</p><button class="ci-inline" data-ci="'+(support?'support':'manual')+'">'+(support?'Открыть поддержку':'Отправить Денису без подбора')+'</button>';
+        if(next.manual_allowed===false&&!support)help.innerHTML='<p>'+esc(next.hint)+'</p>';
+        button.hidden=true;help.hidden=false;help.scrollIntoView({block:'nearest'});return;
+      }
+      state=next;draft='';ciRender();
+      if(sameView(revision)||document.querySelector('#ci-overlay:not([hidden]) #ci-question')?.readOnly)result();
+    }catch(e){if(sameView(revision)){if(sendOnly&&help)help.hidden=false;else button.hidden=false;status('Попробуй ещё раз. Сохранённый вопрос не продублируется.');}}
+    finally{
+      busy=false;field.readOnly=false;
+      const current=document.querySelector('[data-ci="submit"]');
+      if(current){current.disabled=false;const f=document.getElementById('ci-question');if(f)f.readOnly=false;}
+    }
   }
   function calendarUrl(meeting){return API_URL+'/onb/ics?'+new URLSearchParams({key:meeting.key,date:meeting.date});}
+  const playIcon='<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 4.7a1 1 0 0 1 1.5-.85l12 7.3a1 1 0 0 1 0 1.7l-12 7.3a1 1 0 0 1-1.5-.85Z"/></svg>';
   function result(){
-    const r=state.result;if(!r)return ciStart();const m=r.meeting,l=r.lecture;
-    let text=m?'Шикарный вопрос! Я передал его Денису, и он разберёт его лично в ближайшую пятницу, '+esc(m.time)+'. Можешь <a href="'+esc(calendarUrl(m))+'" target="_blank" rel="noopener">добавить себе напоминание в календарь</a>.':'Шикарный вопрос! Я передал его Денису для личного разбора. Дата ближайшей пятничной встречи пока не опубликована — она появится в расписании.';
-    if(l)text+=' А прямо сейчас глянь и вот это видео, оно прям по теме:';
+    const r=state.result;if(!r)return ciStart(flow);
+    const m=r.meeting,l=r.lecture,items=(r.fragments||[]).slice(0,2);
+    const saved=l&&typeof savedSlugs!=='undefined'&&savedSlugs.has(l.slug);
+    const listenButton=(sec,i)=>'<button type="button" class="ci-stamp" data-ci="audio" data-idx="'+i+'">'+playIcon+'<span>Послушать'+(Number.isFinite(sec)?' с '+plFmt(sec):' занятие')+'</span></button>';
     let card='';
-    const saved=!!l && typeof savedSlugs!=='undefined' && savedSlugs.has(l.slug);
-    if(l)card='<article class="ci-lecture"><div class="ci-lecture-tools"><div class="ci-note ci-save-note">'+(saved?'В списке «Смотреть позже»':'Лекцию можно сохранить на попозже')+'</div><button class="ci-save" data-ci="save" data-slug="'+esc(l.slug)+'" aria-pressed="'+saved+'" aria-label="'+(saved?'Убрать из отложенных':'Смотреть позже')+'">'+(typeof SAVE_ICON!=='undefined'?SAVE_ICON:'◷')+'</button></div><h3>'+esc(l.title)+'</h3><button class="ci-primary" data-ci="watch">Смотреть лекцию</button>'+(l.has_audio?'<div class="ci-note ci-audio-note">Или слушать как подкаст</div><button class="ci-audio" data-ci="audio">Слушать аудиоверсию</button>':'')+(l.description?'<details class="ci-about"><summary>О занятии</summary><p>'+esc(l.description)+'</p></details>':'')+'</article>';
-    if(r.search_status==='pending')card='<p>Вопрос уже записан. Подбор лекции ещё не завершился.</p><button data-ci="refresh">Обновить ответ</button>';
-    if(r.search_status==='unavailable')card+='<p class="ci-muted">Сейчас не удалось проверить библиотеку. Это не помешало записать твой вопрос.</p>';
-    ciShow('<div class="ci-result"><div class="ci-eyebrow">Твой вопрос записан</div><p class="ci-response">'+text+'</p>'+card+'<button class="ci-primary ci-continue" data-ci="profile">Продолжить знакомство</button></div>');
+    if(l){
+      const snippets=items.map((item,i)=>'<section class="ci-fragment"><p data-fact="'+(i?'second':item.summary?'digest':'chapter')+'">'+esc(item.summary||'Тема фрагмента — '+item.chapter)+'</p>'+
+        (item.phrase&&item.phrase!==item.summary?'<blockquote>«'+esc(item.phrase)+'»<button class="ci-inline" data-ci="copy" data-idx="'+i+'">Скопировать фразу</button></blockquote>':'')+
+        (l.has_audio?listenButton(item.seconds,i):'')+'</section>');
+      const media=(l.link||l.link_vk?'<button class="ci-audio" data-ci="watch">Смотреть видео целиком</button>':'')+
+        '<button class="ci-save" data-ci="save" data-slug="'+esc(l.slug)+'" aria-pressed="'+!!saved+'" aria-label="'+(saved?'Убрать из отложенных':'Смотреть позже')+'">'+(typeof SAVE_ICON!=='undefined'?SAVE_ICON:'Сохранить')+'</button>';
+      card='<h2>'+esc(l.title)+'</h2>'+
+        (snippets[0]||'<p class="ci-response">По теме вопроса нашлось занятие.</p>')+
+        (!snippets.length&&l.has_audio?listenButton(null,0):'')+
+        '<div class="ci-media">'+media+'<span class="ci-save-note" role="status"></span></div>'+
+        (snippets[1]||'')+
+        (l.description&&!snippets.length?'<details class="ci-about"><summary>О занятии</summary><p>'+esc(l.description)+'</p></details>':'');
+    }else if(r.search_status==='pending'){
+      card='<h2>Подбираем занятие</h2><button class="ci-audio" data-ci="refresh">Обновить ответ</button>';
+    }else{
+      card='<h2>Вопрос у Дениса</h2><p>'+(r.search_status==='manual'?'Если Денис добавит ответ, ты увидишь его на главной.':'Точного фрагмента пока нет. Если Денис добавит ответ, ты увидишь его на главной.')+'</p>';
+    }
+    const invite=m?'<a class="ci-inline" data-ci="friday" href="'+esc(calendarUrl(m))+'" target="_blank" rel="noopener">Добавить встречу в пятницу, '+esc(m.time)+', в календарь</a>':'';
+    ciShow('<div class="ci-result ci-flow"><div class="ci-eyebrow" data-fact="result">'+(l?'Из занятия клуба':'Вопрос сохранён')+'</div>'+card+
+      (l?'<p class="ci-caption">Вопрос сохранён для Дениса. Личный ответ появится на главной, когда он его добавит.</p>':'')+invite+
+      '<button class="ci-inline ci-continue" data-ci="steps">Вернуться к знакомству</button></div>');
   }
   async function steps(){
     if(!active()&&!await ciLoad())return;
     if(failedVideoReceipts.size)void videoProgress(null,true);
-    const ordered=orderedSteps();
+    flow='list';fromList=false;const ordered=orderedSteps();
     shownStepSignature=ordered.map(s=>s.id+':'+s.done).join('|');
     const next=ordered.find(s=>!s.done);
-    ciShow('<div class="ci-steps-heading"><div class="ci-eyebrow">Необязательно · в любом порядке</div><h2>Знакомство с клубом</h2></div><div class="ci-steps">'+ordered.map(s=>'<button class="ci-step '+(s.done?'ci-step-done':'ci-step-todo')+(s===next?' ci-step-next':'')+(['channel','chat'].includes(s.action)?' ci-step-join':'')+'" title="'+esc(s.title)+'" aria-label="'+esc(s.title+(s.done?' — выполнено':''))+'" data-ci="step" data-id="'+esc(s.id)+'"><span class="ci-step-icon" aria-hidden="true">'+(s.done?'<svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>':'<svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>')+'</span><span class="ci-step-copy"><strong>'+esc(s.title)+'</strong><small>'+esc(s.description)+'</small></span>'+(s.done||s.reward?'<b>'+(s.done?'Готово':'+'+s.reward)+'</b>':'')+'</button>').join('')+'</div>');
+    ciShow('<div class="ci-steps-heading" data-fact="steps"><div class="ci-eyebrow">Необязательно · в любом порядке</div><h2>Знакомство с клубом</h2></div><div class="ci-steps">'+ordered.map(s=>'<button class="ci-step '+(s.done?'ci-step-done':'ci-step-todo')+(s===next?' ci-step-next':'')+(s===next&&['channel','chat'].includes(s.action)?' ci-step-join':'')+'" title="'+esc(s.title)+'" aria-label="'+esc(s.title+(s.done?' — выполнено':''))+'" data-ci="step" '+(videoStep(s)?'data-fact="video_visible"':s.action==='first'?'data-fact="ask_visible"':'')+' data-id="'+esc(s.id)+'"><span class="ci-step-icon" aria-hidden="true">'+(s.done?'<svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>':videoStep(s)?playIcon:'<svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>')+'</span><span class="ci-step-copy"><strong>'+esc(s.title)+'</strong><small>'+esc(s.description)+'</small></span>'+(s.done||s.reward?'<b>'+(s.done?'Готово':'+'+s.reward)+'</b>':'')+'</button>').join('')+'</div>');
     requestAnimationFrame(()=>{
       const list=document.querySelector('#ci-overlay .ci-steps'),target=list?.querySelector('.ci-step-next');
       if(target){const a=list.getBoundingClientRect(),b=target.getBoundingClientRect();list.scrollTop+=b.top-a.top+b.height/2-list.clientHeight/2;}
       if(list&&list.scrollHeight>list.clientHeight+2){
-        const bottom=list.getBoundingClientRect().bottom-8;
-        const edge=Array.from(list.children).find(c=>c.getBoundingClientRect().bottom>=bottom);
-        if(edge){const rect=edge.getBoundingClientRect(),shown=bottom-rect.top;if(shown<20||shown>rect.height-18)list.scrollTop+=32-shown;}
+        const bounds=list.getBoundingClientRect();
+        if(list.scrollTop<1){
+          // Never slide the first action under the top fade to hint at scrolling.
+          const edge=Array.from(list.children).reverse().find(c=>c.getBoundingClientRect().top<=bounds.bottom-40);
+          if(edge&&edge!==list.firstElementChild){
+            const r=edge.getBoundingClientRect();
+            const cap=Math.ceil(r.top-bounds.top+Math.min(40,r.height*.65));
+            if(cap>=225&&cap<bounds.height)list.style.maxHeight='min(52dvh,420px,'+cap+'px)';
+          }
+        }
       }
     });
   }
   async function doStep(id){
     const s=state.steps.find(x=>x.id===id);if(!s)return;
     if(videoStep(s)){ciClose();openVideoPopup('onboarding',true);return;}
-    if(s.action==='first')return ciStart();
+    if(s.action==='first')return ciStart('list');
     if(s.action==='profile')return profile();
     if(s.action==='game'){ciClose();openQuiz(false,'member');return;}
     if(s.done)return;
@@ -145,14 +344,42 @@ window.ClubIntroduction = (function(){
     if(name==='step')return doStep(button.dataset.id);
     if(name==='custom-open'){const step=state.steps.find(s=>s.id===button.dataset.id);ciClose();if(step?.target)runAppRoute(step.target);return;}
     if(name==='perks'){const el=document.getElementById('ci-perks');el.hidden=!el.hidden;return;}
-    if(name==='refresh'){const revision=viewRevision;busy=true;button.disabled=true;try{state=await ciApi('/question',{});ciRender();if(sameView(revision))result();}finally{busy=false;if(button.isConnected)button.disabled=false;}return;}
-    if(name==='save'){await toggleSaved(button.dataset.slug);return;}
-    if(name==='watch'||name==='audio'){const l=state.result?.lecture;if(!l)return;ciClose();return openLectureByKey(l.slug,name==='audio'?'audio':'');}
+    if(name==='refresh'){const revision=viewRevision,owner=viewer;busy=true;button.disabled=true;try{const next=await ciApi('/question',{});if(viewer!==owner||!active())return;state=next;ciRender();if(sameView(revision))result();}finally{busy=false;if(button.isConnected)button.disabled=false;}return;}
+    if(name==='manual')return submit(true);
+    if(name==='support'){
+      mark('support_open');
+      supportReturn={owner:viewer,top:document.querySelector('.ci-sheet').scrollTop};
+      ciClose();openSupportPopup();
+      const f=document.getElementById('support-input');
+      if(f&&!f.value)f.value=draft;
+      supportReturn.copied=f?.value===draft;
+      return;
+    }
+    const r=state?.result,l=r?.lecture,qid=r?.question_id;
+    if(name==='friday'){mark('friday',flow,qid);return;}
+    if(name==='save'){
+      await toggleSaved(button.dataset.slug);
+      if(savedSlugs.has(button.dataset.slug))mark('save',flow,qid);
+      return;
+    }
+    if(name==='copy'){
+      const phrase=r.fragments[Number(button.dataset.idx)]?.phrase;
+      if(phrase)try{await navigator.clipboard.writeText(phrase);button.textContent='Скопировано';mark('copy',flow,qid);}
+      catch{button.textContent='Выдели фразу и скопируй';}
+      return;
+    }
+    if(name==='watch'&&l){
+      if(typeof plAudio!=='undefined'&&plAudio&&!plAudio.paused)plAudio.pause();
+      const platform=l.link_vk&&(!l.link||!hasRealTg())?'vk':'tg';
+      if(!(platform==='vk'?(!vkAccessGranted||nbWallFake('vk')):hasRealTg()&&(!channelJoined||nbWallFake('tg'))))mark('video_link',flow,qid);
+      oneCardItems=[l];openLectureLink(0,platform,'one');return;
+    }
+    if(name==='audio'&&l)return listen(l,r.fragments?.[Number(button.dataset.idx)]?.seconds);
     if(name==='complete'){const revision=viewRevision;busy=true;try{state=await ciApi('/complete',{step_id:button.dataset.id});ciRender();if(sameView(revision))steps();}catch(e){if(sameView(revision))status(e.message);}finally{busy=false;}return;}
     if(name==='premium'){const revision=viewRevision;busy=true;button.disabled=true;try{const r=await ciApi('/premium',{request_id:'welcome_month'});if(sameView(revision))ciShow('<h2><a href="#view-premium" class="vp-info-link" data-vp-info>Премиум</a> активен</h2><p>До '+esc(new Date(r.until).toLocaleDateString('ru-RU'))+'. Все возможности уже доступны.</p><button class="ci-primary" data-ci="close">Отлично</button>');MemberProfiles.load();}catch(e){if(sameView(revision))status(e.message||'Не удалось активировать. Попробуй ещё раз.');}finally{busy=false;if(button.isConnected)button.disabled=false;}}
   }
   document.addEventListener('click',e=>{const b=e.target.closest('[data-ci]');if(b)ciAction(b).catch(()=>status('Не удалось выполнить действие. Попробуй ещё раз.'));});
-  document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden)return;if(e.key==='Escape')ciClose();if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href]')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});
+  document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden)return;if(e.key==='Escape')back();if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href],summary')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});
   window.addEventListener('focus',()=>{if(active())ciLoad();});
-  return {active,remaining:()=>active()&&Number(state?.percent)<100,load:ciLoad,render:ciRender,start:ciStart,steps,premium,profileSaved,record,videoProgress};
+  return {active,back,bindVideo,audioBack,supportBack,supportSent,reset,remaining:()=>active()&&Number(state?.percent)<100,load:ciLoad,render:ciRender,start:ciStart,steps,premium,profileSaved,record,videoProgress};
 })();
