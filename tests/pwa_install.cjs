@@ -57,3 +57,38 @@ test('only current Safari gets the demo and the extra share-sheet step',()=>{
  }
  assert(!/<video[^>]+id="hs-demo-player"[^>]+src=/.test(html));
 });
+
+test('Android browser handoff preserves only the installation ticket and does not redeem it',()=>{
+ for(const marker of ['; wv','YaBrowser/26','SamsungBrowser/27','EdgA/1','Instagram','Telegram','Firefox/123','OPR/99']){
+  const {c,calls}=browser(false,'','?install=1&startapp=link_'+key+'&noise=ignore#fragment');
+  c.navigator.userAgent='Mozilla/5.0 (Linux; Android 15; Pixel '+marker+') Chrome/134.0 Mobile Safari/537.36';
+  assert(c.setupInstallEntry(),marker);
+  assert(c.needsAndroidChrome(),marker);
+  assert.equal(c.document.cookie,'');
+  assert.equal(c.hsChromeIntent(),'intent://club.test/club-app/?startapp=link_'+key+'&install=1#Intent;scheme=https;package=com.android.chrome;end');
+  assert.deepEqual(calls,[]);
+ }
+});
+test('Chrome receives the original Android ticket and claims it exactly once at launch',async()=>{
+ const {c}=browser(false,'','?install=1&startapp=link_'+key);
+ c.navigator.userAgent='Mozilla/5.0 (Linux; Android 10; K) Chrome/133.0 Mobile Safari/537.36';
+ assert(!c.needsAndroidChrome());
+ c.navigator.userAgentData={brands:[{brand:'Google Chrome'},{brand:'Chromium'}]};
+ assert(c.setupInstallEntry());
+ assert(!c.location.href.includes(key));
+ const first=browser(true,c.document.cookie.split(';')[0]);
+ first.c.navigator.userAgent=c.navigator.userAgent;
+ assert(!first.c.setupInstallEntry());
+ assert(await first.c.webLinkLogin());
+ assert(!await first.c.webLinkLogin());
+ assert.equal(first.calls.length,1);
+});
+test('iOS embedded browsers preserve the Safari link, even when the UA has no browser marker',()=>{
+ for(const marker of ['Mobile/15E148','Mobile/15E148 Telegram Safari/604.1','CriOS/125 Safari/604.1']){
+  const {c}=browser(false,'','?install=1&startapp=link_'+key);
+  c.navigator.userAgent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_6) AppleWebKit/605.1.15 '+marker;
+  assert(c.setupInstallEntry());
+  assert(c.location.href.includes(key));
+  assert.equal(c.document.cookie,'');
+ }
+});
