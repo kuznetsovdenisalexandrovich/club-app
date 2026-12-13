@@ -13,3 +13,37 @@ test('profile is the final tour step with an editor action',()=>{
  const start=html.indexOf('const ONB_STEPS = [');const code=html.slice(start,html.indexOf('\n];',start)+3);const c={};vm.createContext(c);vm.runInContext(code+';globalThis.steps=ONB_STEPS',c);assert.equal(c.steps.at(-1).key,'profile');assert.equal(c.steps.at(-1).view,'profile');assert.match(declaration('onbTry'),/st.key === 'profile'.*MemberProfiles.openEditor\(\)/);assert.match(html,/onb.profile_b[^\n]+Заполнить профиль/);
 });
 test('embedded profile source matches maintained file',()=>{const js=fs.readFileSync(path.join(__dirname,'../member-profiles.js'),'utf8');assert.equal(html.match(/<script id="member-profiles-js">([\s\S]*?)<\/script>/)[1].trim(),js.trim());assert.match(js,/onbDone\('profile'\)/)});
+
+test('profile links always use the club card key, never a messenger or referral identity',()=>{
+ const js=fs.readFileSync(path.join(__dirname,'../member-profiles.js'),'utf8');
+ const block=js.slice(js.indexOf('function sharePayload()'),js.indexOf('function ownCard()'));
+ const c={isMember:true,state:{id:123},telegramId:6789,shareCode:'uabcdef12',SHARE_ICON:'<svg/>'};
+ vm.createContext(c);vm.runInContext(declaration('sharedMemberId')+'\n'+block,c);
+ assert.equal(c.sharePayload(),'member-123');
+ assert.equal(c.sharedMemberId(c.sharePayload()),123);
+ assert.match(c.shareControl(),/aria-label="Поделиться профилем"/);
+ for(const raw of ['member-0','member-012','member--12','member-12a','member-1_22','member-2147483648','profile_edit','member-123/people'])assert.equal(c.sharedMemberId(raw),0);
+ for(const id of [0,null,'123',undefined,-1,3.5,2147483648]){c.state={id};assert.equal(c.shareControl(),'')}
+ c.isMember=false;c.state={id:123};assert.equal(c.shareControl(),'');
+});
+test('member link waits for confirmed identity before opening a single card',async()=>{
+ const code=html.slice(html.indexOf('      const sharedId=sharedMemberId(accessStart);'),html.indexOf('      // webLinkLogin owns browser redemption.'));
+ assert(code.includes('await profileReady'));
+ for(const active of [true,false]){
+  let release,seen=[],gate=0;
+  const c={accessStart:'member-123',profileReady:new Promise(r=>release=r),document:{readyState:'complete'},isMember:false,openPaywall:()=>gate++,MemberProfiles:{shared:id=>seen.push(id)}};
+  vm.createContext(c);
+  const promise=vm.runInContext(declaration('sharedMemberId')+'\n(async()=>{'+code+'})()',c);
+  assert.deepEqual(seen,[]);assert.equal(gate,0);
+  c.isMember=active;release();await promise;
+  assert.deepEqual(seen,active?[123]:[]);assert.equal(gate,active?0:1);
+ }
+});
+test('profile destination survives sharing across the supported shells',()=>{
+ const c={BOT_LINK:'https://t.me/demo',APP_URL:'https://example.com/',VK_APP_LINK:'https://vk.com/app1',MAX_APP_LINK:'https://max.ru/example'};
+ vm.createContext(c);vm.runInContext(declaration('safePayload')+'\n'+declaration('shareTargetLink'),c);
+ for(const dest of ['web','tg','vk','max']){
+  const url=new URL(c.shareTargetLink(dest,'member-123'));
+  assert.equal(dest==='vk'?url.hash.slice(1):url.searchParams.get('startapp'),'member-123');
+ }
+});
