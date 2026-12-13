@@ -182,7 +182,7 @@ test('reading the installation guide ends startup without claiming a profile or 
  const el=id=>els[id]??={style:{},textContent:''};
  s.d.getElementById=el;
  s.d.documentElement.dataset={theme:'light'};
- Object.assign(s.w,{navigator:{userAgent:'iPhone Safari'},ClubTheme:{hold(){}},iosSafariDevice:()=>true,
+ Object.assign(s.w,{navigator:{userAgent:'iPhone Safari'},ClubTheme:{hold(){}},iosSafariDevice:()=>true,safariRelease:()=>[27,0],
   isIosSafari:()=>true,renderSafariSteps:e=>{e.textContent='Safari'},hideSplash:()=>s.w.ClubAppRescue.mark('rendered')});
  const guide=html.slice(html.indexOf('function showInstallGuide(){')).split('\n}')[0]+'\n}';
  vm.runInContext(guide+';showInstallGuide()',s.w);

@@ -43,3 +43,17 @@ test('Login shows privacy information without promoting bot mailings',()=>{
  assert.doesNotMatch(notice,/рассыл|реклам|legalcenter\.(title|login")/i);
  assert.doesNotMatch(html.match(/loginAccess:'([^']+)'/)[1],/рассыл|реклам/i);
 });
+
+test('only current Safari gets the demo and the extra share-sheet step',()=>{
+ const guide=html.slice(html.indexOf('function showInstallGuide(){')).split('\n}')[0]+'\n}';
+ for(const [ua,show] of [['iPhone OS 18_6 Version/26.1 Safari',true],['iPhone OS 18_6 Version/18.6 Safari',false],['iPhone OS 18_6 CriOS/125 Safari',false],['Android Chrome',false]]){
+  const {c}=browser(false),els={},get=id=>els[id]??={style:{},rows:[],replaceChildren(){this.rows=[]},append(...nodes){this.rows.push(...nodes)}};
+  c.navigator.userAgent=ua;
+  Object.assign(c.document,{getElementById:get,createElement:()=>({append(){}}),documentElement:{dataset:{theme:'dark'}}});
+  Object.assign(c,{window:c,ClubTheme:{hold(){}},hideSplash(){}});
+  vm.runInContext(guide+';showInstallGuide()',c);
+  assert.equal(!get('hs-demo').hidden,show,ua);
+  if(ua.includes('Version/'))assert.equal(get('web-add-home-screen-steps').rows.length,4);
+ }
+ assert(!/<video[^>]+id="hs-demo-player"[^>]+src=/.test(html));
+});

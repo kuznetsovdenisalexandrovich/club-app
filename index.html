@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v857 -->
+<!-- FILE_VERSION: index-v858 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v857';
+window.CLUB_BUILD_ID = 'app-v858';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11160,6 +11160,13 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 </style>
 <style id="install-login-styles">
 #web-add-home-screen-screen,#web-login-screen{box-sizing:border-box;width:100%;margin-inline:auto;padding-bottom:calc(52px + env(safe-area-inset-bottom));gap:16px}
+#hs-demo:not([hidden]){display:flex;flex-direction:column;align-items:center;gap:18px;width:100%;max-width:360px}
+#hs-demo-toggle{display:flex;align-items:center;justify-content:center;gap:12px;min-height:44px;padding:8px 16px;border:1px solid var(--border);border-radius:16px;background:var(--card2);box-shadow:var(--sh-out);font:600 15px/1.35 var(--body,sans-serif);color:var(--text);cursor:pointer}
+#hs-demo-toggle:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#hs-demo-toggle svg{flex:none;color:var(--warm)}
+#hs-demo-toggle[aria-expanded=true] svg{display:none}
+body:has(#web-add-home-screen-screen[style*="display: flex"]) .scroll-fade{display:none}
+#hs-demo-player{width:min(100%,30vh);width:min(100%,30svh);height:auto;aspect-ratio:9/16;border-radius:16px;background:#000}
 #web-add-home-screen-screen .hs-step-num,#ios .hs-step-num{width:28px;color:var(--warm);text-align:center}
 #web-add-home-screen-screen .hs-step-content,#ios .hs-step-content{font-size:15px;line-height:1.5;text-align:left;color:var(--text);display:block}
 #web-add-home-screen-screen .hs-step,#ios .hs-step{align-items:flex-start;padding:14px 0}
@@ -12675,6 +12682,13 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
 <div class="center-msg" id="web-add-home-screen-screen" style="display:none">
   <div class="mark">БП</div>
   <h2>Добавь на главный экран</h2>
+  <div id="hs-demo" hidden>
+    <button id="hs-demo-toggle" type="button" aria-controls="hs-demo-player" aria-expanded="false" onclick="toggleInstallDemo()">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="13" fill="currentColor" opacity=".18"/><path d="M10 7.5 18.5 13 10 18.5Z" fill="currentColor"/></svg>
+      <span>Где нажать · 10 сек</span>
+    </button>
+    <video id="hs-demo-player" aria-label="Как добавить клуб на экран Домой в Safari" hidden preload="none" muted></video>
+  </div>
   <p id="web-add-home-screen-text" data-text="home.add_hint">Это займёт 10 секунд — и апп будет открываться так же быстро, как обычное приложение.</p>
   <!-- v465: на iPhone, но НЕ в Safari (Яндекс.Браузер, Chrome…) — шаги Safari
        там не сходятся с экраном, а значок с «Домой» откроется вкладкой браузера.
@@ -40869,8 +40883,8 @@ function renderSafariSteps(root){
   const [version]=safariRelease();
   const modern=version>=26 || version===0;
   const steps=modern ? [
-    'Нажми «Поделиться» в Safari. Если кнопки нет, открой '+(version>=27?'меню страницы.':'«Ещё» (•••).'),
-    'Прокрути список и выбери «На экран „Домой“».',
+    'В Safari нажми «Поделиться». Если кнопки нет, открой меню рядом с адресом страницы.',
+    'Нажми «Показать больше», если список свёрнут. Выбери «Добавить на экран „Домой“».',
     'Включи «Открывать как веб-приложение» и нажми «Добавить».'
   ] : [
     'Нажми «Поделиться» в Safari — значок квадрата со стрелкой вверх.',
@@ -41080,7 +41094,36 @@ async function hsCopyLink(){
   catch(e){ showToast(location.href); }
 }
 
+function closeInstallDemo(label='Где нажать · 10 сек'){
+  const player=document.getElementById('hs-demo-player');
+  const toggle=document.getElementById('hs-demo-toggle');
+  player.hidden=true;
+  player.onerror=player.onended=player.onloadedmetadata=null;
+  player.controls=false;
+  if(player.hasAttribute('src')){
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  }
+  toggle.setAttribute('aria-expanded','false');
+  toggle.querySelector('span').textContent=label;
+}
+function toggleInstallDemo(){
+  const player=document.getElementById('hs-demo-player');
+  if(!player.hidden){closeInstallDemo();return;}
+  const toggle=document.getElementById('hs-demo-toggle');
+  toggle.setAttribute('aria-expanded','true');
+  toggle.querySelector('span').textContent='Свернуть видео';
+  player.hidden=false;
+  player.onloadedmetadata=()=>{player.controls=true;};
+  player.onerror=()=>closeInstallDemo('Повторить загрузку видео');
+  player.onended=()=>closeInstallDemo('Посмотреть ещё раз');
+  player.src='videos/install-ios-v1.mp4';
+  // With autoplay restrictions the native controls remain available.
+  player.play()?.catch(()=>{});
+}
 function proceedPastHomeScreenInstructions(){
+  closeInstallDemo();
   document.getElementById('web-add-home-screen-screen').style.display = 'none';
   // Возвращаем тему, которая была до этого экрана (см. её принудительное затемнение)
   if (addHomeThemeBefore){
@@ -41143,6 +41186,8 @@ function showInstallGuide(){
   const ua = navigator.userAgent || '';
   const textEl = document.getElementById('web-add-home-screen-text');
   const stepsEl = document.getElementById('web-add-home-screen-steps');
+  const [version]=safariRelease();
+  document.getElementById('hs-demo').hidden=!(iosSafariDevice() && isIosSafari(ua) && (version>=26 || !version));
   if (iosSafariDevice() && !isIosSafari(ua)) {
     // v465: тестер прислал этот экран из Яндекс.Браузера — шаги Safari там
     // не совпадают с кнопками, а добавленный значок открывается вкладкой
