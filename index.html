@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v869 -->
+<!-- FILE_VERSION: index-v870 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v869';
+window.CLUB_BUILD_ID = 'app-v870';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -52281,6 +52281,7 @@ window.MemberProfiles={back:profileSheetBack,shared,premiumBack,resumePremium,ha
 #pa-sheet .pa-choice{font:inherit;text-align:left;padding:14px 16px;white-space:normal;width:100%;min-height:46px}
 #pa-sheet .pa-plan{display:grid;gap:16px;border-top:1px solid var(--line);padding-top:16px}
 #pa-sheet .pa-plan p{margin:0;line-height:1.55;font-size:15px}
+#pa-sheet .pa-plan .pa-offer-copy{white-space:pre-line;overflow-wrap:anywhere;min-width:0}
 #pa-sheet .pa-plan .pa-choice{text-align:center;border:1px solid #e5793b;box-shadow:0 3px 14px #f3814630;color:var(--text);font-weight:600;line-height:1.45}
 #pa-sheet .pa-content{scroll-padding-block:10px;padding-block:6px}
 #pa-sheet :focus-visible,#pa-home:focus-visible,#pa-profile:focus-visible{outline:2px solid #e5793b;outline-offset:3px}
@@ -52356,9 +52357,56 @@ window.ClubAnswers=(()=>{
     owner=telegramId;
     return openOne({id,link:true,plan});
   }
+  function answerOffer(data,valid){
+    const deal=data.return_offer, renew=deal.mode==='restore';
+    const box=node('section','','pa-plan');
+    const copy=node('p',deal.text,'pa-offer-copy');
+    const conditions=node('p',deal.terms);
+    conditions.setAttribute('role','status');
+    const signed=ivIdent();
+    if(!signed.tg_init&&!signed.vk_query){
+      // A regular browser session may read the answer. Billing requires a signed launch.
+      const vk=deal.platform==='vk';
+      const link=(vk?'https://vk.ru/app54715238#':'https://t.me/youselllikeagod_bot/app?startapp=')+'replyplan_'+data.id;
+      box.append(copy,conditions,button(vk?'Продолжить в ВК':'Продолжить в Telegram',()=>{
+        if(valid())openUrl(link);
+      }));
+      return box;
+    }
+    const btn=button(deal.button,async()=>{
+      if(!valid()||btn.disabled)return;
+      btn.disabled=true;
+      btn.textContent=renew?'Возвращаем подписку…':'Открываем оплату…';
+      try{
+        const result=await apiRequest(API_URL+'/personal-answers/'+data.id+'/return',{
+          method:'POST',rfNoRetry:true,headers:{'Content-Type':'application/json',...sessionHeaders()},
+          body:JSON.stringify({version:data.version,revision:deal.revision,accept_terms:true,
+            tg_init:signed.tg_init||'',vk_query:signed.tg_init?'':signed.vk_query})
+        },25000);
+        if(!valid())return;
+        if(renew){
+          if(!result.reactivated||result.discount_price!==1)throw Error();
+          box.replaceChildren(conditions);
+          conditions.textContent='Подписка снова действует. Ближайшее продление — 1 ₽.';
+          void loadProfile();
+        }else{
+          if(!/^https:\/\//.test(result.payment_url||''))throw Error();
+          dialog.close();openPostPay();startPaymentWatch();openUrl(result.payment_url);
+        }
+      }catch(e){
+        if(!valid())return;
+        box.replaceChildren(conditions);
+        conditions.textContent=Number(e.status||e.statusCode)===409
+          ?'Условия нужно проверить ещё раз. Открой ответ заново или напиши в поддержку.'
+          :renew?'Пока нет подтверждения. Проверь подписку в профиле.':'Не удалось открыть оплату. Открой ответ ещё раз.';
+      }
+    });
+    box.append(copy,conditions,btn);
+    return box;
+  }
   function subscription(kind,valid,caption){
     const box=node('section','','pa-plan'),renew=kind==='restore';
-    const hint=node('p',renew?'Нажмёшь кнопку — подписка снова будет продлеваться автоматически. Дата и условия останутся прежними.':'Подписка закончилась. Можно выбрать новый тариф. Ответ останется доступен по этой ссылке.');
+    const hint=node('p',renew?'Вернуть подписку? Автопродление возобновится на прежних условиях.':'Подписка закончилась. Выбрать тариф?');
     hint.setAttribute('role','status');
     const btn=button(caption||(renew?'Вернуть подписку':'Вернуться в клуб'),async()=>{
       if(!valid()||btn.disabled)return;
@@ -52412,7 +52460,9 @@ window.ClubAnswers=(()=>{
     const reply=node('div',data.answer,'pa-text');
     host.append(quote,reply);
     if(allowed()&&items.length>1)host.append(button('Все ответы',list));
-    const plan=['new','restore'].includes(data.subscription)?subscription(data.subscription,valid,data.subscription_label):null;
+    const plan=data.return_offer?answerOffer(data,valid):
+      ['new','restore'].includes(data.subscription)?subscription(data.subscription,valid,data.subscription_label):null;
+    if(!plan&&data.return_unavailable)host.append(node('p','Это предложение уже недоступно.'));
     if(plan)host.append(plan);
     host.scrollTop=0;dialog.querySelector('.ci-close').focus({preventScroll:true});
     if(plan&&row.plan){
