@@ -10,7 +10,7 @@ function createRFParallelTransport(config){
   // Same Timeweb service, different DNS/TLS route. Never accept a hostname
   // from a probe, query parameter, local storage or an arbitrary alias.
   const reserveDomain='https://reserve-api.youselllikeagod-magazine.ru';
-  const reserveProfileRoute=endpoints[1]==='https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'
+  const reserveReadRoute=endpoints[1]==='https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'
     && config.aliases?.includes(reserveDomain) ? reserveDomain : null;
   let active=0, streak=0, returnBarrier=0;
   const storage=config.storage;const storageKey='club_rf_parallel_route_v2';
@@ -78,6 +78,7 @@ function createRFParallelTransport(config){
   // /auth/pass only verifies credentials and signs a capability; it creates no
   // session or business state. Session creation and all actual writes stay serial.
   function fastRead(path,method,headers){
+    if(method==='GET' && path==='/payments/config')return true;
     // A portable session token can be verified on either ready RF node.
     // Cookie-only auth is host-scoped: a reserve 401 would not prove expiry.
     if(['GET','HEAD'].includes(method)&&path.split('?')[0]==='/auth/me')return !!headers.get('X-Session-Token');
@@ -86,6 +87,7 @@ function createRFParallelTransport(config){
     return ['GET','HEAD'].includes(method) && (/^\/(?:settings|app-texts|streams(?:\/[^/]+\/lectures)?|lectures(?:\/[^/]+)?|media\/(?:film|onboarding|bonus\/[^/?]+\/[^/?]+|meeting\/[0-9]+\/replay))(?:\?|$)/.test(path));
   }
   async function hedgedRead(path,options,headers){
+    const paymentConfig=path==='/payments/config';
     const origin=active,target=1-origin;
     const controller=new AbortController(),parent=options.signal;
     if(parent&&parent.aborted)throw new DOMException('Aborted','AbortError');
@@ -96,7 +98,7 @@ function createRFParallelTransport(config){
       const finish=(response,error,index,alternate=false)=>{
         if(finished)return;finished=true;clearTimeout(timer);clearTimeout(deadline);
         if(parent)parent.removeEventListener('abort',abort);controller.abort();
-        if(response){remember(response,index);if(!alternate&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
+        if(response){remember(response,index);if(!alternate&&(!paymentConfig||response.ok)&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
         else {const failure=error||new Error('Both API nodes unavailable');try{failure.rfTrace=facts.slice();}catch(ignore){}reject(failure);}
       };
       const abort=()=>{fact(origin,parent&&parent.aborted?'caller_abort':'deadline');finish(null,new DOMException('Aborted','AbortError'));};
@@ -114,7 +116,14 @@ function createRFParallelTransport(config){
           const r=new Response([204,205].includes(raw.status)||(options.method||'GET')==='HEAD'?null:bytes,{status:raw.status,statusText:raw.statusText,headers:raw.headers});
           Object.defineProperty(r,'url',{value:raw.url});
           if(finished)return;
-          if(![425,502,503,504].includes(r.status))return finish(r,null,index,base!==endpoints[index]);
+          // A proxy can answer 200 with a broken JSON body. Don't let it
+          // win the race against the other node. Explicit denials still win.
+          if(paymentConfig && r.ok){
+            try{await r.clone().json();if(finished)return;}
+            catch(e){fact(index,'config_decode',r.status);throw e;}
+          }
+          const retryable=[425,502,503,504].includes(r.status) || (paymentConfig && r.status>=500);
+          if(!retryable)return finish(r,null,index,base!==endpoints[index]);
           lastResponse=r;lastResponse.__rfIndex=index;
         }catch(e){if(!finished)fact(index,e&&e.name==='AbortError'?'aborted':'network');lastError=e;}
         if(!finished){fail();startOther();}
@@ -125,15 +134,17 @@ function createRFParallelTransport(config){
         let base=endpoints[target];
         let result=await sharedProbe(target);
         if(finished)return;
-        // A shared probe can already be near its deadline. Only a read-only
-        // profile bootstrap gets one fresh probe on its remaining read budget.
+        // A shared probe can already be near its deadline. Profile and public
+        // payment settings can use a fresh probe within the read deadline.
         // The first completed read, cancellation or deadline stops it too.
-        if(result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me'){
+        const retryConfig=paymentConfig && target===1 && reserveReadRoute &&
+          ['readiness_timeout','readiness_network'].includes(result.phase);
+        if(retryConfig || (result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me')){
           fact(target,result.phase,result.http);
           // Reuse the second probe slot. Verify the alternate origin itself
-          // before sending the same bootstrap there. It cannot change the
+          // before sending the same read there. It cannot change the
           // default route for subsequent visits, writes or payments.
-          if(target===1 && reserveProfileRoute) base=reserveProfileRoute;
+          if(target===1 && reserveReadRoute) base=reserveReadRoute;
           fact(target,base===endpoints[target]?'readiness':'alternate_readiness');
           result=await probeReplicaReadiness(target,controller.signal,base);
           if(finished)return;
