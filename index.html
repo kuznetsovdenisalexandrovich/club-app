@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v849 -->
+<!-- FILE_VERSION: index-v850 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v849';
+window.CLUB_BUILD_ID = 'app-v850';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -170,9 +170,22 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
    });
   });
  }
+ // Keep pending work separate from the strict rescue payload. The digest
+ // uses only origin + path. Never put a raw URL or query in a report.
+ var imageKeys=new WeakMap();
  function reportResources(){
   if(typeof w.__reportError!=='function')return;
-  resources.splice(0).forEach(function(info){try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.key)detail+='; resource_key='+info.key;w.__reportError('Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}});
+  resources.splice(0).forEach(function(info){
+   var pending=imageKeys.get(info);
+   if(!pending || info.key){reportResource(info);return;}
+   var sent=false;
+   function sendImageReport(){if(sent)return;sent=true;clearTimeout(timer);reportResource(info);}
+   var timer=setTimeout(sendImageReport,300);
+   pending.then(sendImageReport,sendImageReport);
+  });
+ }
+ function reportResource(info){
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.key)detail+='; resource_key='+info.key;w.__reportError('Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -198,7 +211,8 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   if(!blocked&&target.error&&Number.isInteger(target.error.code)&&target.error.code>=1&&target.error.code<=4){out.media_code=target.error.code;out.cause=['','media_aborted','media_network','media_decode','media_unsupported'][target.error.code];}
   // Correlate private/dynamic assets without retaining URL, query or credentials.
   try{if(url&&/^https?:$/.test(url.protocol)&&w.crypto&&w.crypto.subtle&&w.TextEncoder){
-   w.crypto.subtle.digest('SHA-256',new w.TextEncoder().encode(url.origin+url.pathname)).then(function(buf){out.key=Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}).catch(function(){});
+   var digest=w.crypto.subtle.digest('SHA-256',new w.TextEncoder().encode(url.origin+url.pathname)).then(function(buf){out.key=Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}).catch(function(){});
+   if(asset==='other_img')imageKeys.set(out,digest);
   }}catch(e){}
   return out;
  }
@@ -17519,6 +17533,14 @@ function clubPassUse(id){
       let owned = false;
       try {
         owned = typeof input === 'string' && [API_PROD,API_STANDBY,'https://selectel-api.youselllikeagod-magazine.ru','https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'].some(base=>new URL(input,location.href).origin === new URL(base).origin);
+        // Keep readiness anonymous. The extra Timeweb domain may receive
+        // credentials only for the verified, read-only bootstrap path.
+        if(typeof input==='string' && input.startsWith('https://reserve-api.youselllikeagod-magazine.ru/')){
+          const target=new URL(input);
+          owned=target.pathname==='/users/me' && target.searchParams.get('bootstrap')==='1'
+            && (init?.method||'GET').toUpperCase()==='GET';
+        }
+        if(owned && new URL(input,location.href).pathname==='/rf/readiness') owned=false;
         if (owned && telegramId){
           if (clubPassId !== String(telegramId)) clubPassUse(telegramId);
           if (clubPass && Number(clubPass.split('.')[1]) <= Date.now()/1000+60) clubPass='';
@@ -17580,6 +17602,11 @@ function createRFParallelTransport(config){
   if (!Array.isArray(endpoints)||endpoints.length!==2||new Set(endpoints).size!==2) throw Error('Two distinct endpoints required');
   endpoints.forEach(x=>{const u=new URL(x);if(u.pathname!=='/'||u.search||u.hash||u.username||u.password||(!config.isolated && u.protocol!=='https:'))throw Error('Invalid endpoint');});
   const timeout=config.timeoutMs || 3500;
+  // Same Timeweb service, different DNS/TLS route. Never accept a hostname
+  // from a probe, query parameter, local storage or an arbitrary alias.
+  const reserveDomain='https://reserve-api.youselllikeagod-magazine.ru';
+  const reserveProfileRoute=endpoints[1]==='https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'
+    && config.aliases?.includes(reserveDomain) ? reserveDomain : null;
   let active=0, streak=0, returnBarrier=0;
   const storage=config.storage;const storageKey='club_rf_parallel_route_v2';
   try{const saved=JSON.parse(storage.getItem(storageKey)||'null');if(saved&&[0,1].includes(saved.active)&&Number.isSafeInteger(saved.returnBarrier)&&saved.returnBarrier>=0){active=saved.active;returnBarrier=saved.returnBarrier;}}catch(e){}
@@ -17620,10 +17647,10 @@ function createRFParallelTransport(config){
     finally{done=true;clearTimeout(timer);if(parent)parent.removeEventListener('abort',abort);}
   }
   const healthPending=[null,null];
-  async function probeReplicaReadiness(index,signal){
+  async function probeReplicaReadiness(index,signal,base=endpoints[index]){
     let r;
     try{
-      r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal});
+      r=await fetcher(base+'/rf/readiness',{cache:'no-store',redirect:'error',signal});
       if(!r.ok)return {phase:'readiness_http',http:r.status};
       const d=await r.json();
       if(d?.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq))return {node:d};
@@ -17661,28 +17688,28 @@ function createRFParallelTransport(config){
     const began=Date.now(),facts=[];
     const fact=(index,phase,http=0)=>{if(facts.length<12)facts.push({node:['selectel','timeweb'][index],phase,ms:Math.min(60000,Date.now()-began),http});};
     return await new Promise((resolve,reject)=>{
-      const finish=(response,error,index)=>{
+      const finish=(response,error,index,alternate=false)=>{
         if(finished)return;finished=true;clearTimeout(timer);clearTimeout(deadline);
         if(parent)parent.removeEventListener('abort',abort);controller.abort();
-        if(response){remember(response,index);if(![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
+        if(response){remember(response,index);if(!alternate&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
         else {const failure=error||new Error('Both API nodes unavailable');try{failure.rfTrace=facts.slice();}catch(ignore){}reject(failure);}
       };
       const abort=()=>{fact(origin,parent&&parent.aborted?'caller_abort':'deadline');finish(null,new DOMException('Aborted','AbortError'));};
       if(parent)parent.addEventListener('abort',abort,{once:true});
       const fail=()=>{if(++completed===2)finish(lastResponse,lastError,lastResponse?lastResponse.__rfIndex:origin);};
-      const send=async index=>{
+      const send=async (index,base=endpoints[index])=>{
         try{
           fact(index,'request');
           const h=new Headers(headers);
           if(index===0&&returnBarrier)h.set('x-rf-min-timeweb',String(returnBarrier));else h.delete('x-rf-min-timeweb');
-          const raw=await fetcher(endpoints[index]+path,{...options,headers:h,redirect:'error',signal:controller.signal});
+          const raw=await fetcher(base+path,{...options,headers:h,redirect:'error',signal:controller.signal});
           fact(index,'headers',raw.status);
           const bytes=await raw.arrayBuffer();
           fact(index,'body',raw.status);
           const r=new Response([204,205].includes(raw.status)||(options.method||'GET')==='HEAD'?null:bytes,{status:raw.status,statusText:raw.statusText,headers:raw.headers});
           Object.defineProperty(r,'url',{value:raw.url});
           if(finished)return;
-          if(![425,502,503,504].includes(r.status))return finish(r,null,index);
+          if(![425,502,503,504].includes(r.status))return finish(r,null,index,base!==endpoints[index]);
           lastResponse=r;lastResponse.__rfIndex=index;
         }catch(e){if(!finished)fact(index,e&&e.name==='AbortError'?'aborted':'network');lastError=e;}
         if(!finished){fail();startOther();}
@@ -17690,6 +17717,7 @@ function createRFParallelTransport(config){
       const startOther=async()=>{
         if(otherStarted||finished)return;otherStarted=true;
         fact(target,'readiness');
+        let base=endpoints[target];
         let result=await sharedProbe(target);
         if(finished)return;
         // A shared probe can already be near its deadline. Only a read-only
@@ -17697,15 +17725,19 @@ function createRFParallelTransport(config){
         // The first completed read, cancellation or deadline stops it too.
         if(result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me'){
           fact(target,result.phase,result.http);
-          fact(target,'readiness');
-          result=await probeReplicaReadiness(target,controller.signal);
+          // Reuse the second probe slot. Verify the alternate origin itself
+          // before sending the same bootstrap there. It cannot change the
+          // default route for subsequent visits, writes or payments.
+          if(target===1 && reserveProfileRoute) base=reserveProfileRoute;
+          fact(target,base===endpoints[target]?'readiness':'alternate_readiness');
+          result=await probeReplicaReadiness(target,controller.signal,base);
           if(finished)return;
         }
         const ready=result.node;
         if(!ready)fact(target,result.phase,result.http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
-        send(target);
+        send(target,base);
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
       timer=setTimeout(startOther,config.hedgeMs||900);
@@ -20506,7 +20538,7 @@ async function loadProfileData() {
 }
 
 function profileTransportDetails(error){
-  const allowed=new Set(['request','headers','body','readiness','readiness_failed','readiness_http','readiness_decode','readiness_unready','readiness_timeout','readiness_network','barrier','ready','aborted','network','caller_abort','deadline']);
+  const allowed=new Set(['request','headers','body','readiness','readiness_failed','readiness_http','readiness_decode','readiness_unready','readiness_timeout','readiness_network','alternate_readiness','barrier','ready','aborted','network','caller_abort','deadline']);
   const attempts=error&&(error.profileAttempts||[error.rfTrace]);
   if(!Array.isArray(attempts))return '';
   const safe=attempts.slice(0,2).map(rows=>Array.isArray(rows)?rows.slice(0,12).filter(x=>x&&['selectel','timeweb'].includes(x.node)&&allowed.has(x.phase)).map(x=>({node:x.node,phase:x.phase,ms:Math.max(0,Math.min(60000,Number(x.ms)||0)),http:Math.max(0,Math.min(599,Number(x.http)||0))})):[]);
@@ -28401,7 +28433,7 @@ function bonusTilesHtml(){
     <div class="stream-tile bonus-tile ${b.is_new ? 'is-new' : ''}" onclick="openBonusPopup(${jsArg(b.key)})">
       <div class="bonus-badge">${escapeHtml(b.badge || 'БОНУС')}</div>
       <img class="stream-tile-img" ${b.cover_url ? `src="${escapeHtml(b.cover_url)}"` : 'style="visibility:hidden" data-nofade'} alt=""
-           onerror="this.style.visibility='hidden'">
+           onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this)">
       <div class="stream-tile-title">${escapeHtml(b.title || b.key)}</div>
     </div>`).join('')+(bonusesLoadError?'<div class="stream-tile" style="padding:16px;display:flex;flex-direction:column;gap:12px"><div class="stream-tile-title">Бонусы пока не обновились</div><button class="lec-link-btn" style="min-height:44px;scroll-margin-bottom:calc(140px + env(safe-area-inset-bottom, 0px))" onclick="retryBonusCatalogue(this)">Повторить</button></div>':'')+'</div>';
 }
@@ -30361,6 +30393,24 @@ async function copyInviteText(text){
 // Stream covers: one recovery per element, at most 12 per page. No polling.
 // A hidden/offline screen must not turn a failed cover into background traffic.
 var streamCoverRecovery;
+// Both club APIs serve the same public artwork. Never move a signed URL,
+// third-party request or private media key to a different host.
+function alternateClubCover(url){
+  if(url.search || url.hash || url.username || url.password ||
+     !/^\/media\/[a-z0-9_./-]+\.(?:jpe?g|png|webp|avif)$/i.test(url.pathname) ||
+     /^\/media\/(?:backups|meeting-video|bonus-video|video-ingest)\//i.test(url.pathname))return '';
+  const main='https://selectel-api.youselllikeagod-magazine.ru';
+  const second='https://reserve-api.youselllikeagod-magazine.ru';
+  if(url.origin===main || url.origin==='https://api.youselllikeagod-magazine.ru')return second+url.pathname;
+  if(url.origin===second || url.origin==='https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net')return main+url.pathname;
+  return '';
+}
+function clubCoverFailed(img,remove=false){
+  try{
+    if(!img.srcset && alternateClubCover(new URL(img.src,document.baseURI)) && streamCoverFailed(img))return;
+  }catch(e){}
+  if(remove)img.remove();else img.style.visibility='hidden';
+}
 function streamCoverFailed(img){
   img.style.visibility = 'hidden';
   if (!streamCoverRecovery) {
@@ -30395,7 +30445,7 @@ function streamCoverFailed(img){
             // external signed URLs must keep their exact parameters.
             if (url.origin === location.origin && /\/images\//.test(url.pathname)) {
               url.searchParams.set('cover_retry', String(Date.now())); src = url.href;
-            }
+            } else if(!node.srcset) src = alternateClubCover(url) || src;
           } catch (_) {}
           node.src = src;
         }, 800);
@@ -30417,10 +30467,11 @@ function streamCoverFailed(img){
           observer.observe(node);
         }
         resume();
+        return true;
       }
     };
   }
-  streamCoverRecovery.failed(img);
+  return streamCoverRecovery.failed(img);
 }
 function streamCoverLoaded(img){
   if (streamCoverRecovery) streamCoverRecovery.loaded(img);
@@ -30437,9 +30488,16 @@ function loadStreams() {
       <svg class="watch-later-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l3 2"></path><path d="M9 2h6"></path></svg>
       <span class="stream-tile-title">Смотреть позже</span>
     </button>`;
-  el.innerHTML = '<div class="streams-fixed" style="display:contents"></div><div class="streams-catalog" style="display:contents"></div>';
+  // Keep the existing image nodes and any pending recovery on a quiet refresh.
+  if(!el.querySelector('.streams-fixed') || !el.querySelector('.streams-catalog'))
+    el.innerHTML = '<div class="streams-fixed" style="display:contents"></div><div class="streams-catalog" style="display:contents"></div>';
   const fixed=el.querySelector('.streams-fixed'),catalog=el.querySelector('.streams-catalog');
-  const renderFixed=()=>{fixed.innerHTML=watchLaterTile+bonusTilesHtml()+magazineTileHtml()+digestTileHtml();};
+  const fill=(slot,markup)=>{
+    if(slot._streamMarkup===markup)return;
+    slot.innerHTML=markup;
+    slot._streamMarkup=markup;
+  };
+  const renderFixed=()=>fill(fixed,watchLaterTile+bonusTilesHtml()+magazineTileHtml()+digestTileHtml());
   renderFixed();
   // Optional shelves update their own slot; none can hold the stream catalog.
   for(const job of [()=>magazineData?null:loadMagazine(),()=>bonusesData.length?null:loadBonuses(),()=>ensureDigestLatest()])
@@ -30447,15 +30505,16 @@ function loadStreams() {
   streamsLoading=(async()=>{
     try {
       const streams=await plLoadStreamCovers();
-      catalog.innerHTML=streams.map(s => `
+      fill(catalog,streams.map(s => `
       <div class="stream-tile fade-rise" onclick="openStream(${jsArg(s.stream_key)})">
         <img class="stream-tile-img" loading="lazy" decoding="async" ${s.image_url ? `src="${escapeHtml(s.image_url)}"` : 'style="visibility:hidden" data-nofade'} alt=""
              onload="streamCoverLoaded(this)" onerror="streamCoverFailed(this)">
         <div class="stream-tile-title">${escapeHtml(s.title || s.stream_key)}</div>
       </div>
-    `).join('');
+    `).join(''));
       el.dataset.loadedOnce='1';
     } catch(e) {
+      delete catalog._streamMarkup;
       catalog.innerHTML='<div class="streams-retry"><p>Не удалось загрузить потоки</p><button type="button" onclick="loadStreams()">Попробовать ещё раз</button></div>';
       delete el.dataset.loadedOnce;
     } finally {streamsLoading=null;}
@@ -30538,7 +30597,7 @@ function lecCardHtml(l, i, src, fopts){
     : `playLecture(${i},${jsArg(src)})`;
   return `
     <div class="lec-card fade-rise${fopts && fopts.nested ? ' lec-kid' : ''}${fopts && fopts.more ? ' lec-kid-more' : ''}">
-      ${(l.image_url||'').trim() ? `<img class="lec-thumb" src="${escapeHtml(l.image_url.trim())}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+      ${(l.image_url||'').trim() ? `<img class="lec-thumb" src="${escapeHtml(l.image_url.trim())}" alt="" loading="lazy" onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this,true)">` : ''}
       ${lecKickerHtml(l, fopts)}
       <div class="lec-card-top">
         <div class="lec-title">${l.title}</div>
@@ -41035,7 +41094,7 @@ function magazineTileHtml(){
   return `
     <div class="stream-tile" onclick="openMagazine()">
       <img class="stream-tile-img" ${cover ? `src="${escapeHtml(cover)}"` : 'style="visibility:hidden" data-nofade'} alt=""
-           onerror="this.style.visibility='hidden'">
+           onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this)">
       <div class="stream-tile-title">Журнал</div>
     </div>`;
 }
@@ -41057,7 +41116,7 @@ function digestTileHtml(){
     <div class="stream-tile" onclick="openDigestShelf()" style="position:relative">
       ${dgIsNew() ? `<div class="dg-new-badge dg-new-tile">${escapeHtml(t('digest.new_badge'))}</div>` : ''}
       <img class="stream-tile-img" src="${escapeHtml(cover)}" alt=""
-           onerror="this.style.visibility='hidden'">
+           onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this)">
       <div class="stream-tile-title">Дайджест</div>
     </div>`;
   }
@@ -41493,7 +41552,7 @@ function renderMagazineShelf(){
       ? `<div class="mag-fresh-until">${escapeHtml(tf('magazine.fresh_until', { d: it.open_until_text }))}</div>`
       : '';
     const cover = it.cover_url
-      ? `<img src="${escapeHtml(it.cover_url)}" alt="" onerror="this.style.visibility='hidden'">`
+      ? `<img src="${escapeHtml(it.cover_url)}" alt="" onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this)">`
       : '';
     const progress = (it.unlocked && it.percent > 2 && it.percent < 99)
       ? `<div class="mag-progress"><div class="mag-progress-bar" style="width:${it.percent}%"></div></div>`

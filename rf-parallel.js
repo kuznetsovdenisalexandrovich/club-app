@@ -7,6 +7,11 @@ function createRFParallelTransport(config){
   if (!Array.isArray(endpoints)||endpoints.length!==2||new Set(endpoints).size!==2) throw Error('Two distinct endpoints required');
   endpoints.forEach(x=>{const u=new URL(x);if(u.pathname!=='/'||u.search||u.hash||u.username||u.password||(!config.isolated && u.protocol!=='https:'))throw Error('Invalid endpoint');});
   const timeout=config.timeoutMs || 3500;
+  // Same Timeweb service, different DNS/TLS route. Never accept a hostname
+  // from a probe, query parameter, local storage or an arbitrary alias.
+  const reserveDomain='https://reserve-api.youselllikeagod-magazine.ru';
+  const reserveProfileRoute=endpoints[1]==='https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'
+    && config.aliases?.includes(reserveDomain) ? reserveDomain : null;
   let active=0, streak=0, returnBarrier=0;
   const storage=config.storage;const storageKey='club_rf_parallel_route_v2';
   try{const saved=JSON.parse(storage.getItem(storageKey)||'null');if(saved&&[0,1].includes(saved.active)&&Number.isSafeInteger(saved.returnBarrier)&&saved.returnBarrier>=0){active=saved.active;returnBarrier=saved.returnBarrier;}}catch(e){}
@@ -47,10 +52,10 @@ function createRFParallelTransport(config){
     finally{done=true;clearTimeout(timer);if(parent)parent.removeEventListener('abort',abort);}
   }
   const healthPending=[null,null];
-  async function probeReplicaReadiness(index,signal){
+  async function probeReplicaReadiness(index,signal,base=endpoints[index]){
     let r;
     try{
-      r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal});
+      r=await fetcher(base+'/rf/readiness',{cache:'no-store',redirect:'error',signal});
       if(!r.ok)return {phase:'readiness_http',http:r.status};
       const d=await r.json();
       if(d?.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq))return {node:d};
@@ -88,28 +93,28 @@ function createRFParallelTransport(config){
     const began=Date.now(),facts=[];
     const fact=(index,phase,http=0)=>{if(facts.length<12)facts.push({node:['selectel','timeweb'][index],phase,ms:Math.min(60000,Date.now()-began),http});};
     return await new Promise((resolve,reject)=>{
-      const finish=(response,error,index)=>{
+      const finish=(response,error,index,alternate=false)=>{
         if(finished)return;finished=true;clearTimeout(timer);clearTimeout(deadline);
         if(parent)parent.removeEventListener('abort',abort);controller.abort();
-        if(response){remember(response,index);if(![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
+        if(response){remember(response,index);if(!alternate&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
         else {const failure=error||new Error('Both API nodes unavailable');try{failure.rfTrace=facts.slice();}catch(ignore){}reject(failure);}
       };
       const abort=()=>{fact(origin,parent&&parent.aborted?'caller_abort':'deadline');finish(null,new DOMException('Aborted','AbortError'));};
       if(parent)parent.addEventListener('abort',abort,{once:true});
       const fail=()=>{if(++completed===2)finish(lastResponse,lastError,lastResponse?lastResponse.__rfIndex:origin);};
-      const send=async index=>{
+      const send=async (index,base=endpoints[index])=>{
         try{
           fact(index,'request');
           const h=new Headers(headers);
           if(index===0&&returnBarrier)h.set('x-rf-min-timeweb',String(returnBarrier));else h.delete('x-rf-min-timeweb');
-          const raw=await fetcher(endpoints[index]+path,{...options,headers:h,redirect:'error',signal:controller.signal});
+          const raw=await fetcher(base+path,{...options,headers:h,redirect:'error',signal:controller.signal});
           fact(index,'headers',raw.status);
           const bytes=await raw.arrayBuffer();
           fact(index,'body',raw.status);
           const r=new Response([204,205].includes(raw.status)||(options.method||'GET')==='HEAD'?null:bytes,{status:raw.status,statusText:raw.statusText,headers:raw.headers});
           Object.defineProperty(r,'url',{value:raw.url});
           if(finished)return;
-          if(![425,502,503,504].includes(r.status))return finish(r,null,index);
+          if(![425,502,503,504].includes(r.status))return finish(r,null,index,base!==endpoints[index]);
           lastResponse=r;lastResponse.__rfIndex=index;
         }catch(e){if(!finished)fact(index,e&&e.name==='AbortError'?'aborted':'network');lastError=e;}
         if(!finished){fail();startOther();}
@@ -117,6 +122,7 @@ function createRFParallelTransport(config){
       const startOther=async()=>{
         if(otherStarted||finished)return;otherStarted=true;
         fact(target,'readiness');
+        let base=endpoints[target];
         let result=await sharedProbe(target);
         if(finished)return;
         // A shared probe can already be near its deadline. Only a read-only
@@ -124,15 +130,19 @@ function createRFParallelTransport(config){
         // The first completed read, cancellation or deadline stops it too.
         if(result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me'){
           fact(target,result.phase,result.http);
-          fact(target,'readiness');
-          result=await probeReplicaReadiness(target,controller.signal);
+          // Reuse the second probe slot. Verify the alternate origin itself
+          // before sending the same bootstrap there. It cannot change the
+          // default route for subsequent visits, writes or payments.
+          if(target===1 && reserveProfileRoute) base=reserveProfileRoute;
+          fact(target,base===endpoints[target]?'readiness':'alternate_readiness');
+          result=await probeReplicaReadiness(target,controller.signal,base);
           if(finished)return;
         }
         const ready=result.node;
         if(!ready)fact(target,result.phase,result.http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
-        send(target);
+        send(target,base);
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
       timer=setTimeout(startOther,config.hedgeMs||900);

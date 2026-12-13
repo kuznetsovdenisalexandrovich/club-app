@@ -82,3 +82,24 @@ test('empty image src is identified before browser resolves it to the HTML page'
 test('hidden stream placeholder never requests the HTML document as an image',()=>{
  const html=fs.readFileSync('index.html','utf8');assert(html.includes('<img id="stream-hero-img" alt="">'));assert(!html.includes("document.getElementById('stream-hero-img').src = ''"));
 });
+test('external image alert waits only for the path digest, never exposes host or credentials',async()=>{
+ const s=setup(),reports=[];let finish;
+ Object.assign(s.w,{URL,TextEncoder,crypto:{subtle:{digest:(algo,bytes)=>{
+  assert.equal(new TextDecoder().decode(bytes),'https://private.invalid/photo.jpg');
+  return new Promise(r=>finish=r);
+ }}},__reportError:(...args)=>reports.push(args)});
+ s.w.location.href='https://app.test/';
+ s.events.error({target:{tagName:'IMG',src:'https://private.invalid/photo.jpg?user=SECRET'}});
+ assert.equal(reports.length,0);
+ finish(new Uint8Array(32).fill(28).buffer);await new Promise(setImmediate);
+ assert.equal(reports.length,1);assert(reports[0][1].includes('resource_key='+'1c'.repeat(32)));
+ assert(!JSON.stringify(reports).match(/private|SECRET|photo.jpg/));
+});
+test('stalled digest never loses or duplicates the technical alert',async()=>{
+ const s=setup(),reports=[];let finish;
+ Object.assign(s.w,{URL,TextEncoder,crypto:{subtle:{digest:()=>new Promise(r=>finish=r)}},__reportError:(...args)=>reports.push(args)});
+ s.w.location.href='https://app.test/';
+ s.events.error({target:{tagName:'IMG',src:'https://private.invalid/photo.jpg'}});
+ [...s.timers.values()].find(t=>t.ms===300).fn();assert.equal(reports.length,1);
+ finish(new ArrayBuffer(32));await new Promise(setImmediate);assert.equal(reports.length,1);
+});

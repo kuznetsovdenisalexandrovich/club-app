@@ -42,9 +42,22 @@
    });
   });
  }
+ // Keep pending work separate from the strict rescue payload. The digest
+ // uses only origin + path. Never put a raw URL or query in a report.
+ var imageKeys=new WeakMap();
  function reportResources(){
   if(typeof w.__reportError!=='function')return;
-  resources.splice(0).forEach(function(info){try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.key)detail+='; resource_key='+info.key;w.__reportError('Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}});
+  resources.splice(0).forEach(function(info){
+   var pending=imageKeys.get(info);
+   if(!pending || info.key){reportResource(info);return;}
+   var sent=false;
+   function sendImageReport(){if(sent)return;sent=true;clearTimeout(timer);reportResource(info);}
+   var timer=setTimeout(sendImageReport,300);
+   pending.then(sendImageReport,sendImageReport);
+  });
+ }
+ function reportResource(info){
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.key)detail+='; resource_key='+info.key;w.__reportError('Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -70,7 +83,8 @@
   if(!blocked&&target.error&&Number.isInteger(target.error.code)&&target.error.code>=1&&target.error.code<=4){out.media_code=target.error.code;out.cause=['','media_aborted','media_network','media_decode','media_unsupported'][target.error.code];}
   // Correlate private/dynamic assets without retaining URL, query or credentials.
   try{if(url&&/^https?:$/.test(url.protocol)&&w.crypto&&w.crypto.subtle&&w.TextEncoder){
-   w.crypto.subtle.digest('SHA-256',new w.TextEncoder().encode(url.origin+url.pathname)).then(function(buf){out.key=Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}).catch(function(){});
+   var digest=w.crypto.subtle.digest('SHA-256',new w.TextEncoder().encode(url.origin+url.pathname)).then(function(buf){out.key=Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}).catch(function(){});
+   if(asset==='other_img')imageKeys.set(out,digest);
   }}catch(e){}
   return out;
  }

@@ -15,3 +15,11 @@ test('hidden and offline failures wait for visible online screen',()=>{const f=f
 test('offscreen cover waits for intersection; replaced or removed nodes are never retried',()=>{const f=fixture(),n=f.node();n.getBoundingClientRect=()=>({width:140,height:93,top:900,bottom:993,left:0,right:140});f.c.streamCoverFailed(n);assert.equal(f.timers.size,0);n.getBoundingClientRect=f.node().getBoundingClientRect;f.events.intersection();n.isConnected=false;f.tick();assert(!n.src.includes('cover_retry'));assert.equal(f.observed.size,0);const other=f.node();f.c.streamCoverFailed(other);other.src='replacement.png';f.tick();assert.equal(other.src,'replacement.png')});
 test('signed external URLs stay exact; repeated failures and page budget cannot loop',()=>{const f=fixture(),url='https://media.test/cover.png?signature=synthetic',n=f.node(url);f.c.streamCoverFailed(n);f.tick();assert.equal(n.src,url);f.c.streamCoverFailed(n);assert.equal(f.timers.size,0);for(let i=0;i<20;i++)f.c.streamCoverFailed(f.node());assert.equal(f.timers.size,11);f.tick();assert.equal(f.timers.size,0)});
 test('stream renderer defers decoding and hidden-screen network work',()=>{const render=html.slice(html.indexOf('function loadStreams() {'),html.indexOf('let renderedItems ='));assert.match(render,/loading="lazy" decoding="async"/);assert.match(render,/onload="streamCoverLoaded\(this\)" onerror="streamCoverFailed\(this\)"/)});
+test('club image changes origin once, signed links, unrelated hosts and private keys never move',()=>{
+ const f=fixture(),host='https://selectel-api.youselllikeagod-magazine.ru',n=f.node(host+'/media/lessons/poster.jpg');
+ f.c.clubCoverFailed(n);f.tick();assert.equal(n.src,'https://reserve-api.youselllikeagod-magazine.ru/media/lessons/poster.jpg');
+ f.c.clubCoverFailed(n);assert.equal(f.timers.size,0);
+ for(const url of [host+'/media/a.jpg?key=private',host+'/media/backups/a.jpg',host+'/media/a.mp4','https://unrelated.test/media/a.jpg',host+'/profile.jpg']){
+  assert.equal(f.c.alternateClubCover(new URL(url)),'');
+ }
+});
