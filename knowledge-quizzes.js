@@ -1,13 +1,29 @@
 /* Public player for reviewed lesson quizzes; answers and ownership stay server-side. */
 let kqCatalog=null,kqAttempt=null,kqQuiz=null,kqSelected=[],kqBusy=false,kqScreen='list';
 let kqViewEpoch=0;
+// State is scoped to an entry of this catalogue, not shared across sessions.
+const kqDrafts=new WeakMap(),kqStarts=new WeakMap();
+let kqAnchor=null;
+function kqLessonPosition(quiz){
+ const row=Array.from(kqPanel().querySelectorAll('.kq-lesson')).find(el=>el.dataset.quizId===String(quiz.id));
+ return row?.getBoundingClientRect().top;
+}
+function kqRestoreLesson(quiz){
+ const top=kqLessonPosition(quiz);
+ if(top==null)return;
+ const target=kqAnchor?.quiz===quiz?kqAnchor.top:innerHeight*.32;
+ window.scrollBy(0,top-target);
+}
+function kqStreamBack(){
+ return '<button type="button" class="kq-breadcrumb kq-local-back" onclick="kqReturnToStream()">← К занятиям</button>';
+}
 function kqLeave(){if(kqLectureDialog?.open)kqLectureDialog.close();kqViewEpoch++;kqBusy=false;document.documentElement.removeAttribute('data-kq-playing');}
 function kqCurrent(epoch){return epoch===kqViewEpoch&&!kqPanel().hidden&&document.getElementById('view-games')?.classList.contains('active');}
 const KQ_LOCK='<svg width="18" height="20" viewBox="0 0 20 22" fill="none" aria-hidden="true"><rect x="3" y="9" width="14" height="11" rx="3" stroke="currentColor"/><path d="M6 9V6a4 4 0 0 1 8 0v3" stroke="currentColor"/></svg>';
 function kqSetScreen(screen){kqScreen=screen;document.documentElement.dataset.kqScreen=screen;kqHeaderSync()}
 function kqPanel(){return document.getElementById('kq-panel')}
 function kqHome(){kqLeave();if(typeof ggLeave==='function')ggLeave();gameProgressSync();document.documentElement.removeAttribute('data-kq-playing');document.documentElement.removeAttribute('data-games-category');document.querySelector('.kq-categories').hidden=false;document.getElementById('gg-list').style.display='none';kqPanel().hidden=true;syncTgBackButton('games');ggToTop()}
-function kqCategory(kind){kqLeave();if(typeof ggLeave==='function')ggLeave();if(kind==='god'){openQuiz();return}document.documentElement.setAttribute('data-games-category',kind);document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display=kind==='ai'?'':'none';kqPanel().hidden=kind!=='quizzes';syncTgBackButton('games');ggToTop();if(kind==='quizzes')kqOpen()}
+function kqCategory(kind){kqLeave();if(typeof ggLeave==='function')ggLeave();if(kind==='god'){openQuiz();return}document.documentElement.setAttribute('data-games-category',kind);document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display=kind==='ai'?'':'none';kqPanel().hidden=kind!=='quizzes';syncTgBackButton('games');ggToTop(kqViewEpoch);if(kind==='quizzes')kqOpen()}
 
 async function kqAPI(path,body){
  const legacy=['/gallery','/features','/access/buy'].includes(path);
@@ -39,7 +55,7 @@ function kqSubscriptionGate(){return `<div class="kq-welcome">
 
 function kqList(){
  kqLeave();
- document.documentElement.removeAttribute('data-kq-playing');ggToTop();document.querySelector('.kq-categories').hidden=true;kqSetScreen('list');kqStreamKey=null;
+ document.documentElement.removeAttribute('data-kq-playing');ggToTop(kqViewEpoch);document.querySelector('.kq-categories').hidden=true;kqSetScreen('list');kqStreamKey=null;
  const rows=kqCatalog.quizzes,groups=kqGroups();
  kqPanel().innerHTML='<p class="kq-summary">'+gameProgressSummary(rows)+'</p><div class="kq-stream-list">'+groups.map(group=>'<button class="kq-stream kq-stream-tile" onclick="kqStream('+jsArg(group.key)+')"><img src="'+escapeHtml(group.rows[0].stream_cover||GAME_COVER_DEFAULTS.quizzes)+'" alt="" class="game-category-cover" data-game-cover="quizzes" onerror="gameCoverFallback(this)"><span class="kq-stream-name">'+escapeHtml(group.title)+'</span><span class="kq-stream-stats">'+gameProgressSummary(group.rows)+'</span>'+gameProgressBar(gameProgressStats(group.rows).percent)+'</button>').join('')+'</div>'+(!rows.length?'<p class="kq-summary">Опубликованных квизов пока нет.</p>':kqProgressNote());
  gameProgressSync();
@@ -50,23 +66,123 @@ function kqCountLabel(n){
  return n+' '+(n%100>=11&&n%100<=14?'вопросов':last===1?'вопрос':last>=2&&last<=4?'вопроса':'вопросов');
 }
 function kqStartLabel(q){
+ if(kqDrafts.has(q))return 'Продолжить';
  return q.finished?'Пройти ещё раз':q.progress_percent>0?'Продолжить':'Начать';
 }
-function kqIntro(id){kqLeave();document.documentElement.removeAttribute('data-kq-playing');ggToTop();const q=kqCatalog.quizzes.find(q=>q.id===id);if(!q)return;if(!kqCatalog.access.allowed&&!gameInviteQuiz()){kqList();return}kqQuiz=q;kqStreamKey=q.stream_key||'';document.querySelector('.kq-categories').hidden=true;kqSetScreen('intro');kqPanel().innerHTML='<button class="lec-link-btn kq-local-back" onclick="kqReturnToStream()">← К занятиям</button><h2>'+escapeHtml(q.title)+'</h2><p class="kq-rules">'+escapeHtml(q.rules)+'</p><p class="kq-stats">'+kqCountLabel(q.question_count)+' · Для прохождения — '+q.pass_percent+'%</p>'+(q.finished?'<p class="kq-muted">Лучший результат сохранится.</p>':'')+'<div class="kq-intro-actions"><button class="lec-link-btn access-btn" onclick="kqStart()">'+kqStartLabel(q)+'</button>'+kqLectureButton()+'</div>'+kqResultLink();try{Telegram.WebApp.BackButton.show()}catch(e){}}
-async function kqStart(){if(kqBusy)return;const epoch=kqViewEpoch;kqBusy=true;try{const attempt=await kqAPI('/'+kqQuiz.id+'/start',{});if(!kqCurrent(epoch))return;kqAttempt=attempt;kqQuiz.new=false;kqDots();kqRenderQuestion()}catch(e){if(kqCurrent(epoch))showToast('Не удалось открыть квиз. Попробуй ещё раз.')}finally{if(epoch===kqViewEpoch)kqBusy=false}}
-function kqRenderQuestion(){if(kqAttempt.finished){kqFinish();return}kqSetScreen('question');document.documentElement.setAttribute('data-kq-playing','');kqSelected=[];const q=kqAttempt.question;kqPanel().innerHTML='<div class="kq-progress" role="progressbar" aria-valuenow="'+kqAttempt.index+'" aria-valuemin="0" aria-valuemax="'+kqAttempt.total+'"><span style="width:'+Math.round(kqAttempt.index/kqAttempt.total*100)+'%"></span></div><p class="kq-muted">Вопрос '+(kqAttempt.index+1)+' из '+kqAttempt.total+' · '+(q.multiple?'Выбери все правильные ответы':'Один правильный ответ')+'</p><h2>'+escapeHtml(q.text)+'</h2>'+(q.image_url?'<img class="kq-image" src="'+escapeHtml(q.image_url)+'" alt="Иллюстрация к вопросу">':'')+'<div class="kq-options">'+q.options.map((o,i)=>'<button type="button" aria-pressed="false" data-kq-option="'+i+'" onclick="kqSelect('+i+')">'+escapeHtml(o)+'</button>').join('')+'</div><button class="lec-link-btn access-btn" id="kq-answer" onclick="kqAnswer()" disabled>Ответить</button><div id="kq-feedback" aria-live="polite"></div>'+kqResultLink();ggToTop()}
-function kqSelect(i){if(kqBusy||kqScreen!=='question')return;if(kqAttempt.question.multiple){kqSelected=kqSelected.includes(i)?kqSelected.filter(x=>x!==i):[...kqSelected,i]}else kqSelected=[i];document.getElementById('kq-answer').textContent='Ответить';kqPanel().querySelectorAll('[data-kq-option]').forEach(b=>b.setAttribute('aria-pressed',kqSelected.includes(Number(b.dataset.kqOption))));document.getElementById('kq-answer').disabled=!kqSelected.length}
-async function kqAnswer(){if(kqBusy||!kqSelected.length)return;const epoch=kqViewEpoch;kqBusy=true;const b=document.getElementById('kq-answer');b.disabled=true;b.textContent='Проверяю…';try{const answer={index:kqAttempt.index,selected:kqSelected};const next=await kqAPI('/attempt/'+kqAttempt.attempt_id+'/answer',answer);if(!kqCurrent(epoch))return;kqSetScreen('feedback');kqPanel().querySelectorAll('[data-kq-option]').forEach(b=>{b.disabled=true;if(next.feedback.correct_options.includes(Number(b.dataset.kqOption)))b.classList.add('kq-correct')});kqAttempt=next;kqRememberAttempt();
+function kqIntro(id){
+ const q=kqCatalog.quizzes.find(q=>q.id===id);if(!q)return;
+ if(kqScreen==='stream'){
+   const top=kqLessonPosition(q);
+   kqAnchor=top==null?null:{quiz:q,top};
+ }
+ kqLeave();document.documentElement.removeAttribute('data-kq-playing');ggToTop(kqViewEpoch);
+ if(!kqCatalog.access.allowed&&!gameInviteQuiz()){kqList();return}kqQuiz=q;kqStreamKey=q.stream_key||'';document.querySelector('.kq-categories').hidden=true;kqSetScreen('intro');kqPanel().innerHTML='<button class="lec-link-btn kq-local-back" onclick="kqReturnToStream()">← К занятиям</button><h2>'+escapeHtml(q.title)+'</h2><p class="kq-rules">'+escapeHtml(q.rules)+'</p><p class="kq-stats">'+kqCountLabel(q.question_count)+' · Для прохождения — '+q.pass_percent+'%</p>'+(q.finished?'<p class="kq-muted">Лучший результат сохранится.</p>':'')+'<div class="kq-intro-actions"><button class="lec-link-btn access-btn" onclick="kqStart()">'+kqStartLabel(q)+'</button>'+kqLectureButton()+'</div>'+kqResultLink();try{Telegram.WebApp.BackButton.show()}catch(e){}}
+async function kqStart(){
+ if(kqBusy)return;
+ const epoch=kqViewEpoch,quiz=kqQuiz;
+ kqBusy=true;
+ try{
+  const draft=kqDrafts.get(quiz);
+  // A submit may already have reached the server, including the last answer.
+  // Resume that attempt before /start can create a new one.
+  let attempt=draft?.sent?draft.attempt:null;
+  if(!attempt){
+   if(!kqStarts.has(quiz)){
+    const loading=kqAPI('/'+quiz.id+'/start',{}).finally(()=>kqStarts.delete(quiz));
+    kqStarts.set(quiz,loading);
+   }
+   attempt=await kqStarts.get(quiz);
+  }
+  if(!kqCurrent(epoch))return;
+  kqAttempt=attempt;quiz.new=false;kqDots();kqRenderQuestion();
+ }catch(e){if(kqCurrent(epoch))showToast('Не удалось открыть квиз. Попробуй ещё раз.')}
+ finally{if(epoch===kqViewEpoch)kqBusy=false}
+}
+function kqRenderQuestion(){if(kqAttempt.finished){kqFinish();return}kqSetScreen('question');document.documentElement.setAttribute('data-kq-playing','');kqSelected=[];const q=kqAttempt.question;kqPanel().innerHTML=kqStreamBack()+'<div class="kq-progress" role="progressbar" aria-valuenow="'+kqAttempt.index+'" aria-valuemin="0" aria-valuemax="'+kqAttempt.total+'"><span style="width:'+Math.round(kqAttempt.index/kqAttempt.total*100)+'%"></span></div><p class="kq-muted">Вопрос '+(kqAttempt.index+1)+' из '+kqAttempt.total+' · '+(q.multiple?'Выбери все правильные ответы':'Один правильный ответ')+'</p><h2>'+escapeHtml(q.text)+'</h2>'+(q.image_url?'<img class="kq-image" src="'+escapeHtml(q.image_url)+'" alt="Иллюстрация к вопросу">':'')+'<div class="kq-options">'+q.options.map((o,i)=>'<button type="button" aria-pressed="false" data-kq-option="'+i+'" onclick="kqSelect('+i+')">'+escapeHtml(o)+'</button>').join('')+'</div><button class="lec-link-btn access-btn" id="kq-answer" onclick="kqAnswer()" disabled>Ответить</button><div id="kq-feedback" aria-live="polite"></div>'+kqResultLink();
+ const draft=kqDrafts.get(kqQuiz);
+ if(!draft?.sent)ggToTop(kqViewEpoch);
+ if(!draft)return;
+ if(draft.attempt.attempt_id!==kqAttempt.attempt_id||draft.attempt.index!==kqAttempt.index){kqDrafts.delete(kqQuiz);return}
+ kqSelected=draft.selected.slice();
+ kqPaintChoice(!!draft.sent);
+ if(draft.next)kqFeedback(draft.next);
+ else if(draft.sent)kqRetryButton(draft);
+}
+function kqPaintChoice(locked){
+ kqPanel().querySelectorAll('[data-kq-option]').forEach(b=>{
+  b.disabled=locked;
+  b.setAttribute('aria-pressed',String(kqSelected.includes(Number(b.dataset.kqOption))));
+ });
+ document.getElementById('kq-answer').disabled=locked||!kqSelected.length;
+}
+function kqSelect(i){
+ if(kqBusy||kqScreen!=='question'||kqDrafts.get(kqQuiz)?.sent)return;
+ if(kqAttempt.question.multiple)kqSelected=kqSelected.includes(i)?kqSelected.filter(x=>x!==i):[...kqSelected,i];
+ else kqSelected=[i];
+ if(kqSelected.length)kqDrafts.set(kqQuiz,{attempt:kqAttempt,selected:kqSelected.slice()});
+ else kqDrafts.delete(kqQuiz);
+ kqPaintChoice(false);
+}
+function kqRetryButton(draft){
+ const b=document.getElementById('kq-answer');
+ b.disabled=!!draft.request;
+ b.textContent=b.disabled?'Проверяю…':'Отправить ответ ещё раз';
+ b.scrollIntoView?.({block:'nearest'});
+}
+async function kqAnswer(){
+ const quiz=kqQuiz;
+ if(kqBusy||!kqSelected.length||kqDrafts.get(quiz)?.request)return;
+ const draft={attempt:kqAttempt,selected:kqSelected.slice(),sent:true};
+ kqDrafts.set(quiz,draft);kqBusy=true;
+ const epoch=kqViewEpoch;
+ // A return to the same question can reattach to this request. A different
+ // question, catalogue or tab must never receive its feedback.
+ const visible=()=>kqCurrent(epoch)||(kqQuiz===quiz&&kqScreen==='question'&&kqCurrent(kqViewEpoch)&&kqAttempt===draft.attempt&&kqDrafts.get(quiz)===draft);
+ try{
+  const b=document.getElementById('kq-answer');b.disabled=true;b.textContent='Проверяю…';
+  kqPanel().querySelectorAll('[data-kq-option]').forEach(option=>option.disabled=true);
+  draft.request=kqAPI('/attempt/'+kqAttempt.attempt_id+'/answer',{index:kqAttempt.index,selected:draft.selected.slice()});
+  const next=await draft.request;
+  if(!next?.feedback||!Array.isArray(next.feedback.correct_options))throw Error('Missing feedback');
+  draft.next=next;
+  if(visible())kqFeedback(next);
+  else if(kqCatalog?.quizzes.includes(quiz)){
+   // Back has already returned to the list. Update only its progress.
+   kqRememberAttempt(quiz,next);
+   if(kqScreen==='stream'&&kqCurrent(kqViewEpoch))kqRefreshLesson(quiz);
+  }
+ }catch(e){
+  draft.request=null;
+  if(!visible())return;
+  if(e.status===409||e.status===404){
+   kqDrafts.delete(quiz);
+   void kqOpen(quiz.id);
+   return;
+  }
+  // An identical index and selection is an idempotent read of an accepted
+  // answer. Never silently replace it with a different choice on retry.
+  kqRetryButton(draft);
+ }finally{if(epoch===kqViewEpoch)kqBusy=false}
+}
+function kqFeedback(next){
+ const b=document.getElementById('kq-answer');
+ if(!next.finished)kqDrafts.delete(kqQuiz);
+ kqSetScreen('feedback');
+ kqPanel().querySelectorAll('[data-kq-option]').forEach(option=>{
+  option.disabled=true;
+  if(next.feedback.correct_options.includes(Number(option.dataset.kqOption)))option.classList.add('kq-correct');
+ });
+ kqAttempt=next;kqRememberAttempt();
  const bar=kqPanel().querySelector('.kq-progress');
  bar.setAttribute('aria-valuenow',next.index);
  bar.firstElementChild.style.width=Math.round(next.index/next.total*100)+'%';
  b.remove();document.getElementById('kq-feedback').innerHTML='<h3>'+(next.feedback.correct?'Верно':'Разберём ответ')+'</h3><p>'+escapeHtml(next.feedback.explanation)+'</p><button class="lec-link-btn access-btn" onclick="kqRenderQuestion()">'+(next.finished?'Посмотреть результат':'Следующий вопрос')+'</button>';
  const feedback=document.getElementById('kq-feedback');
  const rect=feedback.getBoundingClientRect();
- if(rect.bottom>window.innerHeight-16)feedback.scrollIntoView({block:rect.height>window.innerHeight-48?'start':'nearest'});
- }catch(e){if(kqCurrent(epoch)){b.textContent='Отправить ответ ещё раз';b.disabled=false}}finally{if(epoch===kqViewEpoch)kqBusy=false}}
+ if(rect.bottom>window.innerHeight-16||rect.top<0||document.documentElement?.hasAttribute?.('data-tg-native-back'))feedback.scrollIntoView({block:rect.height>window.innerHeight-48?'start':'nearest'});
+}
 function kqFinish(){
- if(kqScreen==='result')return;kqSetScreen('result');document.documentElement.removeAttribute('data-kq-playing');ggToTop();
+ if(kqScreen==='result')return;kqDrafts.delete(kqQuiz);kqSetScreen('result');document.documentElement.removeAttribute('data-kq-playing');ggToTop(kqViewEpoch);
  const a=kqAttempt;kqRememberAttempt();kqLastResults[kqQuiz.id]=a.attempt_id;if(a.passed)kqQuiz.completed=true;
  const next=a.next_quiz_id&&a.next_lesson;
  const message=!a.passed?'Для прохождения нужно '+(a.pass_percent??kqQuiz.pass_percent)+'% правильных ответов.':'Квиз пройден!';
@@ -75,7 +191,7 @@ function kqFinish(){
  kqPanel().innerHTML='<div class="kq-result-score">'+(a.score100??Math.round(a.correct_count/a.total*100))+'<span>из 100</span></div><p class="kq-result-message">'+escapeHtml(message)+'</p><p class="kq-muted">Правильных ответов: '+a.correct_count+' из '+a.total+'</p><div class="kq-result-actions">'+actions+'</div>'+kqResultLink()+'<div class="kq-result-secondary"><button class="kq-breadcrumb" onclick="kqStart()">Пройти ещё раз</button>'+(actions===back?'':'<button class="kq-breadcrumb" onclick="kqReturnToStream()">К занятиям потока</button>')+'</div>';
  if(a.awarded&&!a.displayedReward){a.displayedReward=true;points+=a.awarded;renderLevelCard()}
 }
-function kqBack(){if(!document.getElementById('view-games')?.classList.contains('active')||!document.documentElement.hasAttribute('data-games-category'))return false;if(kqBusy)return true;if(!kqPanel().hidden&&kqScreen==='stream')kqList();else if(!kqPanel().hidden&&kqScreen!=='list')kqReturnToStream();else kqHome();return true}
+function kqBack(){if(!document.getElementById('view-games')?.classList.contains('active')||!document.documentElement.hasAttribute('data-games-category'))return false;if(kqBusy&&kqScreen==='stream')return true;if(!kqPanel().hidden&&kqScreen==='stream')kqList();else if(!kqPanel().hidden&&kqScreen!=='list')kqReturnToStream();else kqHome();return true}
 
 async function openKnowledgeQuiz(id){await waitProfile(8000);switchView('games');document.getElementById('gg-list').style.display='none';await kqOpen(id)}
 let kqFeatures=null,kqFeaturesAt=0,kqFeatureRequest=null;
@@ -131,21 +247,34 @@ function kqGroups(){
 }
 function kqAccessGate(){const a=kqCatalog.access;return a.allowed?'':'<div class="card kq-gate">'+KQ_LOCK+'<h3>Откроется с '+a.required_level+'-го уровня</h3><p>'+(a.price>0?'Или открой всю категорию за '+a.price+' баллов до конца подписки.':'Набирай баллы за занятия и задания, чтобы повысить уровень.')+'</p>'+(a.price>0?'<button class="lec-link-btn" onclick="kqBuy()">Открыть за '+a.price+' баллов</button>':'')+'</div>'}
 function kqProgressNote(){return '<p class="kq-progress-note">Полоска — сколько пройдено. Правильность — по лучшим завершённым попыткам. Квизы доступны бесплатно.</p>'}
-function kqStream(key){
+function kqLessonMarkup(q,i){
+  const p=gamePercent(q.progress_percent),finished=q.finished===true;
+  return '<button data-quiz-id="'+escapeHtml(String(q.id))+'" class="kq-lesson '+(q.new?'kq-new':'')+'" onclick="kqIntro('+jsArg(q.id)+')"><span class="kq-lesson-number '+(finished?'is-complete':'')+'">'+(finished?'✓':String(i+1).padStart(2,'0'))+'</span><span class="kq-lesson-copy"><span class="kq-lesson-title">'+escapeHtml(q.title)+'</span><span class="kq-lesson-status">'+(finished?'Пройдено':p?'Начато · '+Math.round(p)+'%':'Не начато')+' · '+kqCountLabel(q.question_count)+'</span></span>'+(finished&&q.accuracy_percent!==null?'<span class="kq-lesson-score">'+Math.round(q.accuracy_percent)+'%<small>правильно</small></span>':'<span class="kq-stream-arrow" aria-hidden="true">'+(!kqCatalog.access.allowed?KQ_LOCK:'›')+'</span>')+gameProgressBar(p)+'</button>';
+}
+function kqRefreshLesson(quiz){
+ const group=kqGroups().find(g=>g.key===kqStreamKey);
+ const i=group?.rows.indexOf(quiz)??-1;
+ if(i<0)return;
+ const panel=kqPanel(),button=panel.querySelectorAll('.kq-lesson')[i];
+ if(button?.dataset.quizId!==String(quiz.id))return;
+ const template=document.createElement('template');
+ template.innerHTML=kqLessonMarkup(quiz,i);
+ button.replaceChildren(...template.content.firstElementChild.childNodes);
+ panel.querySelector('.kq-summary').textContent=gameProgressSummary(group.rows);
+}
+function kqStream(key,returnTo){
  kqLeave();
  const group=kqGroups().find(g=>g.key===key);if(!group){kqList();return}
- kqStreamKey=key;kqSetScreen('stream');document.documentElement.removeAttribute('data-kq-playing');ggToTop();
- kqPanel().innerHTML='<button class="kq-breadcrumb" onclick="kqList()">← Все потоки</button><h2 class="kq-section-title">'+escapeHtml(group.title)+'</h2><p class="kq-summary">'+gameProgressSummary(group.rows)+'</p>'+kqAccessGate()+'<div class="kq-lessons">'+group.rows.map((q,i)=>{
-  const p=gamePercent(q.progress_percent),finished=q.finished===true;
-  return '<button class="kq-lesson '+(q.new?'kq-new':'')+'" onclick="kqIntro('+jsArg(q.id)+')"><span class="kq-lesson-number '+(finished?'is-complete':'')+'">'+(finished?'✓':String(i+1).padStart(2,'0'))+'</span><span class="kq-lesson-copy"><span class="kq-lesson-title">'+escapeHtml(q.title)+'</span><span class="kq-lesson-status">'+(finished?'Пройдено':p?'Начато · '+Math.round(p)+'%':'Не начато')+' · '+kqCountLabel(q.question_count)+'</span></span>'+(finished&&q.accuracy_percent!==null?'<span class="kq-lesson-score">'+Math.round(q.accuracy_percent)+'%<small>правильно</small></span>':'<span class="kq-stream-arrow" aria-hidden="true">'+(!kqCatalog.access.allowed?KQ_LOCK:'›')+'</span>')+gameProgressBar(p)+'</button>';
- }).join('')+'</div>'+kqProgressNote();
+ kqStreamKey=key;kqSetScreen('stream');document.documentElement.removeAttribute('data-kq-playing');if(!returnTo)ggToTop(kqViewEpoch);
+ kqPanel().innerHTML='<button class="kq-breadcrumb" onclick="kqList()">← Все потоки</button><h2 class="kq-section-title">'+escapeHtml(group.title)+'</h2><p class="kq-summary">'+gameProgressSummary(group.rows)+'</p>'+kqAccessGate()+'<div class="kq-lessons">'+group.rows.map(kqLessonMarkup).join('')+'</div>'+kqProgressNote();
  syncTgBackButton('games');
+ if(returnTo)kqRestoreLesson(returnTo);
 }
-function kqReturnToStream(){if(kqStreamKey!==null)kqStream(kqStreamKey);else kqList()}
-function kqRememberAttempt(){
- if(!kqQuiz||!kqAttempt)return;
- const a=kqAttempt;kqQuiz.progress_percent=Math.max(gamePercent(kqQuiz.progress_percent),a.finished?100:Math.min(99,a.index/a.total*100));
- if(a.finished){if(!kqQuiz.finished||a.correct_count>(kqQuiz.correct_count??-1)){kqQuiz.correct_count=a.correct_count;kqQuiz.result_total=a.total;kqQuiz.accuracy_percent=Math.round(a.correct_count/a.total*100)}kqQuiz.finished=true}
+function kqReturnToStream(){if(kqStreamKey!==null)kqStream(kqStreamKey,kqQuiz);else kqList()}
+function kqRememberAttempt(quiz=kqQuiz,a=kqAttempt){
+ if(!quiz||!a)return;
+ quiz.progress_percent=Math.max(gamePercent(quiz.progress_percent),a.finished?100:Math.min(99,a.index/a.total*100));
+ if(a.finished){if(!quiz.finished||a.correct_count>(quiz.correct_count??-1)){quiz.correct_count=a.correct_count;quiz.result_total=a.total;quiz.accuracy_percent=Math.round(a.correct_count/a.total*100)}quiz.finished=true}
  gameProgressSync();
 }
 
