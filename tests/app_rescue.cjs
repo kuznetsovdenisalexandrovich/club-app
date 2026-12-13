@@ -177,3 +177,21 @@ test('relay unavailable cannot create a loop or claim a film send',async()=>{
  for(let i=0;i<20;i++){s.events.pagehide();await flush();}
  assert.equal(s.ackCalls.length,8);assert(!s.nodes.some(n=>n.textContent.includes('уже отправлено')));
 });
+test('reading the installation guide ends startup without claiming a profile or delivery',async()=>{
+ const s=setup({signed:false}),els={};
+ const el=id=>els[id]??={style:{},textContent:''};
+ s.d.getElementById=el;
+ s.d.documentElement.dataset={theme:'light'};
+ Object.assign(s.w,{navigator:{userAgent:'iPhone Safari'},ClubTheme:{hold(){}},iosSafariDevice:()=>true,
+  isIosSafari:()=>true,renderSafariSteps:e=>{e.textContent='Safari'},hideSplash:()=>s.w.ClubAppRescue.mark('rendered')});
+ const guide=html.slice(html.indexOf('function showInstallGuide(){')).split('\n}')[0]+'\n}';
+ vm.runInContext(guide+';showInstallGuide()',s.w);
+ assert.equal(el('web-add-home-screen-screen').style.display,'flex');
+ assert.equal(el('web-add-home-screen-steps').style.display,'block');
+ for(const hidden of [true,false]){
+  s.d.hidden=hidden;s.docEvents.visibilitychange();
+ }
+ await flush();
+ assert(![...s.timers.values()].some(t=>t.ms===35000));
+ assert(!s.calls.some(c=>c.event==='failed'));
+});
