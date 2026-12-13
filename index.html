@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v848 -->
+<!-- FILE_VERSION: index-v849 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v848';
+window.CLUB_BUILD_ID = 'app-v849';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4305,7 +4305,25 @@ header{padding:calc(max(var(--safe-top, 0px), 8px) + 20px) 0 20px;display:flex;a
   70%{transform:scale(1);filter:drop-shadow(0 0 2px rgba(255,184,77,.25))}
 }
 .saved-banner{display:flex;justify-content:space-between;align-items:center;background:var(--card2);border-radius:12px;padding:11px 14px;margin-bottom:12px;font-size:12.5px;font-weight:600}
-.clear-saved{color:var(--warm);cursor:pointer;font-weight:600}
+#saved-banner{flex-wrap:wrap;gap:12px;padding:14px;font-size:15px;scroll-margin-top:18px}
+#view-library .clear-saved{font:inherit;font-weight:600;font-size:14px;color:var(--warm);cursor:pointer;background:none;border:0;border-radius:8px;padding:0;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+#view-library .saved-state{display:grid;justify-items:center;gap:12px;text-align:center;padding:22px 14px;font-size:15px;line-height:1.5;color:var(--text-dim)}
+#view-library .library-topics{scroll-margin-top:18px}
+:is(#view-library,#view-stream){--lecture-accent:#963e13}
+[data-theme="dark"] :is(#view-library,#view-stream){--lecture-accent:#ffb47c}
+:is(#view-library,#view-stream) :is(.lec-links .lec-link-btn:not(.locked),.clear-saved,.save-btn.saved,.plan-open-link){color:var(--lecture-accent)}
+[data-theme="dark"] #view-library .plan-empty-cta{color:var(--lecture-accent);background:var(--card2);box-shadow:0 0 0 1px var(--warm),0 0 18px #f4733538,0 8px 20px #0003}
+[data-theme="dark"] #view-library .plan-empty-cta::before{background:none;animation:none}
+#streams-row button.watch-later-tile{font:inherit;color:inherit;padding:0}
+:is(#view-library,#view-stream) .lec-title{min-width:0;overflow-wrap:anywhere}
+:is(#view-library,#view-stream) .lec-links{gap:12px}
+:is(#view-library,#view-stream) .lec-link-btn{min-height:44px;gap:5px}
+:is(#view-library,#view-stream) .lec-side-btns .save-btn{justify-content:center;width:34px;height:34px}
+:is(#view-library,#view-stream)>.scroll-spacer{height:76px}
+:is(#view-library,#view-stream) button{scroll-margin-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+#view-library .clear-saved:focus-visible,:is(#view-library,#view-stream) .save-btn:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+.lec-save-status{font-size:14px;line-height:1.45;margin:12px 0;color:var(--text)}
+.save-btn[aria-busy=true],.ci-save[aria-busy=true]{opacity:.55;cursor:progress}
 .watch-later-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--card2);border:1px solid var(--border);min-height:118px;text-align:center;padding:0 8px}
 .watch-later-icon{width:22px;height:22px;color:var(--text-dim)}
 .lec-title{font-weight:700;font-size:14px;line-height:1.4;margin-bottom:6px}
@@ -11463,7 +11481,7 @@ body.guest-film-priority #digest-top-notice{display:none!important}
     <div id="free-demo" style="display:none"></div>
 
     <div class="section-label">Библиотека</div>
-    <div id="saved-banner" class="saved-banner" style="display:none"></div>
+    <div id="saved-banner" class="saved-banner" style="display:none"><span id="saved-title" aria-live="polite"></span><button type="button" class="clear-saved" onclick="closeSavedList()">Все лекции</button></div>
     <details class="library-topics"><summary>Искать по темам</summary><div id="tag-filter-row" class="tag-filter-row"></div></details>
     <div id="dl-banner" class="dl-banner" style="display:none"></div>
 <button id="review-return" type="button" hidden onclick="ClubReviews.back()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>К отзывам</button>
@@ -18647,7 +18665,8 @@ async function refreshScreenData(name, force){
     if (name === 'portal'){
       await loadPortalData();
     } else if (name === 'library'){
-      await Promise.allSettled([loadSavedSlugs(), loadLibrary(), loadStreams()]);
+      const fresh = !force && savedOwner === String(telegramId) && !savedFailed && now - savedLoadedAt < SCREEN_REFRESH_MS;
+      await Promise.allSettled([fresh || loadSavedSlugs(), loadLibrary(), loadStreams()]);
     } else if (name === 'cards'){
       await loadCards();
     } else if (name === 'profile'){
@@ -28185,6 +28204,10 @@ function showOnbTip(key, sel, delay, force){
       left = Math.max(10, (innerWidth - w) / 2);
       top  = innerHeight - h - 104;
     }
+    if(key==='onb.tip_saved'){
+      const bar = document.getElementById('tabbar')?.getBoundingClientRect();
+      if(bar?.height) top = Math.min(top, bar.top - h - 12);
+    }
     el.style.left = Math.round(left) + 'px';
     el.style.top  = Math.round(Math.max(10, top)) + 'px';
     clearTimeout(window._onbTipTimer);
@@ -29139,6 +29162,7 @@ async function ensureLibrary(){
    «Слушать», закладка. Своего экрана заводить не пришлось */
 let libraryTargetLecture=null;
 function showSingleLecture(lec){
+  if(savedListOpen) hideSavedList();
   switchView('library');
   libraryTargetLecture=lec;
   screenRefreshedAt.library=Date.now();
@@ -30409,10 +30433,10 @@ function loadStreams() {
   const el = document.getElementById('streams-row');
   if (!el) return Promise.resolve();
   const watchLaterTile = `
-    <div class="stream-tile watch-later-tile" onclick="switchView('library');openSavedList()">
+    <button type="button" class="stream-tile watch-later-tile" onclick="openSavedList()">
       <svg class="watch-later-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l3 2"></path><path d="M9 2h6"></path></svg>
-      <div class="stream-tile-title">Смотреть позже</div>
-    </div>`;
+      <span class="stream-tile-title">Смотреть позже</span>
+    </button>`;
   el.innerHTML = '<div class="streams-fixed" style="display:contents"></div><div class="streams-catalog" style="display:contents"></div>';
   const fixed=el.querySelector('.streams-fixed'),catalog=el.querySelector('.streams-catalog');
   const renderFixed=()=>{fixed.innerHTML=watchLaterTile+bonusTilesHtml()+magazineTileHtml()+digestTileHtml();};
@@ -30445,6 +30469,8 @@ let renderedItems = [];
 // относится к СВОЕМУ списку — без этого кнопка "Смотреть" открывала лекцию,
 // стоящую на том же месте в библиотеке, то есть чужую (живой баг в "Сохранено")
 let savedCardItems = [];
+let streamCardItems = [];
+let libraryCardItems = [];
 let planCardItems  = [];
 /* v454: сколько минут аудио открыто гостю — та же настройка, по которой
    сервер режет превью (`audio_preview_minutes`). 0 — гостю аудио не дают */
@@ -30462,6 +30488,8 @@ function playOneLecture(lec){ if (!lec) return; oneCardItems = [lec]; playLectur
 function cardList(src){
   if (src === 'quiz-lesson') return kqLectureItems;
   if (src === 'one') return oneCardItems;
+  if (src === 'stream') return streamCardItems;
+  if (src === 'library') return libraryCardItems;
   if (src === 'saved') return savedCardItems;
   if (src === 'plan')  return planCardItems;
   // Очередь плеера — свой список: из попапа под хлопушкой видео и выжимка
@@ -30515,7 +30543,7 @@ function lecCardHtml(l, i, src, fopts){
       <div class="lec-card-top">
         <div class="lec-title">${l.title}</div>
         <div class="lec-side-btns">
-          <button class="save-btn${isSaved ? ' saved' : ''}" data-slug="${l.slug}" onclick="event.stopPropagation();toggleSaved('${l.slug}')" aria-label="Смотреть позже">${SAVE_ICON}</button>
+          <button class="save-btn${isSaved ? ' saved' : ''}" data-slug="${escapeHtml(l.slug)}" onclick="event.stopPropagation();toggleSaved(this.dataset.slug)" aria-pressed="${isSaved}" aria-busy="${savedWrites.has(l.slug)}" aria-label="${isSaved ? 'Убрать из отложенных' : 'Смотреть позже'}">${SAVE_ICON}</button>
           <button class="save-btn lec-share-ico" aria-label="${escapeHtml(t('share.lecture_btn'))}" title="${escapeHtml(t('share.lecture_btn'))}" onclick="event.stopPropagation();shareLecture('${l.slug}')">${SHARE_ICON}</button>
         </div>
       </div>
@@ -30552,67 +30580,200 @@ function shareLecture(slug, mode){
   shareWithChoice(text, pref + key + shareTail());
 }
 
-async function loadSavedSlugs(){
+let savedListOpen = false;
+let savedOwner = null;
+let savedRead = null;
+let savedLoadedAt = 0;
+let savedFailed = false;
+const savedWrites = new Set();
+
+function savedAccount(){
+  const owner = String(telegramId || '');
+  if(owner !== savedOwner){
+    savedOwner = owner;
+    savedRead = null;
+    savedWrites.clear();
+    savedLoadedAt = 0;
+    savedFailed = false;
+    savedSlugs.clear();
+  }
+  return owner;
+}
+
+async function libraryRequest(url, options){
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(), 12000);
   try {
-    const slugs = await fetch(`${API_URL}/saved-lectures?telegram_id=${telegramId}`).then(r => r.json());
-    savedSlugs = new Set(slugs);
-    renderPersonalPlanSection();
-  } catch (e) {}
+    const response = await fetch(url, {...options, signal:controller.signal});
+    if(!response.ok) throw Error('Library HTTP '+response.status);
+    return await response.json();
+  } finally { clearTimeout(timer); }
 }
 
-function toggleSaved(slug){
-  // Первое отложенное занятие — говорим, где его потом искать
-  showOnbTip('onb.tip_saved', '#saved-banner', 700);
-  /* Шаг библиотеки закрывается СОХРАНЕНИЕМ, а не открытием: так человек
-     проходит весь маленький путь — спросил, нашёл, отложил */
-  onbDone('lib');
-  const willBeSaved = !savedSlugs.has(slug);
-  if (willBeSaved) {
-    savedSlugs.add(slug);
-    fetch(`${API_URL}/saved-lectures`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: telegramId, slug })
-    }).catch(()=>{});
-    tourAdvanceOn('lecture_saved');
-  } else {
-    savedSlugs.delete(slug);
-    fetch(`${API_URL}/saved-lectures?telegram_id=${telegramId}&slug=${encodeURIComponent(slug)}`, { method: 'DELETE' }).catch(()=>{});
-  }
-
-  // Обновляем КАЖДУЮ видимую кнопку этой лекции напрямую (одна и та же лекция может быть
-  // на экране в нескольких местах сразу — библиотека под попапом ИИ, поток и т.п.) —
-  // никаких перерисовок всего списка, поэтому апдейт всегда мгновенный и в нужном месте.
-  document.querySelectorAll('.save-btn').forEach(el => {
-    if (el.dataset.slug === slug) el.classList.toggle('saved', willBeSaved);
+function lectureSaveFeedback(slug, text){
+  document.querySelectorAll('.save-btn[data-slug],.ci-save[data-slug]').forEach(button=>{
+    if(button.dataset.slug !== slug) return;
+    const note = button.parentElement.querySelector('.ci-save-note');
+    if(note){
+      if(text) note.textContent = text;
+      return;
+    }
+    const header = button.closest('.lec-card-top');
+    if(!header) return;
+    header.parentElement.querySelector('.lec-save-status')?.remove();
+    if(text){
+      const label = document.createElement('div');
+      label.className = 'lec-save-status';
+      label.setAttribute('role','status');
+      label.textContent = text;
+      header.after(label);
+    }
   });
-  renderPersonalPlanSection();
+}
 
-  // Если сейчас открыт отфильтрованный список "Смотреть позже" и лекцию убрали — карточка
-  // должна пропасть из списка сразу, а не просто сменить цвет иконки.
-  const bannerVisible = document.getElementById('saved-banner').style.display !== 'none';
-  if (bannerVisible && !willBeSaved) {
-    openSavedList();
+function syncLectureButtons(slugFilter){
+  document.querySelectorAll('.save-btn[data-slug],.ci-save[data-slug]').forEach(button=>{
+    const slug = button.dataset.slug;
+    if(slugFilter && slugFilter !== slug) return;
+    const saved = savedSlugs.has(slug);
+    button.classList.toggle('saved', saved);
+    button.setAttribute('aria-pressed', String(saved));
+    button.setAttribute('aria-busy', String(savedWrites.has(slug)));
+    button.setAttribute('aria-label', saved ? 'Убрать из отложенных' : 'Смотреть позже');
+    const note = button.parentElement.querySelector('.ci-save-note');
+    if(note) note.textContent = saved ? 'В списке «Смотреть позже»' : 'Лекцию можно сохранить на попозже';
+  });
+}
+
+function updateSavedViews(){
+  syncLectureButtons();
+  // Отложенные в личном плане находятся ВЫШЕ списка. Если они догрузились
+  // позже, сохраняем положение уже открытой полки при изменении их высоты.
+  const banner = savedListOpen && document.getElementById('saved-banner');
+  const top = banner && banner.getBoundingClientRect().top;
+  renderPersonalPlanSection();
+  if(savedListOpen){
+    renderSavedList();
+    if(banner.offsetHeight && top >= 0 && top < innerHeight){
+      const shift = banner.getBoundingClientRect().top - top;
+      if(shift) window.scrollBy(0, shift);
+    }
   }
 }
 
-async function openSavedList(){
-  libraryTargetLecture=null;
-  if (!allLectures.length) {
-    try { await loadLibrary(); } catch (e) {}
+function loadSavedSlugs(){
+  const owner = savedAccount();
+  if(!owner){ updateSavedViews(); return Promise.resolve(false); }
+  if(savedRead) return savedRead.promise;
+  const read = savedRead = {changes:new Map()};
+  savedFailed = false;
+  read.promise = (async()=>{
+    try {
+      const slugs = await libraryRequest(API_URL+'/saved-lectures?telegram_id='+encodeURIComponent(owner));
+      if(read !== savedRead || owner !== String(telegramId)) return false;
+      if(!Array.isArray(slugs) || slugs.some(s=>typeof s!=='string')) throw Error('Invalid saved list');
+      const next = new Set(slugs);
+      // A slow snapshot must not undo changes confirmed while it was in flight.
+      for(const [slug, saved] of read.changes) saved ? next.add(slug) : next.delete(slug);
+      savedSlugs = next;
+      savedLoadedAt = Date.now();
+      return true;
+    } catch(e) {
+      if(read === savedRead) savedFailed = true;
+      return false;
+    } finally {
+      if(read === savedRead){
+        savedRead = null;
+        if(owner === String(telegramId)) updateSavedViews();
+      }
+    }
+  })();
+  return read.promise;
+}
+
+async function toggleSaved(slug){
+  const owner = savedAccount();
+  if(!owner){ showToast('Сохранить занятие можно после входа'); return; }
+  if(!slug || savedWrites.has(slug)) return;
+  const save = !savedSlugs.has(slug);
+  savedWrites.add(slug);
+  lectureSaveFeedback(slug, null);
+  syncLectureButtons(slug);
+  try {
+    const url = API_URL+'/saved-lectures';
+    const result = save
+      ? await libraryRequest(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({telegram_id:telegramId, slug})})
+      : await libraryRequest(url+'?telegram_id='+encodeURIComponent(owner)+'&slug='+encodeURIComponent(slug), {method:'DELETE'});
+    if(result?.status !== 'ok') throw Error('Save not confirmed');
+  } catch(e) {
+    if(owner === savedOwner){
+      savedWrites.delete(slug);
+      if(owner === String(telegramId)){
+        syncLectureButtons(slug);
+        lectureSaveFeedback(slug, save ? 'Сохранение не подтвердилось. Нажми на часы ещё раз.' : 'Удаление не подтвердилось. Нажми на часы ещё раз.');
+      }
+    }
+    return;
   }
-  const filtered = allLectures.filter(l => savedSlugs.has(l.slug));
-  const bannerEl = document.getElementById('saved-banner');
-  bannerEl.style.display = 'flex';
-  bannerEl.innerHTML = `<span>🔖 Смотреть позже (${filtered.length})</span><span class="clear-saved" onclick="closeSavedList()">Все лекции ✕</span>`;
-  document.getElementById('tag-filter-row').style.display = 'none';
+  if(owner !== savedOwner) return;
+  savedWrites.delete(slug);
+  if(owner !== String(telegramId)) return;
+  if(save) savedSlugs.add(slug); else savedSlugs.delete(slug);
+  savedRead?.changes.set(slug, save);
+  updateSavedViews();
+  if(save){
+    if(!document.querySelector('#ci-overlay:not([hidden])')) showOnbTip('onb.tip_saved', '#streams-row .watch-later-tile', 700);
+    onbDone('lib');
+    tourAdvanceOn('lecture_saved');
+  }
+}
+
+function renderSavedList(){
+  const filtered = allLectures.filter(l=>savedSlugs.has(l.slug));
+  const pending = !savedLoadedAt && savedRead;
+  const failed = savedFailed || (!allLectures.length && libraryLoadFailed);
+  const title = document.getElementById('saved-title');
+  title.textContent = 'Смотреть позже' + (pending || failed || !allLectures.length ? '' : ' ('+filtered.length+')');
+  const list = document.getElementById('lib-list');
   renderLibrary(filtered);
+  if(failed){
+    list.insertAdjacentHTML('afterbegin','<div class="saved-state">Не удалось обновить список.<button type="button" class="clear-saved" onclick="openSavedList()">Попробовать ещё раз</button></div>');
+  } else if(!filtered.length){
+    const text = !telegramId ? 'Сохранять занятия можно после входа.' :
+      pending || !allLectures.length && !libSignature ? 'Загрузка…' : 'Здесь появятся занятия, на которых ты нажмёшь значок часов.';
+    list.innerHTML = '<div class="saved-state">'+text+'</div>';
+  }
+}
+
+function openSavedList(){
+  libraryTargetLecture = null;
+  savedListOpen = true;
+  savedAccount();
+  if(telegramId && (!savedLoadedAt || savedFailed)) loadSavedSlugs();
+  if(!allLectures.length && !libSignature) loadLibrary();
+  const banner = document.getElementById('saved-banner');
+  banner.style.display = 'flex';
+  document.querySelector('#view-library .library-topics').hidden = true;
+  renderSavedList();
+  banner.querySelector('button').focus({preventScroll:true});
+  banner.scrollIntoView({block:'start'});
+}
+
+function hideSavedList(){
+  savedListOpen = false;
+  document.getElementById('saved-banner').style.display = 'none';
+  document.querySelector('#view-library .library-topics').hidden = false;
 }
 
 function closeSavedList(){
-  document.getElementById('saved-banner').style.display = 'none';
-  document.getElementById('tag-filter-row').style.display = '';
+  hideSavedList();
+  activeTagFilter = null;
+  renderTagFilter();
   applyTagFilter();
+  const topics = document.querySelector('#view-library .library-topics');
+  topics.open = false;
+  topics.querySelector('summary').focus({preventScroll:true});
+  topics.scrollIntoView({block:'start'});
 }
 
 async function openStream(key) {
@@ -30635,8 +30796,8 @@ async function openStream(key) {
     fadeSwapSrc(document.getElementById('stream-hero-img'), stream.image_url || '');
     /* v455: и в потоке практики — под своей лекцией (main-v415 отдаёт поля семьи) */
     const fo = libFamilyOrder(lectures || []);
-    renderedItems = fo.items;
-    document.getElementById('stream-lectures').innerHTML = fo.items.map((l, i) => lecCardHtml(l, i, 'lib', fo.opts[i])).join('');
+    streamCardItems = fo.items;
+    document.getElementById('stream-lectures').innerHTML = fo.items.map((l, i) => lecCardHtml(l, i, 'stream', fo.opts[i])).join('');
   } catch (e) {
     document.getElementById('stream-lectures').innerHTML = '<div class="empty">Не удалось загрузить поток</div>';
   }
@@ -30657,12 +30818,20 @@ function lectureListSignature(arr){
 }
 let libSignature = '';
 
-async function loadLibrary() {
+let libraryLoading = null;
+let libraryLoadFailed = false;
+function loadLibrary(){
+  if(!libraryLoading) libraryLoading = fetchLibrary().finally(()=>{libraryLoading=null;});
+  return libraryLoading;
+}
+
+async function fetchLibrary() {
+  libraryLoadFailed = false;
   const listEl = document.getElementById('lib-list');
   // Заглушку показываем ТОЛЬКО на первой загрузке. При повторных заходах на
   // вкладку список уже нарисован, и «Загрузка...» поверх готового — это ровно
   // тот рывок, от которого мы уходим везде
-  if (!allLectures.length) listEl.innerHTML = '<div class="loading">Загрузка...</div>';
+  if (!allLectures.length && !savedListOpen) listEl.innerHTML = '<div class="loading">Загрузка...</div>';
   try {
     /* ТРИ ЗАПРОСА СТАРТУЮТ ОДНОВРЕМЕННО (07.08.2026).
 
@@ -30672,13 +30841,14 @@ async function loadLibrary() {
        этого ждала сумму двух ожиданий вместо самого долгого из них.
        Denis: «карта медленно подтягивалась» — вот прямая причина. */
     /* v415: `lite=1` — без расшифровок: приложение их не читает, а весили они мегабайты */
-    const lecturesPromise = fetch(`${API_URL}/lectures?limit=100&lite=1`).then(r => r.json());
-    const planPromise = Promise.all([loadPlanProblems(),
+    const lecturesPromise = libraryRequest(`${API_URL}/lectures?limit=100&lite=1`);
+    const planPromise = Promise.allSettled([loadPlanProblems(),
       loadPlanAnswers().then(function(){
         return Promise.all([loadPlaylistHead(planAnswers), loadPlanSeed()]);
       })]);
 
     const data = await lecturesPromise;
+    if(!Array.isArray(data)) throw Error('Invalid lecture list');
     // ЕСЛИ НИЧЕГО НЕ ИЗМЕНИЛОСЬ — НЕ ПЕРЕРИСОВЫВАЕМ. Иначе при каждом заходе
     // на вкладку одинаковый список пересобирается заново, и все обложки
     // проявляются повторно: механизм мягкого появления навешан на событие
@@ -30691,6 +30861,7 @@ async function loadLibrary() {
       allTags = collectTags(data);
       renderTagFilter();
       if(libraryTargetLecture)renderLibrary(lectureFamilyOf(lectureBySafeKey(libraryTargetLecture.slug)||libraryTargetLecture));
+      else if(savedListOpen) renderSavedList();
       else applyTagFilter();
       renderPersonalPlanSection();
     }
@@ -30701,6 +30872,9 @@ async function loadLibrary() {
     await planPromise;
     if (!sameAsBefore) renderPersonalPlanBody();
   } catch (e) {
+    libraryLoadFailed = true;
+    if(allLectures.length) return;
+    if(savedListOpen){ renderSavedList(); return; }
     listEl.innerHTML = '<div class="empty">Не удалось загрузить библиотеку</div>';
     if(e&&['TypeError','AbortError'].includes(e.name)&&window.ClubNonrf){
       const help=document.createElement('button');help.type='button';help.className='mp-button';help.textContent='Помощь с подключением';help.style.marginTop='16px';help.style.minHeight='44px';
@@ -30714,6 +30888,7 @@ function renderPersonalPlanSection(){
   const el = document.getElementById('personal-plan-saved');
   if (!el) return;
   const saved = allLectures.filter(l => savedSlugs.has(l.slug));
+  savedCardItems = saved;
   if (!saved.length) {
     // Пустой блок отложенного просто НЕ ПОКАЗЫВАЕМ (07.08.2026). Раньше здесь
     // висела строка «Пока пусто — сохраняй лекции звёздочкой»: она лежала
@@ -30722,7 +30897,6 @@ function renderPersonalPlanSection(){
     el.innerHTML = '';
     return;
   }
-  savedCardItems = saved;
   el.innerHTML = `<div class="section-label" style="margin-top:14px">Сохранено на потом</div>` +
     saved.map((l, i) => lecCardHtml(l, i, 'saved')).join('');
 }
@@ -33277,13 +33451,14 @@ function lectureFamilyOf(lec){
 function renderLibrary(items) {
   const fo = libFamilyOrder(items || []);
   items = fo.items;
+  libraryCardItems = items;
   renderedItems = items;
   const listEl = document.getElementById('lib-list');
   if (!items.length) {
-    listEl.innerHTML = '<div class="empty">Ничего не нашлось</div>';
+    listEl.innerHTML = savedListOpen ? '' : '<div class="empty">Ничего не нашлось</div>';
     return;
   }
-  listEl.innerHTML = items.map((l, i) => lecCardHtml(l, i, 'lib', fo.opts[i])).join('');
+  listEl.innerHTML = items.map((l, i) => lecCardHtml(l, i, 'library', fo.opts[i])).join('');
 }
 
 function rememberLastLecture(l, kind='lecture', platform='') {
@@ -41415,6 +41590,7 @@ async function toggleMagazineSaved(key){
     if(owner!==String(telegramId||''))return;
     it.saved=!wasSaved;const current=magazineIssueByKey(key);if(current)current.saved=!wasSaved;
     if(wasSaved)savedSlugs.delete(slug);else savedSlugs.add(slug);
+    if(savedOwner===owner) savedRead?.changes.set(slug,!wasSaved);
     showToast(wasSaved?'Убрал из отложенного':'Отложил на попозже');
   }catch(e){if(owner===String(telegramId||''))showToast('Не получилось сохранить. Попробуй ещё раз.');}
   finally{
@@ -50494,7 +50670,8 @@ window.ClubIntroduction = (function(){
     let text=m?'Шикарный вопрос! Я передал его Денису, и он разберёт его лично в ближайшую пятницу, '+esc(m.time)+'. Можешь <a href="'+esc(calendarUrl(m))+'" target="_blank" rel="noopener">добавить себе напоминание в календарь</a>.':'Шикарный вопрос! Я передал его Денису для личного разбора. Дата ближайшей пятничной встречи пока не опубликована — она появится в расписании.';
     if(l)text+=' А прямо сейчас глянь и вот это видео, оно прям по теме:';
     let card='';
-    if(l)card='<article class="ci-lecture"><div class="ci-lecture-tools"><div class="ci-note ci-save-note">Лекцию можно сохранить на попозже</div><button class="ci-save" data-ci="save" aria-label="Смотреть позже">'+(typeof SAVE_ICON!=='undefined'?SAVE_ICON:'◷')+'</button></div><h3>'+esc(l.title)+'</h3><button class="ci-primary" data-ci="watch">Смотреть лекцию</button>'+(l.has_audio?'<div class="ci-note ci-audio-note">Или слушать как подкаст</div><button class="ci-audio" data-ci="audio">Слушать аудиоверсию</button>':'')+(l.description?'<details class="ci-about"><summary>О занятии</summary><p>'+esc(l.description)+'</p></details>':'')+'</article>';
+    const saved=!!l && typeof savedSlugs!=='undefined' && savedSlugs.has(l.slug);
+    if(l)card='<article class="ci-lecture"><div class="ci-lecture-tools"><div class="ci-note ci-save-note">'+(saved?'В списке «Смотреть позже»':'Лекцию можно сохранить на попозже')+'</div><button class="ci-save" data-ci="save" data-slug="'+esc(l.slug)+'" aria-pressed="'+saved+'" aria-label="'+(saved?'Убрать из отложенных':'Смотреть позже')+'">'+(typeof SAVE_ICON!=='undefined'?SAVE_ICON:'◷')+'</button></div><h3>'+esc(l.title)+'</h3><button class="ci-primary" data-ci="watch">Смотреть лекцию</button>'+(l.has_audio?'<div class="ci-note ci-audio-note">Или слушать как подкаст</div><button class="ci-audio" data-ci="audio">Слушать аудиоверсию</button>':'')+(l.description?'<details class="ci-about"><summary>О занятии</summary><p>'+esc(l.description)+'</p></details>':'')+'</article>';
     if(r.search_status==='pending')card='<p>Вопрос уже записан. Подбор лекции ещё не завершился.</p><button data-ci="refresh">Обновить ответ</button>';
     if(r.search_status==='unavailable')card+='<p class="ci-muted">Сейчас не удалось проверить библиотеку. Это не помешало записать твой вопрос.</p>';
     ciShow('<div class="ci-result"><div class="ci-eyebrow">Твой вопрос записан</div><p class="ci-response">'+text+'</p>'+card+'<button class="ci-primary ci-continue" data-ci="profile">Продолжить знакомство</button></div>');
@@ -50556,7 +50733,7 @@ window.ClubIntroduction = (function(){
     if(name==='custom-open'){const step=state.steps.find(s=>s.id===button.dataset.id);ciClose();if(step?.target)runAppRoute(step.target);return;}
     if(name==='perks'){const el=document.getElementById('ci-perks');el.hidden=!el.hidden;return;}
     if(name==='refresh'){const revision=viewRevision;busy=true;button.disabled=true;try{state=await ciApi('/question',{});ciRender();if(sameView(revision))result();}finally{busy=false;if(button.isConnected)button.disabled=false;}return;}
-    if(name==='save'){await ensureLibrary();toggleSaved(state.result.lecture.slug);button.setAttribute('aria-pressed',String(savedSlugs.has(state.result.lecture.slug)));return;}
+    if(name==='save'){await toggleSaved(button.dataset.slug);return;}
     if(name==='watch'||name==='audio'){const l=state.result?.lecture;if(!l)return;ciClose();return openLectureByKey(l.slug,name==='audio'?'audio':'');}
     if(name==='complete'){const revision=viewRevision;busy=true;try{state=await ciApi('/complete',{step_id:button.dataset.id});ciRender();if(sameView(revision))steps();}catch(e){if(sameView(revision))status(e.message);}finally{busy=false;}return;}
     if(name==='premium'){const revision=viewRevision;busy=true;button.disabled=true;try{const r=await ciApi('/premium',{request_id:'welcome_month'});if(sameView(revision))ciShow('<h2><a href="#view-premium" class="vp-info-link" data-vp-info>Премиум</a> активен</h2><p>До '+esc(new Date(r.until).toLocaleDateString('ru-RU'))+'. Все возможности уже доступны.</p><button class="ci-primary" data-ci="close">Отлично</button>');MemberProfiles.load();}catch(e){if(sameView(revision))status(e.message||'Не удалось активировать. Попробуй ещё раз.');}finally{busy=false;if(button.isConnected)button.disabled=false;}}

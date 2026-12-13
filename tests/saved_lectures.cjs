@@ -1,0 +1,100 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const html = fs.readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
+function section(start, end) {
+  const i = html.indexOf(start), j = html.indexOf(end, i);
+  assert(i > 0 && j > i);
+  return html.slice(i, j);
+}
+const ok = (payload={status:'ok'}) => ({ok:true, json:async()=>payload});
+function fixture(){
+  const savedSlugs = new Set(), progress = [], notices = [], calls = [];
+  let timeout;
+  const c = {
+    savedSlugs, telegramId:7, API_URL:'https://fixture', AbortController,
+    setTimeout:cb=>(timeout=cb,1), clearTimeout(){},
+    document:{querySelector:()=>null, querySelectorAll:()=>[]},
+    renderPersonalPlanSection(){}, showToast:text=>notices.push(text),
+    showOnbTip(){}, onbDone:key=>progress.push(key), tourAdvanceOn:key=>progress.push(key),
+    request:async()=>ok(),
+    fetch:(url,opts)=>{
+      calls.push(opts.method || 'GET');
+      return c.request(url,opts);
+    }
+  };
+  vm.createContext(c);
+  vm.runInContext(section('let savedListOpen =','async function openStream(key)'),c);
+  c.lectureSaveFeedback=(slug,msg)=>{if(msg) notices.push(msg);};
+  return {c,progress,notices,calls,expire:()=>timeout()};
+}
+
+test('rejected, malformed and aborted saves do not advance introduction or remove a saved lecture', async()=>{
+  const {c,progress,notices,expire} = fixture();
+  for(const response of [{ok:false,status:503},ok({status:'failed'})]){
+    c.request=async()=>response;
+    await c.toggleSaved('a');
+    assert.equal(c.savedSlugs.size,0);
+  }
+  c.request=(_,opts)=>new Promise((resolve,reject)=>opts.signal.addEventListener('abort',()=>reject(Error('timeout'))));
+  const pending=c.toggleSaved('a');
+  expire(); await pending;
+  assert.equal(notices.length,3);
+  assert.deepEqual(progress,[]);
+  c.request=async()=>ok();
+  await c.toggleSaved('a');
+  assert.deepEqual(progress,['lib','lecture_saved']);
+  c.request=async()=>({ok:false,status:500});
+  await c.toggleSaved('a');
+  assert(c.savedSlugs.has('a'));
+  c.request=async()=>ok();
+  await c.toggleSaved('a');
+  assert(!c.savedSlugs.has('a'));
+  assert.deepEqual(progress,['lib','lecture_saved']);
+});
+
+test('one read and one write per slug in flight, late read merges both additions and deletions', async()=>{
+  const {c,calls}=fixture();
+  let resolveRead,resolveWrite;
+  c.request=async()=>ok(['old']);
+  await c.loadSavedSlugs();
+  c.request=(_,opts)=>opts.method==='POST' ? new Promise(r=>resolveWrite=r)
+    : opts.method==='DELETE' ? ok() : new Promise(r=>resolveRead=r);
+  const a=c.loadSavedSlugs();
+  assert.equal(c.loadSavedSlugs(),a);
+  const b=c.toggleSaved('new');
+  await c.toggleSaved('new');
+  assert(!c.savedSlugs.has('new'));
+  await c.toggleSaved('old');
+  resolveWrite(ok()); await b;
+  resolveRead(ok(['old','magazine:1'])); await a;
+  assert.deepEqual([...c.savedSlugs].sort(),['magazine:1','new']);
+  assert.deepEqual(calls,['GET','GET','POST','DELETE']);
+  c.request=async()=>ok({error:'not a list'});
+  assert.equal(await c.loadSavedSlugs(),false);
+  assert(c.savedSlugs.has('new'));
+});
+
+test('switching accounts discards earlier reads and write confirmations', async()=>{
+  const {c,progress}=fixture();
+  let finishWrite,finishRead;
+  c.request=(_,opts)=>new Promise(r=>{if(opts.method)finishWrite=r;else finishRead=r;});
+  const read=c.loadSavedSlugs(), write=c.toggleSaved('a');
+  c.telegramId=8;
+  c.request=async()=>ok(['b']);
+  await c.loadSavedSlugs();
+  finishRead(ok(['old']));finishWrite(ok());
+  await Promise.all([read,write]);
+  assert.deepEqual([...c.savedSlugs],['b']);
+  assert.deepEqual(progress,[]);
+});
+
+test('stream, filtered library, saved cards and AI resolve the same index independently',()=>{
+  const c={streamCardItems:['stream'],libraryCardItems:['library'],savedCardItems:['saved'],renderedItems:['ai']};
+  vm.runInNewContext(section('function cardList(src)', 'let savedSlugs ='),c);
+  for(const src of ['stream','library','saved']) assert.equal(c.cardList(src)[0],src);
+  assert.equal(c.cardList('lib')[0],'ai');
+  assert.match(section('async function openStream(key)','function listSignature'),/lecCardHtml\(l, i, 'stream'/);
+  assert.match(section('function renderLibrary(items)', 'function rememberLastLecture'),/lecCardHtml\(l, i, 'library'/);
+});
