@@ -50,6 +50,7 @@
       if(options.onBotFallback){
         this.botFallback=this.button(options.text('film.bot_watch'),'native-film-option native-film-bot',async()=>{
           if(this.botFallback.disabled)return;
+          this.cancelReconnect?.();
           this.botFallback.disabled=true;this.botFallback.textContent='Готовим видео в боте…';
           try{const result=await options.onBotFallback();if(!this.destroyed){this.statusText(result.message||'');if(result.url&&result.status!=='start_bot')this.botFallback.textContent=options.text('mp.bot_chat');}}
           catch(e){if(!this.destroyed)this.statusText(e.message||options.text('film.bot_failed'));}
@@ -58,7 +59,23 @@
         this.botFallback.hidden=true;this.wrapper.append(this.botFallback);
       }
       this.wrapper.append(this.notice,this.start);slot.replaceChildren(this.wrapper,this.help);
-      this.visibilityHandler=()=>{this.lifecycle(document.hidden?'visibility_hidden':'visibility_visible');this.clearTimers();this.sourceWaitStarted=null;if(!document.hidden&&this.wantsPlay)this.arm();};
+      this.visibilityHandler=()=>{
+        this.lifecycle(document.hidden?'visibility_hidden':'visibility_visible');
+        this.clearTimers();this.sourceWaitStarted=null;
+        const v=this.video;
+        if(document.hidden){
+          this.bufferedBeforeHide=this.options.recoverOnReconnect&&this.engine==='native'&&
+            this.sources[this.index]?.type==='hls'&&this.diagFrame&&!v.seeking&&v.readyState>=3&&this.hasBuffer();
+          return;
+        }
+        // iOS may discard the entire HLS buffer in the background. A paused
+        // viewer still owns the play decision. Only adjust the next stall.
+        if(this.bufferedBeforeHide&&!this.exhausted&&!this.resumePending&&!v.seeking&&v.readyState<3&&!this.hasBuffer()){
+          this.resumeStarved=true;this.probed=false;
+        }
+        this.bufferedBeforeHide=false;
+        if(this.wantsPlay)this.arm();
+      };
       document.addEventListener('visibilitychange',this.visibilityHandler);
       this.switchSource(false);
       this.removeFullscreen=addClubVideoFullscreen(this.wrapper,()=>this.video);
@@ -89,14 +106,54 @@
         }
       }
     }
+    hasBuffer(){
+      const v=this.video;
+      try{for(let i=0;i<v.buffered.length;i++){
+        if(v.buffered.start(i)<=v.currentTime&&v.buffered.end(i)>v.currentTime+.1)return true;
+      }}catch(ignore){}
+      return false;
+    }
+    canWaitForConnection(){
+      return !!(this.resumeStarved&&this.wantsPlay&&this.lostRoutes?.size>=2&&this.lostRoutes.size===this.sources.length);
+    }
+    // A positive response to the existing presence request also works on
+    // WebViews where navigator.onLine never changed. No polling or new fetch.
+    waitForConnection(onTimeout){
+      if(!this.canWaitForConnection())return false;
+      this.lostRoutes=null;
+      const resume=()=>{
+        if(this.destroyed||!this.exhausted||document.hidden)return;
+        this.cancelReconnect();
+        this.wantsPlay=true;this.panel.hidden=true;this.retry.hidden=true;
+        if(this.botFallback)this.botFallback.hidden=true;
+        if(this.alternative)this.alternative.hidden=true;
+        this.switchSource(true,false,true);
+      };
+      const deadline=setTimeout(()=>{
+        this.cancelReconnect();
+        if(!this.destroyed&&this.exhausted&&!document.hidden)onTimeout();
+      },180000);
+      this.cancelReconnect=()=>{
+        clearTimeout(deadline);
+        document.removeEventListener('club:presence-confirmed',resume);
+        root.removeEventListener('online',resume);
+        this.cancelReconnect=null;
+      };
+      document.addEventListener('club:presence-confirmed',resume);
+      root.addEventListener('online',resume);
+      return true;
+    }
     fault(code){
       if((code==='film_unavailable'||code==='film_stall')&&!this.probed&&root.clubProbeVideo){
         this.probed=true;const position=this.position;
         // Compare independent routes once, in parallel, instead of sampling only the last failure.
         const seen=new Set();
+        const lost=this.resumeStarved?(this.lostRoutes=new Set()):null;
         this.sources.slice(0,3).forEach((source,index)=>{
           if(!source.lowUrl||seen.has(source.lowUrl))return;seen.add(source.lowUrl);
-          Promise.resolve().then(()=>root.clubProbeVideo(source,position,event=>{this.diagnostic('probe',{...event,source:index,server:root.clubMediaServer?root.clubMediaServer(source.url):'unknown',position:Math.min(86400,Math.max(0,Math.round(position||0)))});},true)).catch(()=>{});
+          Promise.resolve().then(()=>root.clubProbeVideo(source,position,event=>{
+            if(lost&&event.probe_phase==='playlist'&&event.http===0&&['network','timeout'].includes(event.probe_result))lost.add(index);
+            this.diagnostic('probe',{...event,source:index,server:root.clubMediaServer?root.clubMediaServer(source.url):'unknown',position:Math.min(86400,Math.max(0,Math.round(position||0)))});},true)).catch(()=>{});
         });
       }
       this.diagWaiting=true;this.diagnostic(code==='film_unavailable'?'unavailable':'stall');try{if(this.options.onFault)this.options.onFault(code);}catch(e){}}
@@ -112,6 +169,7 @@
       if(!v||this.resumePending||v.seeking||v.readyState<2)return false;
       const advancing=v.currentTime>this.position+.02;this.position=v.currentTime;
       if(!advancing||v.paused)return false;
+      this.resumeStarved=false;this.lostRoutes=null;
       this.nativeBurstAt=null;this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
       if(!this.diagFrame||this.diagWaiting){this.diagnostic(this.diagWaiting?'recovered':'frame');this.diagWaiting=false;this.diagFrame=true;}
       this.progress();this.emit('time');return true;
@@ -132,7 +190,8 @@
       }
       // Loading a replacement at the saved position needs the same bounded
       // window as startup. HAVE_METADATA/NETWORK_LOADING is not a media error.
-      const loadingNative=(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&this.video&&this.video.readyState<3&&this.video.networkState===2;
+      const lostMetadata=()=>this.resumeStarved&&this.video.readyState===0;
+      const loadingNative=!lostMetadata()&&(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&this.video&&this.video.readyState<3&&this.video.networkState===2;
       const lastCandidate=this.failedSources.size>=this.sources.length-1;
       const restoring=this.resumePending||!!this.video?.seeking;
       const wait=this.options.stallMs||(this.seekLoading||restoring?8000:this.quality==='auto'&&this.index===0&&this.sources.length>1?4000:loadingNative&&lastCandidate?20000:8000);
@@ -171,7 +230,7 @@
           if(!this.options.stallMs&&remaining>0&&bufferedSeek){
             due=Date.now()+remaining;timer=setTimeout(check,remaining);this.timer=timer;return;
           }
-          if(!this.options.stallMs&&wait<20000&&remaining>0&&(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&
+          if(!this.options.stallMs&&wait<20000&&remaining>0&&!lostMetadata()&&(this.engine==='native'||this.nativeStarvationRecovery&&this.engine==='hls')&&
              this.failedSources.size>=this.sources.length-1&&this.video.readyState<3&&this.video.networkState===2){
             due=Date.now()+remaining;timer=setTimeout(check,remaining);this.timer=timer;return;
           }
@@ -248,7 +307,8 @@
       this.timer=retry;
       return true;
     }
-    switchSource(manual,same=false){
+    switchSource(manual,same=false,reconnecting=false){
+      if(manual){this.cancelReconnect?.();this.lostRoutes=null;}
       if(this.destroyed||this.refreshing)return;
       if(this.options.refreshSources&&Date.now()>=this.sourcesExpireAt&&Date.now()-this.lastRefresh>60000){this.refreshSources();return;}
       clearTimeout(this.timer);this.timer=null;
@@ -290,7 +350,7 @@
       this.exhausted=false;this.wrapper.className='native-film'+(this.wrapper.className.includes('club-video-expanded')?' club-video-expanded':'');
       this.sourceWaitStarted=null;this.seekLoading=false;this.restoreSeekTarget=null;this.lastUserSeekTarget=null;
       if(!same)this.index=next;
-      this.engine='unknown';this.diagFrame=false;this.hlsReports={};this.diagnostic('source',{reason:automaticLow?'automatic_low':manual?'manual':same?'quality':'automatic'});
+      this.engine='unknown';this.diagFrame=false;this.hlsReports={};this.diagnostic('source',{reason:automaticLow?'automatic_low':manual&&!reconnecting?'manual':same?'quality':'automatic'});
       const generation=++this.generation;
       // Subsecond startup timestamps are not a useful resume point. Seeking to
       // them on every replacement can strand native HLS before its first frame.
@@ -345,6 +405,7 @@
         // stalled segment. Source restoration keeps its existing bounded budget.
         const restoring=this.restoreSeekTarget!=null&&Math.abs(v.currentTime-this.restoreSeekTarget)<.1;
         if(!restoring&&(this.lastUserSeekTarget==null||Math.abs(v.currentTime-this.lastUserSeekTarget)>.1)){
+          this.resumeStarved=false;this.lostRoutes=null;
           this.lastUserSeekTarget=v.currentTime;this.sourceWaitStarted=null;this.seekLoading=true;
         }
         this.restoreSeekTarget=null;this.emit('pause');this.clearTimers();this.arm();
@@ -424,10 +485,11 @@
     action(action,value){
       if(this.destroyed)return;
       if(action==='play')this.play();
+      if(action!=='play')this.cancelReconnect?.();
       if(action==='pause'||action==='stop'){this.wantsPlay=false;this.clearTimers();this.video.pause();this.emit('pause');}
       if(action==='seek'&&Number.isFinite(this.video.duration))this.video.currentTime=this.video.duration*value/100;
     }
-    destroy(){if(this.destroyed)return;if(this.removeFullscreen)this.removeFullscreen();this.diagnostic('closed');this.destroyed=true;document.removeEventListener('visibilitychange',this.visibilityHandler);++this.generation;this.clearTimers();if(this.hls)this.hls.destroy();this.video.pause();this.video.removeAttribute('src');this.video.load();this.wrapper.remove();this.help.remove();}
+    destroy(){if(this.destroyed)return;this.cancelReconnect?.();if(this.removeFullscreen)this.removeFullscreen();this.diagnostic('closed');this.destroyed=true;document.removeEventListener('visibilitychange',this.visibilityHandler);++this.generation;this.clearTimers();if(this.hls)this.hls.destroy();this.video.pause();this.video.removeAttribute('src');this.video.load();this.wrapper.remove();this.help.remove();}
   }
   root.ClubFilmPlayer=ClubFilmPlayer;
   if(typeof module!=='undefined')module.exports=ClubFilmPlayer;

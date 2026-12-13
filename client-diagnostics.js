@@ -44,11 +44,11 @@
  }
  // Keep pending work separate from the strict rescue payload. The digest
  // uses only origin + path. Never put a raw URL or query in a report.
- var imageKeys=new WeakMap();
+ var resourceKeys=new WeakMap();
  function reportResources(){
   if(typeof w.__reportError!=='function')return;
   resources.splice(0).forEach(function(info){
-   var pending=imageKeys.get(info);
+   var pending=resourceKeys.get(info);
    if(!pending || info.key){reportResource(info);return;}
    var sent=false;
    function sendImageReport(){if(sent)return;sent=true;clearTimeout(timer);reportResource(info);}
@@ -84,7 +84,7 @@
   // Correlate private/dynamic assets without retaining URL, query or credentials.
   try{if(url&&/^https?:$/.test(url.protocol)&&w.crypto&&w.crypto.subtle&&w.TextEncoder){
    var digest=w.crypto.subtle.digest('SHA-256',new w.TextEncoder().encode(url.origin+url.pathname)).then(function(buf){out.key=Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}).catch(function(){});
-   if(asset==='other_img')imageKeys.set(out,digest);
+   if(['other_img','other_video','other_audio'].includes(asset))resourceKeys.set(out,digest);
   }}catch(e){}
   return out;
  }
