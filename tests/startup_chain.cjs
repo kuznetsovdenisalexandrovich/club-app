@@ -3,7 +3,7 @@ const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
 const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve()};
 test('deep-link boot loads identity/settings, portal loads once when opened',async()=>{
- const calls=[],c={Promise,appStartParamRaw:()=> 'film_ig',startLiveWatch:()=>calls.push('live'),document:{getElementById:()=>null},window:{}};
+ const calls=[],c={Promise,pendingWebFinance:"",appStartParamRaw:()=> 'film_ig',startLiveWatch:()=>calls.push('live'),document:{getElementById:()=>null},window:{}};
  for(const name of ['loadAppSettings','loadProfile','loadContinueWidget','loadNews','loadWidgetMonth','loadSavedSlugs','loadCards','loadRaffle','loadDigestBlock','loadStories'])c[name]=()=>{calls.push(name);return Promise.resolve()};
  vm.createContext(c);vm.runInContext(slice('let portalDataPending=','function startApp(){'),c);
  const start=html.indexOf('  const boot = Promise.allSettled(',html.indexOf('function startApp(){')),end=html.indexOf('\n  const cap',start);
@@ -54,7 +54,7 @@ for(const platform of ['tg','vk'])test(platform+' session stops after its deadli
 test('inline SDK exactly matches vendored source and has no blocking fetch',()=>{const source=require('fs').readFileSync(require('path').join(__dirname,'../telegram-web-app.js'),'utf8');assert(html.includes('<script id="club-telegram-sdk">\n'+source+'\n</script>'));assert(!html.includes('<script src="telegram-web-app.js"'));});
 
 test('profile editor defers home-only jobs and still loads identity/settings',async()=>{
- const calls=[],c={Promise,appStartParamRaw:()=> 'profile_edit',startLiveWatch:()=>calls.push('live'),document:{getElementById:()=>null},window:{}};
+ const calls=[],c={Promise,pendingWebFinance:"",appStartParamRaw:()=> 'profile_edit',startLiveWatch:()=>calls.push('live'),document:{getElementById:()=>null},window:{}};
  for(const name of ['loadAppSettings','loadProfile','loadContinueWidget','loadNews','loadWidgetMonth','loadSavedSlugs','loadCards','loadRaffle','loadDigestBlock','loadStories'])c[name]=()=>{calls.push(name);return Promise.resolve()};
  vm.createContext(c);vm.runInContext(slice('let portalDataPending=','function startApp(){'),c);
  const start=html.indexOf('  const boot = Promise.allSettled(',html.indexOf('function startApp(){')),end=html.indexOf('\n  const cap',start);

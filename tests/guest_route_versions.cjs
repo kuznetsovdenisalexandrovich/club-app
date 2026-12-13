@@ -65,7 +65,7 @@ test('signed profile bootstrap restores an existing guest branch after loading, 
  const code=html.slice(start,html.indexOf('\n  const cap',start));
  for(const onHome of [true,false]){
   let resume=0,releaseProfile,releaseSettings;
-  const c={Promise,loadProfile:()=>new Promise(r=>releaseProfile=r),loadAppSettings:()=>new Promise(r=>releaseSettings=r),bootNeedsPortal:()=>false,document:{getElementById:()=>({classList:{contains:()=>onHome}})},window:{GuestExperiment:{maybeResume:()=>resume++}}};
+  const c={Promise,pendingWebFinance:"",loadProfile:()=>new Promise(r=>releaseProfile=r),loadAppSettings:()=>new Promise(r=>releaseSettings=r),bootNeedsPortal:()=>false,document:{getElementById:()=>({classList:{contains:()=>onHome}})},window:{GuestExperiment:{maybeResume:()=>resume++}}};
   vm.createContext(c);vm.runInContext(code,c);await Promise.resolve();assert.equal(resume,0);
   releaseProfile();await Promise.resolve();assert.equal(resume,0);releaseSettings();
   await vm.runInContext('boot',c);await Promise.resolve();assert.equal(resume,onHome?1:0);

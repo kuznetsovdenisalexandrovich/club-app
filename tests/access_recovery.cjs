@@ -5,7 +5,7 @@ const login=html.slice(html.indexOf('async function proceedToWebLogin('),html.in
 const profile=html.slice(html.indexOf('async function loadProfile()'),html.indexOf('/* ══ НЕУДАЧНОЕ СПИСАНИЕ'));
 function fixture(){
  const nodes={},calls=[];
- const c={AbortController,setTimeout,clearTimeout,telegramId:77,financeProfile:null,isMember:false,isPaused:false,appDemoMode:false,window:{scrollTo(){}},API_URL:'https://fixture',
+ const c={AbortController,setTimeout,clearTimeout,telegramId:77,financeProfile:null,chargeFailInfo:{},cardChangeOffer:null,isMember:false,isPaused:false,appDemoMode:false,window:{scrollTo(){}},API_URL:'https://fixture',
  document:{getElementById:id=>nodes[id]||(nodes[id]={hidden:false,style:{},textContent:'',appendChild(){},classList:{values:new Set(),add(k){this.values.add(k)},remove(k){this.values.delete(k)},contains(k){return this.values.has(k)}}}),createElement:()=>({})},
  currentPlatform:()=> 'tg',track:(...v)=>calls.push(v),openPauseSheet:()=>calls.push('pause'),exitDemoToLogin:()=>calls.push('login'),
  loadProfile:async()=>{},hideSplash:()=>calls.push('splash'),webLinkLogin:async()=>false,savedSessionToken:()=> 'saved',sessionHeaders:()=>({'X-Session-Token':'saved'}),rememberSessionToken:()=>calls.push('remember'),forgetSessionToken:()=>calls.push('forget'),

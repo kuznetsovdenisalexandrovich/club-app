@@ -867,3 +867,12 @@ checks pass;96 payment layouts and16 native recovered-player layouts inspected
 in light/dark320/390/768/1440,web/TG-safe-area simulation. No physical-device claim.
 
 Игры и квизы (v805): поздние ответы запуска, хода, восстановления и каталога привязаны к поколению экрана. Уход в другой раздел или возврат к категориям снимает игровой режим сразу; старый ответ не скрывает навигацию и не открывает финал/ошибку поверх следующего экрана. Запрос не повторяется и серверный результат не отменяется.
+
+2026-12-13 v848. The card990 link opens regular card replacement and card30
+requires the signed-in member's existing card30 grant (1 RUB for 30 days,
+then 990 RUB monthly). Neither deep link grants a discount or starts a write.
+The legacy card/karta routes still respect personal offers. If a member already
+has a grant, the regular route offers to view it before confirmation. A missing
+or unverified grant on card30 cannot start regular checkout or route to a
+generic bot checkout. Web launches resume after session resolution. Keep the
+existing primary-only write, explicit confirmation and target-aware rescue.

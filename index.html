@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v847 -->
+<!-- FILE_VERSION: index-v848 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v847';
+window.CLUB_BUILD_ID = 'app-v848';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4522,6 +4522,13 @@ html.onb-swap .view.active{opacity:0}
 .demo-banner.charge-fail .demo-banner-title{color:#d9483b}
 .chargefail-btn{display:block;width:100%;margin-top:10px;padding:13px;border-radius:14px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;text-align:left}
 .chargefail-btn:active{transform:scale(0.98)}
+#chargefail-overlay .center-modal-header{gap:16px;margin-bottom:16px}
+#chargefail-overlay .center-modal-title{min-width:0;overflow-wrap:anywhere}
+#chargefail-body>.chargefail-btn:only-of-type{min-height:46px;margin-top:16px;text-align:center;font-size:15px}
+#chargefail-body>.chargefail-btn:only-of-type:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#chargefail-body .card-change-terms{display:grid;gap:12px}
+#chargefail-body .card-change-terms strong{font-size:16px;color:var(--text);line-height:1.4}
+#chargefail-body .card-change-terms p{margin:0}
 .demo-banner{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,rgba(232,97,74,0.16),rgba(232,97,74,0.05));border:1px solid var(--warm);border-radius:16px;padding:18px 18px;margin:6px 0 24px;cursor:pointer}
 .demo-banner-icon{font-size:22px}
 .demo-banner-title{font-weight:700;font-size:13.5px}
@@ -16304,8 +16311,8 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
 <div class="center-modal-overlay" id="chargefail-overlay" onclick="if(event.target===this) closeChargeFail()">
   <div class="center-modal" style="max-width:420px;max-height:82vh;overflow-y:auto">
     <div class="center-modal-header">
-      <div class="center-modal-title" data-text="chargefail.title">Не получилось списать оплату</div>
-      <button class="icon-btn" onclick="closeChargeFail()">✕</button>
+      <div class="center-modal-title">Не получилось списать оплату</div>
+      <button class="icon-btn" onclick="closeChargeFail()" aria-label="Закрыть">✕</button>
     </div>
     <div id="chargefail-body"></div>
   </div>
@@ -20201,6 +20208,10 @@ let isMember = false;
    (гость, веб без входа) промис тоже резолвит — ждать вечно нельзя. */
 let financeProfile = null;
 let financeEntrySerial = 0;
+let pendingWebFinance = '';
+function isFinanceEntry(target){
+  return ['card','karta','card30','card990','subscription'].includes(target);
+}
 let profileReadyResolve = null;
 let profileReady = new Promise(function(res){ profileReadyResolve = res; });
 function markProfileReady(){
@@ -20272,7 +20283,10 @@ async function loadProfileData() {
     if(!u||typeof u.found!=='boolean'||(u.found&&typeof u.is_member!=='boolean')){const err=new Error('Invalid profile response');err.code='invalid_response';throw err;}
     profileResponseReceived=true;
     try{window.ClubNonrf?.close()}catch(ignore){}
-    financeProfile={id:requestedProfileId,found:u.found,member:!!u.is_member,paused:!!u.paused};
+    // Publish the card terms together with the identity, before waking a pending deep link.
+    cardChangeOffer = u.card_change_offer || null;
+    financeProfile={id:requestedProfileId,found:u.found,member:!!u.found&&!!u.is_member,paused:!!u.paused};
+    chargeFailInfo.changing=!!u.card_change_until;
     // Access is server evidence, independent of optional profile rendering.
     isPaused=!!u.found&&!!u.paused;
     isMember=!!u.found&&!!u.is_member&&!isPaused;
@@ -20326,7 +20340,6 @@ async function loadProfileData() {
     document.getElementById('sub-name').textContent = u.sub_name || 'Без подписки';
     document.getElementById('sub-meta').textContent = u.cost ? `${u.cost} ₽ / мес` : '—';
 
-    cardChangeOffer = u.card_change_offer || null;
     isPaused = !!u.paused;
     pauseReturnPending = !!u.pause_return_pending;
     pausedUntil = u.paused_until || '';
@@ -20581,18 +20594,33 @@ function openMissedFromBanner(){
   openDigestMissed();
 }
 
-function openChargeFail(){
+function isCardMonthOffer(o){
+  return o?.plan==='card30' && o.first_amount===1 && o.days===30 && o.recurring_amount===990;
+}
+function showCardMessage(text){
+  const overlay=document.getElementById('chargefail-overlay');
+  overlay.querySelector('.center-modal-title').textContent='Смена карты';
+  const body=document.getElementById('chargefail-body');
+  body.innerHTML='<div class="sm-hint"></div><button type="button" class="chargefail-btn" onclick="closeChargeFail()">Понятно</button>';
+  body.firstElementChild.textContent=text;
+  overlay.classList.add('open');
+}
+function openChargeFail(direct=false){
   const heading=document.querySelector('#chargefail-overlay .center-modal-title');
-  if(heading)heading.textContent=cardChangeOffer?'Смена карты':t('chargefail.title');
+  if(heading)heading.textContent=(direct||cardChangeOffer)?'Смена карты':t('chargefail.title');
   const g = chargeFailInfo.group || 'bank';
   const body = document.getElementById('chargefail-body');
   if (body){
     let html = '';
-    if (cardChangeOffer){
-      html = '<div class="sm-hint" style="font-size:15px;line-height:1.55;margin-bottom:16px"><strong>Новая карта · месяц за 1 ₽</strong><p>'+escapeHtml(cardChangeOffer.terms)+'</p><p>После нажатия остановим списания со старой карты и подготовим оплату с новой. Баллы и коллекция сохранятся.</p></div>'
-        + '<button class="chargefail-btn" onclick="startCardChange()">'+(chargeFailInfo.changing?'Продолжить оплату за 1 ₽':'Подключить новую карту')+'</button>';
-    } else if (chargeFailInfo.changing){
-      html = `<div class="sm-hint" style="font-size:13.5px;line-height:1.55">${escapeHtml(t('chargefail.changing_text'))}</div>`;
+    if(cardChangeOffer && !isCardMonthOffer(cardChangeOffer))return showCardMessage('Условия смены карты обновились. Открой ссылку ещё раз.');
+    if (chargeFailInfo.changing && !cardChangeOffer){
+      html = '<div class="sm-hint">Смена карты уже началась. Открой последнее сообщение об оплате в чате с ботом.</div>'
+           + '<button class="chargefail-btn" onclick="openTgBot()">Открыть бота</button>';
+    } else if (direct || cardChangeOffer){
+      const terms=cardChangeOffer?'Первые 30 дней за 1 ₽, затем 990 ₽ в месяц':'990 ₽ с новой карты, затем 990 ₽ в месяц';
+      const note=chargeFailInfo.changing?'Оплати новой картой, чтобы завершить смену.':'После подтверждения остановим списания со старой карты. Доступ и баллы сохранятся.';
+      html = '<div class="sm-hint card-change-terms"><strong>'+terms+'</strong><p>'+note+'</p></div>'
+           + '<button type="button" class="chargefail-btn" data-change-card>'+(chargeFailInfo.changing?'Продолжить оплату за 1 ₽':'Подключить новую карту')+'</button>';
     } else {
       const head = chargeFailInfo.last ? t('chargefail.text_last') : t('chargefail.text_' + g);
       html = `<div class="sm-hint" style="font-size:13.5px;line-height:1.55;margin-bottom:6px">${escapeHtml(head)}</div>`;
@@ -20606,13 +20634,16 @@ function openChargeFail(){
       const b = function(go, key){ return `<button class="chargefail-btn" onclick="${go}">${escapeHtml(t(key))}</button>`; };
       const less = b("chargeFailGo('less')", 'chargefail.btn_less');
       const shift = b("chargeFailGo('shift')", 'chargefail.btn_shift');
-      const card = b('startCardChange()', 'chargefail.btn_card');
+      const card = '<button type="button" class="chargefail-btn" data-change-card>'+escapeHtml(t('chargefail.btn_card'))+'</button>';
       const inv = b("chargeFailGo('invite')", 'chargefail.btn_invite');
       if (g === 'money')            html += less + shift + inv + card;
       else if (g === 'resubscribe') html += card + inv;
       else                          html += card + less + shift + inv;
     }
     body.innerHTML = html;
+    const button=body.querySelector('[data-change-card]');
+    const owner=String(telegramId), promo=!!cardChangeOffer;
+    if(button)button.onclick=()=>startCardChange(owner,promo);
   }
   document.getElementById('chargefail-overlay').classList.add('open');
   track('charge_fail_open', chargeFailInfo.group || 'banner');
@@ -20638,8 +20669,8 @@ async function openFinanceEntry(target, retry){
     }
     if(serial!==financeEntrySerial||!overlay.classList.contains('open'))return;
     if(!telegramId||!known())throw new Error('identity_unconfirmed');
-    if((target==='card'||target==='karta')&&financeProfile.member&&!financeProfile.paused){
-      closeSubManage();openCardChange();return;
+    if(target==='card30'||target==='card990'||((target==='card'||target==='karta')&&financeProfile.member&&!financeProfile.paused)){
+      closeSubManage();openCardChange(target);return;
     }
     await loadSubStatus();
   }catch(error){
@@ -20651,15 +20682,31 @@ async function openFinanceEntry(target, retry){
     again.onclick=()=>openFinanceEntry(target,true);
     const bot=document.createElement('a');bot.className='sm-btn';bot.textContent='Открыть бота';bot.href=target==='subscription'?'https://t.me/youselllikeagod_bot':'https://t.me/youselllikeagod_bot?start=change_card';
     const recovery=document.createElement('div');recovery.className='finance-entry-recovery';
-    recovery.append(message,again,bot);body.append(recovery);
+    recovery.append(message,again);
+    // A generic bot entry cannot carry a price promise.
+    if(target!=='card30'&&target!=='card990')recovery.append(bot);
+    body.append(recovery);
   }
 }
 
 /* Вход по диплинку `startapp=card` — то же окно, но открывается само */
-function openCardChange(){
-  if (!financeProfile || financeProfile.id!==String(telegramId) || !financeProfile.member || financeProfile.paused) { openFinanceEntry('card'); return; }
+function openCardChange(target='card'){
+  if (!telegramId || !financeProfile || financeProfile.id!==String(telegramId)) { openFinanceEntry(target); return; }
+  if (!financeProfile.member || financeProfile.paused){
+    showCardMessage('Для смены карты нужна действующая подписка. Открой ссылку с аккаунта участника клуба.');return;
+  }
+  if(target==='card30'&&!isCardMonthOffer(cardChangeOffer)){
+    showCardMessage('Месяц за 1 ₽ сейчас недоступен. Проверь, что открыл ссылку с аккаунта участника клуба.');return;
+  }
+  if(target==='card990'&&isCardMonthOffer(cardChangeOffer)){
+    showCardMessage('У тебя есть персональное предложение. Можно сменить карту за 1 ₽.');
+    const next=document.querySelector('#chargefail-body button');
+    next.textContent='Посмотреть условия';
+    next.onclick=()=>openCardChange('card30');
+    return;
+  }
   if (!chargeFailInfo.group && !chargeFailInfo.changing) chargeFailInfo.group = 'bank';
-  openChargeFail();
+  openChargeFail(true);
   track('card_change_open', 'deeplink');
 }
 
@@ -20669,11 +20716,17 @@ function openCardChange(){
    Без этого «оформи заново» — тупик: вторую подписку на те же телефон и почту
    Продамус не создаст, пока жива первая */
 let cardChangeBusy = false;
+let cardChangeSerial = 0;
 let cardChangeOffer = null;
-async function startCardChange(){
+async function startCardChange(owner,promo){
   if (cardChangeBusy) return;
-  if (!confirm(cardChangeOffer ? 'Остановить списания со старой карты и перейти к оплате 1 ₽ за 30 дней? Затем — 990 ₽ в месяц с новой карты.' : t('chargefail.card_confirm'))) return;
+  if(!telegramId||String(telegramId)!==owner||financeProfile?.id!==owner||!financeProfile.member||financeProfile.paused||
+     (promo?!isCardMonthOffer(cardChangeOffer):!!cardChangeOffer)){
+    showCardMessage('Условия изменились. Открой ссылку ещё раз.');return;
+  }
+  if (!confirm(promo ? 'Остановить списания со старой карты и перейти к оплате 1 ₽ за 30 дней? Затем — 990 ₽ в месяц с новой карты.' : 'Остановить списания со старой карты и перейти к оплате 990 ₽ с новой? Далее — 990 ₽ в месяц.')) return;
   cardChangeBusy = true;
+  const attempt=++cardChangeSerial;
   const body = document.getElementById('chargefail-body');
   if (body) body.innerHTML = `<div class="sm-hint" style="padding:18px 0;text-align:center">${escapeHtml(t('chargefail.card_wait'))}</div>`;
   try{
@@ -20682,24 +20735,33 @@ async function startCardChange(){
        как неудача) */
     const result = await apiRequest(`${API_URL}/subscription/card-change`, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ telegram_id: telegramId, reason: chargeFailInfo.group || '', expected_offer: cardChangeOffer ? cardChangeOffer.plan : '' })
+      body: JSON.stringify({ telegram_id: telegramId, reason: chargeFailInfo.group || '', expected_offer: promo ? 'card30' : '' })
     }, 30000);
+    if(String(telegramId)!==owner||attempt!==cardChangeSerial)return;
     chargeFailInfo.changing = true;
-    if(cardChangeOffer && result.payment_url){
+    if(promo){
+      if(!isCardMonthOffer(result.offer)||!result.payment_url){
+        showCardMessage('Не получилось подтвердить оплату за 1 ₽. Проверь сообщение от бота. Оплачивай только если указана сумма 1 ₽.');return;
+      }
       const pay=new URL(result.payment_url);
       if(pay.protocol!=='https:' || !(pay.hostname==='payform.ru'||pay.hostname.endsWith('.payform.ru')) || pay.username || pay.password) throw new Error('Не удалось проверить ссылку оплаты');
-      if(body){body.innerHTML='<div class="sm-hint" style="line-height:1.55;margin-bottom:16px">'+escapeHtml(cardChangeOffer.terms)+'</div><button class="chargefail-btn" id="card-offer-pay">Оплатить 1 ₽ новой картой</button>';document.getElementById('card-offer-pay').onclick=()=>openUrl(pay.href);}
+      if(body){body.innerHTML='<div class="sm-hint" style="line-height:1.55;margin-bottom:16px">'+escapeHtml(result.offer.terms)+'</div><button class="chargefail-btn" id="card-offer-pay">Оплатить 1 ₽ новой картой</button>';document.getElementById('card-offer-pay').onclick=()=>openUrl(pay.href);}
       openUrl(pay.href);
       return;
+    }
+    if(!result.bot_notified||result.offer){
+      showCardMessage('Не удалось подтвердить отправку ссылки на 990 ₽. Проверь сообщения от бота или обратись в поддержку.');return;
     }
     if (body) body.innerHTML = `<div class="sm-hint" style="font-size:13.5px;line-height:1.55">${escapeHtml(t('chargefail.card_done'))}</div>`
       + `<button class="chargefail-btn" onclick="openTgBot()">${escapeHtml(t('chargefail.btn_to_bot'))}</button>`;
     track('card_change_started', chargeFailInfo.group || '');
     if (typeof loadProfile === 'function') loadProfile();
   }catch(e){
-    if (body) body.innerHTML = `<div class="sm-hint" style="font-size:13.5px;line-height:1.55;color:var(--red)">${escapeHtml(t('chargefail.card_error'))}</div>`
-      + `<div class="sm-hint" style="font-size:12px;opacity:.6;margin-top:6px">${escapeHtml(String(e.message || e))}</div>`
-      + `<button class="chargefail-btn" onclick="openTgBot()">${escapeHtml(t('chargefail.btn_to_bot'))}</button>`;
+    if(String(telegramId)!==owner||attempt!==cardChangeSerial)return;
+    if(promo){
+      showCardMessage('Не удалось подтвердить смену карты за 1 ₽. Проверь сообщения от бота или обратись в поддержку.');return;
+    }
+    showCardMessage('Не удалось подтвердить смену карты. Проверь сообщения от бота или обратись в поддержку.');
   }finally{ cardChangeBusy = false; }
 }
 function openTgBot(){
@@ -20707,6 +20769,7 @@ function openTgBot(){
   try { if (typeof BOT_LINK !== 'undefined') openUrl(BOT_LINK); } catch(e){}
 }
 function closeChargeFail(){
+  cardChangeSerial++;
   document.getElementById('chargefail-overlay').classList.remove('open');
 }
 function chargeFailGo(where){
@@ -29001,6 +29064,8 @@ const DEEPLINKS = {
      чтобы пользователи через приложение ходили карту менять». Ведёт прямо в
      окно смены карты: у участника — с кнопкой запуска, у остальных — на главную.
      guests:false осознанно: гостю менять нечего */
+  'card30':      { go: () => openFinanceEntry('card30'), guests: false },
+  'card990':     { go: () => openFinanceEntry('card990'), guests: false },
   'card':        { go: () => openCardChange(),            guests: false },
   /* Кнопка «Давай» в дожиме про фильм ведёт сюда: выбрать, когда напомнить */
   'later':       { go: () => openLaterTimer(),            guests: true  },
@@ -29676,6 +29741,8 @@ const PARAM_LINKS = {
   'gs':      { param: 'ключ игры',   label: 'Игра — сразу партия',             guests: true  },
   'g':       { param: 'ключ игры',   label: 'Игра — правила',                  guests: true  },
   'pay':     { param: 'метка источника', label: 'Оплата с меткой',             guests: true  },
+  'card30':  { param: '', label: 'Смена карты · 30 дней за 1 ₽ (персонально)', guests: false },
+  'card990': { param: '', label: 'Смена карты · 990 ₽', guests: false },
   'card':    { param: '',            label: 'Смена карты (для бота)',           guests: false },
   'later':   { param: '',            label: 'Когда напомнить про фильм',        guests: true  },
   'u':       { param: 'код единицы', label: 'Мягкая метка источника',          guests: true  },
@@ -29746,7 +29813,7 @@ function trackRouteOpen(){
 /* Разбор простого диплинка по таблице выше */
 function routeFromUrl(){
   const param = appStartParam();
-  if (['card','karta','subscription'].includes(param)){openFinanceEntry(param);return true;}
+  if (isFinanceEntry(param)){openFinanceEntry(param);return true;}
   if(/^kq_[a-f0-9]{32}$/.test(param)){openKnowledgeQuiz(param.slice(3));return true;}
   if(/^games_(ai|gods|quizzes)$/.test(param)){openGameCategory(param.slice(6));return true;}
   // `film_<код источника>` ведёт туда же, куда голый `film`: метку уже забрал
@@ -37739,7 +37806,7 @@ function preparePurchasePage(){
 var accessPageEpoch=0;
 async function openAccessPage(direct){
   const financeStart=appStartParam();
-  if(['card','karta','subscription'].includes(financeStart)&&(!financeProfile||financeProfile.id!==String(telegramId))){openFinanceEntry(financeStart);return;}
+  if(isFinanceEntry(financeStart)&&(!financeProfile||financeProfile.id!==String(telegramId))){openFinanceEntry(financeStart);return;}
   if (isPaused){ openPauseSheet(); return; }   // v427
   if (!ensureBotAccess(function(){ openAccessPage(direct); })) return;
   rememberPurchaseReturn();
@@ -38882,6 +38949,11 @@ function startApp(){
      показываем что есть. Лучше неполный экран, чем застрявшая заставка. */
   const SPLASH_CAP = 1600;
   const boot = Promise.allSettled([loadAppSettings(),loadProfile(),bootNeedsPortal()?loadPortalData():Promise.resolve()]);
+  if(pendingWebFinance && telegramId){
+    const target=pendingWebFinance;
+    pendingWebFinance='';
+    openFinanceEntry(target);
+  }
   // Signed Telegram/VK profiles enter through startApp, not enterDemoMode.
   // Restore an assigned guest branch only after identity/settings, on home.
   boot.then(function(){
@@ -40360,6 +40432,14 @@ function proceedPastHomeScreenInstructions(){
 function startWebSession(){
   loadUrgentNewsForWebEntry();
   if(setupInstallEntry()){showInstallGuide();return;}
+  const entry=appStartParam();
+  if(isFinanceEntry(entry)){
+    // Web session resolution and deep-link dispatch start concurrently.
+    // Resume exactly once after existing session restoration or explicit login.
+    pendingWebFinance=entry;
+    funnelSuppressed=true;
+    proceedToWebLogin();return;
+  }
   if (appStartParam().indexOf('link_') === 0){ proceedToWebLogin(); return; }
   if (isStandaloneWebApp()) {
     // ЗАСТАВКУ ЗДЕСЬ НЕ СНИМАЕМ (07.08.2026). Раньше стояло hideSplash() сразу
@@ -40506,6 +40586,7 @@ async function init(){
   // ВАЖНО: проверку делаем ПОСЛЕ tg.ready() ниже — до неё initDataUnsafe
   // может быть ещё не заполнен, и start_param потеряется
   async function openFromStartParam(){
+    if(pendingWebFinance)return;
     try {
       // Personal access must not depend on marketing presence or attribution.
       const accessStart = appStartParamRaw();

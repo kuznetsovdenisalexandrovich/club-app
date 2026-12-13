@@ -5,7 +5,7 @@ test('editor is a member route and waits for identity',async()=>{
  const table=html.slice(html.indexOf('const DEEPLINKS = {'),html.indexOf('const PARAM_LINKS = {'));
  const end=table.indexOf('\n};');assert(end>0);
  for(const member of [true,false]){let opened=0,paywall=0,release;const ready=new Promise(r=>release=r),tasks=[];
- const c={appStartParam:()=> 'profile_edit',document:{getElementById:()=>({style:{display:'block'}})},rememberEntrySource:()=>{},setTimeout:fn=>tasks.push(fn),waitProfile:()=>ready,isMember:member,MemberProfiles:{openEditor:()=>opened++},openPaywall:()=>paywall++};vm.createContext(c);vm.runInContext(table.slice(0,end+3)+'\n'+declaration('routeFromUrl')+'\nrouteFromUrl()',c);
+ const c={appStartParam:()=> 'profile_edit',document:{getElementById:()=>({style:{display:'block'}})},rememberEntrySource:()=>{},setTimeout:fn=>tasks.push(fn),waitProfile:()=>ready,isMember:member,MemberProfiles:{openEditor:()=>opened++},openPaywall:()=>paywall++};vm.createContext(c);vm.runInContext(table.slice(0,end+3)+'\n'+declaration('isFinanceEntry')+'\n'+declaration('routeFromUrl')+'\nrouteFromUrl()',c);
  const task=tasks[0]();assert.equal(opened,0);release();await task;assert.equal(opened,member?1:0);assert.equal(paywall,member?0:1);
  }
 });
