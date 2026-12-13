@@ -3,7 +3,7 @@ const html=fs.readFileSync(process.env.PROFILE_FIXTURE_HTML||'index.html','utf8'
 const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
 const core=html.slice(html.lastIndexOf('(function(root){',html.indexOf('function createRFParallelTransport')),html.indexOf('window.__rfTransport=createRFParallelTransport'));
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
-async function run({authMs=11000,profileMs=5000,bodyMs=0,status=200,denyReserve=true}={}){
+async function run({authMs=11000,profileMs=5000,bodyMs=0,status=200,denyReserve=true,healthMs=0,reserveMs=profileMs}={}){
  let now=0,id=0,settled=false,result,error;const timers=new Map(),calls=[],storage=new Map();
  const timer=(fn,ms)=>{timers.set(++id,{at:now+ms,fn});return id;};
  const delay=(ms,signal)=>new Promise((resolve,reject)=>{
@@ -14,14 +14,14 @@ async function run({authMs=11000,profileMs=5000,bodyMs=0,status=200,denyReserve=
  });
  const fake=async(url,o)=>{
   const u=new URL(url);calls.push({path:u.pathname,at:now,host:u.host});
-  if(u.pathname==='/rf/readiness')return json({protocol:2,node:u.host==='primary.test'?'selectel':'timeweb',ready:!denyReserve,own_seq:1,peer_seq:1});
+  if(u.pathname==='/rf/readiness'){if(healthMs)await delay(healthMs,o.signal);return json({protocol:2,node:u.host==='primary.test'?'selectel':'timeweb',ready:!denyReserve,own_seq:1,peer_seq:1});}
   if(u.pathname==='/auth/pass'){
    await delay(authMs,o.signal);
    return json({passes:{77:'77.'+(Math.floor((1700000000000+now)/1000)+86400*30)+'.synthetic'}});
   }
   assert.equal(u.pathname,'/users/me');assert.equal(u.searchParams.get('bootstrap'),'1');
   assert(u.searchParams.has('_cp'),'the real pass wrapper must attach its credential');
-  await delay(profileMs,o.signal);
+  await delay(u.host==='primary.test'?profileMs:reserveMs,o.signal);
   if(!bodyMs)return json({found:true},status);
   return new Response(new ReadableStream({start(c){delay(bodyMs,o.signal).then(()=>{c.enqueue(new TextEncoder().encode('{"found":true}'));c.close();},e=>c.error(e));}}),{headers:{'content-type':'application/json'}});
  };
@@ -60,4 +60,28 @@ test('real profile outage still ends at the existing read deadline and retries o
 test('authorization refusal returned by the profile remains final',async()=>{
  const r=await run({profileMs:1000,status:403});assert.equal(r.error.status,403);
  assert.equal(r.calls.filter(x=>x.path==='/users/me').length,1);
+});
+test('profile can still reach a slow verified peer inside the original deadline',async()=>{
+ const r=await run({authMs:100,profileMs:60000,reserveMs:500,healthMs:4100,denyReserve:false});
+ assert.ifError(r.error);assert(r.result.found);assert(r.now<12100);
+ const reads=r.calls.filter(c=>c.path==='/users/me');
+ assert.deepEqual(reads.map(c=>c.host),['primary.test','reserve.test']);
+ assert.equal(r.calls.filter(c=>c.path==='/rf/readiness').length,2);
+ assert(reads[1].at>=8600);
+});
+test('a late unready peer never receives profile data',async()=>{
+ const r=await run({authMs:100,profileMs:60000,healthMs:4100});
+ assert.equal(r.error.name,'AbortError');assert.equal(r.now,24100);
+ assert(!r.calls.some(c=>c.host==='reserve.test'&&c.path==='/users/me'));
+ assert(r.error.profileAttempts.every(trace=>trace.some(f=>f.phase==='readiness_unready')));
+});
+test('both probes stuck: no extra time, no profile on the unverified node',async()=>{
+ const r=await run({authMs:100,profileMs:60000,healthMs:60000});
+ assert.equal(r.error.name,'AbortError');assert.equal(r.now,24100);
+ assert.equal(r.calls.filter(c=>c.path==='/rf/readiness').length,4);
+ assert.equal(r.calls.filter(c=>c.path==='/users/me').length,2);
+});
+test('fast profile keeps a single request and skips readiness',async()=>{
+ const r=await run({authMs:50,profileMs:90});assert.ifError(r.error);
+ assert.deepEqual(r.calls.map(c=>c.path),['/auth/pass','/users/me']);
 });

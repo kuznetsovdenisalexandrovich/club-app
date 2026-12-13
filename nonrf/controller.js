@@ -28,7 +28,7 @@
  function show(error){
   if(!error||!['TypeError','AbortError'].includes(error.name)||help)return;
   if(d.hidden){pendingFailure=error;d.addEventListener('visibilitychange',resume);return;}
-  host=d.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2147483647;background:var(--bg,#151023);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;overflow:auto';
+  host=d.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2147483647;background:var(--bg,#151023);display:flex;align-items:center;justify-content:center;padding:20px;padding-top:max(20px,var(--safe-top,0px),env(safe-area-inset-top));padding-bottom:max(20px,env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto';
   const inner=d.createElement('div');inner.style.cssText='width:100%;max-width:390px;margin:auto';host.append(inner);d.body.append(host);d.body.classList.add('nonrf-help-visible');
   const mine=++generation;
   help=w.ClubConnectionHelp.create(inner,{routeEnabled:true,

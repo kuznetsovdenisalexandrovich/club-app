@@ -6,3 +6,24 @@ test('successful profile cancels deferred failure',()=>{let s=setup();s.d.hidden
 test('HTTP errors do not become network help; visible failures still work',()=>{let s=setup();s.w.ClubNonrf.show({name:'Error',status:403});assert.equal(s.shows,0);s.w.ClubNonrf.show({name:'TypeError'});assert.equal(s.shows,1)});
 test('ordinary fetch remains unchanged with no extra network',async()=>{let s=setup();await s.w.fetch('https://example.test');assert.equal(s.calls,1);assert.equal(s.shows,0)});
 test('inline controller is the tested source',()=>assert(fs.readFileSync('index.html','utf8').includes(source.trim())));
+test('connection help lets a member retry without choosing a region or changing routes',()=>{
+ const html=fs.readFileSync('index.html','utf8');
+ const start=html.indexOf('(function(global){',html.indexOf('/* Connection help after terminal transport failure.'));
+ const code=html.slice(start,html.indexOf('})(window);',start)+'})(window);'.length);
+ const window={};vm.runInNewContext(code,{window});
+ const node=()=>({children:[],dataset:{},querySelectorAll(){return this.children.filter(n=>n.onclick)},setAttribute(){},append(...nodes){this.children.push(...nodes)},appendChild(n){this.append(n)},replaceChildren(...nodes){this.children=nodes}});
+ const host={...node(),ownerDocument:{createElement:node,visibilityState:'visible'}};
+ let reloads=0,rf=0,relay=0;
+ const panel=window.ClubConnectionHelp.create(host,{reload:()=>reloads++,onRF:()=>rf++,routeEnabled:true,onNonRF:()=>relay++});
+ panel.show('network');
+ const box=host.children[0],primary=()=>box.children.find(el=>el.className==='ch-primary');
+ assert.equal(primary().textContent,'Обновить страницу');
+ assert.deepEqual([reloads,rf,relay],[0,0,0]);primary().onclick();
+ assert.deepEqual([reloads,rf,relay],[1,0,0]);
+ panel.close();panel.show('network');
+ box.children.find(el=>el.textContent==='Я из РФ').onclick();
+ assert.equal(rf,1);assert.equal(primary().textContent,'Обновить страницу');
+ box.children.find(el=>el.textContent==='Назад').onclick();
+ box.children.find(el=>el.textContent==='Я не из РФ').onclick();
+ assert.equal(relay,1);
+});

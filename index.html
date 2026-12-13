@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v846 -->
+<!-- FILE_VERSION: index-v847 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v846';
+window.CLUB_BUILD_ID = 'app-v847';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10754,14 +10754,15 @@ html[data-lite] .mp-premium-entry::before{animation:none}
 .connection-help .ch-eyebrow{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ch-muted,#bcb3cc);margin-bottom:20px}
 .connection-help h1{font-size:27px;line-height:1.16;font-weight:650;letter-spacing:-.7px;margin:0 0 16px}
 .connection-help p{margin:0 0 24px;color:var(--ch-muted,#bcb3cc);font-size:15px;line-height:1.55}
-.connection-help button{display:block;width:100%;min-height:50px;border-radius:15px;padding:12px 14px;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;margin:10px 0 0;border:1px solid transparent}
-.connection-help .ch-primary{background:linear-gradient(110deg,#9471be,#ba96cf);color:#fff}
+.connection-help button{display:block;width:100%;min-height:50px;border-radius:15px;padding:12px 14px;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;margin:15px 0 0;border:1px solid transparent}
+.connection-help .ch-primary{background:linear-gradient(120deg,#ff9c5e,#ed652d);color:#30201a;border-color:#ffbc9780;box-shadow:inset 0 1px 0 #ffffff66,0 6px 18px #ee733226}
+.connection-help .ch-alt{margin:22px 0 16px}
 .connection-help .ch-secondary{background:transparent;border-color:var(--ch-border,rgba(210,192,248,.18));color:var(--ch-text,#f7f3ff)}
-.connection-help button:focus-visible{outline:2px solid #d5aaff;outline-offset:3px}
+.connection-help button:focus-visible{outline:2px solid var(--ch-focus,#ffb47c);outline-offset:3px}
 .connection-help button:disabled{opacity:.55;cursor:default}
 .connection-help .ch-status{margin:18px 0 0;font-size:13px}
 
-html[data-theme=light] .connection-help{--ch-panel:#f5eee7;--ch-text:#302b35;--ch-muted:#716b76;--ch-border:#d8cedd}
+html[data-theme=light] .connection-help{--ch-focus:#a63f06;--ch-panel:#f5eee7;--ch-text:#302b35;--ch-muted:#716b76;--ch-border:#d8cedd}
 .nonrf-help-visible #club-app-rescue{display:none!important}
 .nonrf-content-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px 16px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto;background:var(--bg,#151023)}
 .nonrf-content-overlay .connection-help{max-width:420px;margin:auto}
@@ -17335,7 +17336,7 @@ const API_URL = API_PROD;
    подтверждения личности; бесплатный каталог остаётся доступен гостям */
 /* BEGIN_NONRF_ROUTE_V1: dormant until explicit user choice */
 window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.railway.app","publicConfig":"AEoBABAEeA4OEwC2/gQ03kRsxSOEMxLSIiS1s1PGOfGi+Ss1si+uD4e2bGaUtFqL4KcPY1ex+FvtqnRepf8J/a10VzH2PgAEAAEAAQ==","version":1};
-/* Dormant connection-help UI. No import from production index.html.
+/* Connection help after terminal transport failure.
  * Host supplies existing rescue/video and encrypted-route actions. No fetching,
  * storage, polling, location detection or automatic retries in this component.
  */
@@ -17357,16 +17358,21 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
    catch(error){if(!closed&&mine===generation){status.textContent='Не получилось. Можно обновить страницу или попробовать позже.';busy=false;box.querySelectorAll('button').forEach(b=>b.disabled=false);}}
    // Do not automatically replay an ambiguous action. Reload is always explicit.
   }
+  function reloadButton(){
+   button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
+  }
   function support(russian){
    render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если средство для изменения IP-адреса включено — выключите его. Если выключено — попробуйте включить. Затем обновите страницу.':'Попробуйте средство для изменения IP-адреса или получите видео в боте.');
-   button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
+   reloadButton();
    if(typeof options.onVideo==='function')button(options.videoLabel||'Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
    button('Назад',choice,true);
   }
   function choice(){
    if(busy||closed)return;
-   render('Не можем подключиться к серверам','Вы сейчас в России? Подскажем, как продолжить.');
-   button('Я из РФ',()=>{options.onRF?.();support(true)});
+   box.replaceChildren(node('h1','Пока не удалось подключиться'));
+   reloadButton();
+   box.append(node('p','Если обновление не помогло, выбери, откуда заходишь.','ch-alt'));
+   button('Я из РФ',()=>{options.onRF?.();support(true)},true);
    button('Я не из РФ',()=>{
     // The host must check its authoritative kill switch again before forwarding.
     if(options.routeEnabled===true&&typeof options.onNonRF==='function')once(options.onNonRF,'Подключаемся…');
@@ -17416,7 +17422,7 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
  function show(error){
   if(!error||!['TypeError','AbortError'].includes(error.name)||help)return;
   if(d.hidden){pendingFailure=error;d.addEventListener('visibilitychange',resume);return;}
-  host=d.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2147483647;background:var(--bg,#151023);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;overflow:auto';
+  host=d.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2147483647;background:var(--bg,#151023);display:flex;align-items:center;justify-content:center;padding:20px;padding-top:max(20px,var(--safe-top,0px),env(safe-area-inset-top));padding-bottom:max(20px,env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto';
   const inner=d.createElement('div');inner.style.cssText='width:100%;max-width:390px;margin:auto';host.append(inner);d.body.append(host);d.body.classList.add('nonrf-help-visible');
   const mine=++generation;
   help=w.ClubConnectionHelp.create(inner,{routeEnabled:true,
@@ -17588,22 +17594,26 @@ function createRFParallelTransport(config){
     }
     finally{done=true;clearTimeout(timer);if(parent)parent.removeEventListener('abort',abort);}
   }
-  const healthPending=[null,null],healthDetails=[null,null];
-  function readiness(index){
+  const healthPending=[null,null];
+  async function probeReplicaReadiness(index,signal){
+    let r;
+    try{
+      r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal});
+      if(!r.ok)return {phase:'readiness_http',http:r.status};
+      const d=await r.json();
+      if(d?.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq))return {node:d};
+      return {phase:'readiness_unready',http:r.status};
+    }catch(e){
+      return {phase:e?.name==='AbortError'?'readiness_timeout':r?'readiness_decode':'readiness_network',http:r?.status||0};
+    }
+  }
+  function sharedProbe(index){
     if(healthPending[index])return healthPending[index];
-    healthPending[index]=(async()=>{
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
-      try{
-        const r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal:controller.signal});
-        if(!r.ok){healthDetails[index]={phase:'readiness_http',http:r.status};return null;}
-        let d;try{d=await r.json();}catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_decode',http:r.status};return null;}
-        healthDetails[index]={phase:'readiness_unready',http:r.status};
-        return d.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq) ? d : null;
-      }catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_network',http:0};return null;}
-      finally{clearTimeout(timer);}
-    })().finally(()=>{healthPending[index]=null;});
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+    healthPending[index]=probeReplicaReadiness(index,controller.signal).finally(()=>{clearTimeout(timer);healthPending[index]=null;});
     return healthPending[index];
   }
+  async function readiness(index){return (await sharedProbe(index)).node||null;}
   function remember(response,index){
     const seq=Number(response.headers.get('x-rf-own-seq'));
     if(index===1 && Number.isSafeInteger(seq)&&seq>=0){returnBarrier=Math.max(returnBarrier,seq);persist();}
@@ -17655,9 +17665,19 @@ function createRFParallelTransport(config){
       const startOther=async()=>{
         if(otherStarted||finished)return;otherStarted=true;
         fact(target,'readiness');
-        const ready=await readiness(target);
+        let result=await sharedProbe(target);
         if(finished)return;
-        if(!ready&&healthDetails[target])fact(target,healthDetails[target].phase,healthDetails[target].http);
+        // A shared probe can already be near its deadline. Only a read-only
+        // profile bootstrap gets one fresh probe on its remaining read budget.
+        // The first completed read, cancellation or deadline stops it too.
+        if(result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me'){
+          fact(target,result.phase,result.http);
+          fact(target,'readiness');
+          result=await probeReplicaReadiness(target,controller.signal);
+          if(finished)return;
+        }
+        const ready=result.node;
+        if(!ready)fact(target,result.phase,result.http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
         send(target);

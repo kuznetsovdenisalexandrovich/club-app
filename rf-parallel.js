@@ -46,22 +46,26 @@ function createRFParallelTransport(config){
     }
     finally{done=true;clearTimeout(timer);if(parent)parent.removeEventListener('abort',abort);}
   }
-  const healthPending=[null,null],healthDetails=[null,null];
-  function readiness(index){
+  const healthPending=[null,null];
+  async function probeReplicaReadiness(index,signal){
+    let r;
+    try{
+      r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal});
+      if(!r.ok)return {phase:'readiness_http',http:r.status};
+      const d=await r.json();
+      if(d?.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq))return {node:d};
+      return {phase:'readiness_unready',http:r.status};
+    }catch(e){
+      return {phase:e?.name==='AbortError'?'readiness_timeout':r?'readiness_decode':'readiness_network',http:r?.status||0};
+    }
+  }
+  function sharedProbe(index){
     if(healthPending[index])return healthPending[index];
-    healthPending[index]=(async()=>{
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
-      try{
-        const r=await fetcher(endpoints[index]+'/rf/readiness',{cache:'no-store',redirect:'error',signal:controller.signal});
-        if(!r.ok){healthDetails[index]={phase:'readiness_http',http:r.status};return null;}
-        let d;try{d=await r.json();}catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_decode',http:r.status};return null;}
-        healthDetails[index]={phase:'readiness_unready',http:r.status};
-        return d.protocol===2 && d.ready===true && d.node===['selectel','timeweb'][index] && Number.isSafeInteger(d.own_seq) && Number.isSafeInteger(d.peer_seq) ? d : null;
-      }catch(e){healthDetails[index]={phase:e?.name==='AbortError'?'readiness_timeout':'readiness_network',http:0};return null;}
-      finally{clearTimeout(timer);}
-    })().finally(()=>{healthPending[index]=null;});
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+    healthPending[index]=probeReplicaReadiness(index,controller.signal).finally(()=>{clearTimeout(timer);healthPending[index]=null;});
     return healthPending[index];
   }
+  async function readiness(index){return (await sharedProbe(index)).node||null;}
   function remember(response,index){
     const seq=Number(response.headers.get('x-rf-own-seq'));
     if(index===1 && Number.isSafeInteger(seq)&&seq>=0){returnBarrier=Math.max(returnBarrier,seq);persist();}
@@ -113,9 +117,19 @@ function createRFParallelTransport(config){
       const startOther=async()=>{
         if(otherStarted||finished)return;otherStarted=true;
         fact(target,'readiness');
-        const ready=await readiness(target);
+        let result=await sharedProbe(target);
         if(finished)return;
-        if(!ready&&healthDetails[target])fact(target,healthDetails[target].phase,healthDetails[target].http);
+        // A shared probe can already be near its deadline. Only a read-only
+        // profile bootstrap gets one fresh probe on its remaining read budget.
+        // The first completed read, cancellation or deadline stops it too.
+        if(result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me'){
+          fact(target,result.phase,result.http);
+          fact(target,'readiness');
+          result=await probeReplicaReadiness(target,controller.signal);
+          if(finished)return;
+        }
+        const ready=result.node;
+        if(!ready)fact(target,result.phase,result.http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
         send(target);
