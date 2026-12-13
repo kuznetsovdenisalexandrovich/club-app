@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v854 -->
+<!-- FILE_VERSION: index-v855 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v854';
+window.CLUB_BUILD_ID = 'app-v855';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -9511,14 +9511,20 @@ body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z
 /* ФОН НЕПРОЗРАЧНЫЙ. `--card` в тёмной теме полупрозрачен (rgba) — обычным
    карточкам это идёт, они лежат на фоне страницы. Но наш блок абсолютный и
    рисуется ПОВЕРХ, поэтому сквозь него просвечивало содержимое ленты */
-#live-host{position:absolute;z-index:640;border-radius:18px;overflow:hidden;
+#live-host{position:absolute;z-index:40;border-radius:18px;overflow:hidden;
   background:var(--bg2,#fff);border:1px solid var(--border,transparent);
   box-shadow:0 10px 30px rgba(0,0,0,.18)}
+#live-slot{margin-block:14px;scroll-margin-bottom:calc(114px + env(safe-area-inset-bottom))}
+#live-host .live-bar,#live-host .live-react-row,#live-host .live-actions{gap:14px}
+#live-host .live-actions{padding-top:14px}
+#live-host .live-reacts{padding-top:12px}
+#live-host #live-practice-btn{color:var(--text);background:var(--card2)}
+#live-host .live-btn{scroll-margin-bottom:calc(114px + env(safe-area-inset-bottom))}
 #live-host.live-corner{position:fixed;left:auto !important;right:12px;
-  top:auto !important;bottom:calc(var(--tabbar-h, 72px) + 12px);
+  top:auto !important;bottom:calc(var(--live-tab-height, 94px) + 30px + env(safe-area-inset-bottom));
   width:190px !important;transition:right .2s ease,bottom .2s ease}
 #live-host.live-corner .live-title{display:none}
-#live-host.live-corner .live-actions{display:none !important}
+#live-host.live-corner :is(.live-actions,.live-reacts,#live-join-feed){display:none !important}
 #live-host.live-corner .live-bar{padding:5px 7px}
 /* Свёрнутый уголок целиком работает как одна кнопка «развернуть» */
 #live-host.live-corner .live-tap-catch{display:block}
@@ -9570,7 +9576,7 @@ body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z
 
 /* ── Полный экран эфира ─────────────────────────────────────────────── */
 #live-full{position:fixed;inset:0;z-index:900;background:var(--bg,#111);
-  display:flex;flex-direction:column}
+  display:none;flex-direction:column}
 .live-full-bar{display:flex;align-items:center;gap:10px;
   padding:calc(max(var(--safe-top, 0px), 8px) + 10px) 14px 10px}
 .live-full-back{background:none;border:none;font-size:22px;line-height:1;
@@ -9639,26 +9645,88 @@ body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z
 .live-chat-msg.from-admin .live-chat-who{color:var(--coral,#e8614a)}
 .live-chat-time{font-size:11px;color:var(--text-faint,#999);margin-left:6px}
 .live-chat-empty{font-size:13px;color:var(--text-faint,#999);text-align:center;padding:18px 0}
-.live-chat-note{font-size:12px;color:var(--text-faint,#999);padding:4px 2px;min-height:18px}
-.live-chat-form{display:flex;gap:8px;align-items:center}
+.live-chat-note{font-size:13px;color:var(--text-dim);line-height:1.45}
+.live-chat-note:empty,#live-reacts-full:empty{display:none}
+.live-chat-form{display:flex;gap:16px;align-items:center}
 .live-chat-input{flex:1;min-width:0;padding:12px 14px;border-radius:14px;
-  border:1px solid var(--border,#ddd);background:var(--card2,#fff);
-  color:var(--text,#222);font-size:14px;font-family:inherit}
-.live-chat-send{width:46px;height:46px;border:none;border-radius:14px;flex-shrink:0;
-  background:linear-gradient(135deg,var(--lav,#9b8cf2),var(--coral,#e8614a));
-  color:#fff;font-size:19px;cursor:pointer}
-/* Live viewport: preserve a usable history and composer beside wide video. */
+  border:1px solid var(--border);background:var(--card2);color:var(--text);font:16px/1.3 var(--body, sans-serif)}
+.live-chat-send{display:grid;place-items:center;width:46px;height:46px;border:none;border-radius:14px;flex-shrink:0;
+  background:var(--warm);color:#241508;cursor:pointer}
+.live-chat-send:disabled{opacity:.55}
+#live-full :is(button,input):focus-visible,#live-gate button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+/* Lay out video and chat in the space left by the actual Telegram header. */
+#live-full,#live-gate,#live-entry-overlay{--live-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px))}
 #live-full{height:100dvh;max-height:var(--tg-viewport-height,100dvh);box-sizing:border-box}
-#live-full-video{max-height:38%;min-height:0;flex-shrink:1}
+#live-full .live-full-bar{flex:none;gap:14px;padding-block:calc(var(--safe-top,0px) + 16px) 14px}
+html[data-tg-native-back] #live-full .live-full-back{display:none}
+.live-stage{display:flex;flex-direction:column;flex:1;min-height:0}
+#live-full-video{max-height:44%;min-height:0;flex-shrink:1}
+#live-full-frame-ld{inset:0!important;width:100%!important;height:100%!important}
 #live-full-frame{height:100%;max-height:100%;object-fit:contain}
-.live-chat{overflow:hidden;min-width:0}
-.live-chat-msg,.live-vip-pinned-body p{overflow-wrap:anywhere;flex-shrink:0}
-.live-chat-form,.live-chat-note,.live-chat-paywall{flex-shrink:0}
+#live-chat{overflow:auto;overscroll-behavior:contain;min-width:0;gap:16px;padding:14px 16px calc(16px + var(--live-bottom))}
+#live-chat>*:not(.live-chat-list,.live-tools){flex-shrink:0;margin-block:0}
+#live-chat .live-tools{display:flex;flex-direction:column;gap:14px;min-height:0;max-height:54%;overflow:auto;overscroll-behavior:contain;padding:5px;margin:-5px}
+#live-chat .live-tools>*{flex:none;margin:0}
+#live-chat .live-chat-actions{display:flex;gap:14px}
+#live-chat .live-chat-actions>.live-btn{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.35;min-height:44px;font-size:13px;padding:8px;margin:0!important}
+#live-chat .live-chat-actions[hidden],#live-reacts-full:has(.live-react-row:empty){display:none}
+#live-chat .live-chat-list{flex:1 0 64px}
+#live-chat .live-btn-main,#live-host .live-btn-main{background:var(--warm);color:#281609}
+#live-chat #live-full-handout,#live-gate .access-btn,#live-entry-overlay .access-btn,#live-entry-share{color:#a63f06}
+#live-chat #live-full-handout{background:var(--card2);border:1px solid var(--border)}
+[data-theme=dark] :is(#live-chat #live-full-handout,#live-gate .access-btn,#live-entry-overlay .access-btn,#live-entry-share){color:#ffb47c}
+#live-chat #live-vip-pinned{background:var(--card2)}
+#live-chat .live-chat-msg.premium-member{background:var(--card2);border-left-color:var(--warm)}
+#live-chat .live-chat-note{max-height:64px;overflow:auto}
+#live-chat .live-chat-list{min-height:64px;gap:12px}
+#live-chat .live-chat-msg,#live-chat .live-vip-pinned-body p{overflow-wrap:anywhere;flex-shrink:0}
+#live-chat .live-chat-msg.premium-member{min-height:52px;box-sizing:border-box}
+#live-chat .live-chat-avatar{border-color:var(--warm);background:var(--card2)}
+#live-chat .live-react-row{gap:12px}
+#live-chat #live-reacts-full{padding:0}
+#live-question-mode{width:18px;height:18px;accent-color:var(--warm);margin:0}
+#live-gate{box-sizing:border-box;padding:calc(var(--safe-top,0px) + 12px) 14px calc(18px + var(--live-bottom))}
+#live-gate .live-gate-box{box-sizing:border-box;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:16px}
+#live-gate .live-gate-box>*{flex-shrink:0;margin:0!important}
+#live-gate .live-gate-head{display:flex;align-items:center;gap:16px;justify-content:space-between}
+#live-gate .live-gate-title{margin:0;overflow-wrap:anywhere}
+#live-gate .live-gate-close{position:static;flex:none;width:36px;height:36px}
+[data-theme=dark] #live-gate .live-gate-box{background:#110f1e}
+#live-gate .access-btn{min-height:44px}
+#live-entry-overlay{box-sizing:border-box;padding:calc(var(--safe-top,0px) + 16px) 16px calc(var(--live-bottom) + 16px)}
+#live-entry-overlay .center-modal{display:flex;flex-direction:column;gap:16px;max-height:100%;overflow:auto;box-sizing:border-box}
+#live-entry-overlay .center-modal>*{margin:0!important;flex-shrink:0;overflow-wrap:anywhere}
+#live-entry-overlay .center-modal-header{gap:16px}
+#live-entry-overlay .icon-btn{flex-shrink:0}
+#live-entry-overlay .access-btn{min-height:44px;white-space:normal;height:auto}
+#live-entry-share{border:none;background:none;min-height:36px;font-family:inherit}
+#live-entry-overlay button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 @media(min-width:700px) and (min-aspect-ratio:6/5){
- #live-full{flex-direction:row;flex-wrap:wrap;align-content:flex-start}
- #live-full>.live-full-bar{width:100%;flex:0 0 100%;box-sizing:border-box}
- #live-full-video{width:60%;flex:0 0 60%;max-height:calc(100% - 64px);height:calc(100% - 64px);aspect-ratio:auto;align-self:center}
- #live-full>.live-chat{flex:1 1 35%;height:calc(100% - 64px);box-sizing:border-box}
+ .live-stage{flex-direction:row}
+ #live-full-video{width:60%;flex:0 0 60%;max-height:100%;height:100%;aspect-ratio:auto}
+}
+@media(max-height:720px) and (max-width:699px){
+ #live-full:has(.live-chat-actions:not([hidden])) #live-full-video{max-height:32%}
+ #live-chat{gap:12px}
+ #live-chat .live-tools{flex-flow:row wrap;align-items:center;gap:12px}
+ #live-chat .live-chat-actions{flex-basis:100%}
+ #live-chat #live-vip-pinned{padding:7px;min-width:0}
+ #live-chat .live-react-row{gap:10px}
+ #live-chat .live-react{padding:7px 8px}
+ #live-question-label{margin-bottom:4px!important}
+}
+@media(max-height:520px) and (max-width:699px){
+ #live-full-video{max-height:24%}
+ #live-full-video .native-film-fullscreen{top:5px}
+ #live-chat{gap:12px;padding-top:10px}
+ #live-chat .live-chat-list{min-height:34px;flex-basis:34px}
+ .live-stage{overflow:auto}
+ #live-chat{min-height:calc(182px + var(--live-bottom))}
+ #live-chat .live-tools{min-height:54px}
+ #live-chat:has(.live-chat-input:focus) .live-tools{display:none}
+ #live-full-frame-ld{flex-direction:row;gap:12px;padding-right:52px;box-sizing:border-box}
+ #live-full-frame-ld .sp{width:16px;height:16px;margin:0}
+ #live-full .live-full-bar{padding-block:calc(var(--safe-top,0px) + 10px) 10px}
 }
 
 /* ── ЗНАКОМСТВО С КЛУБОМ (ветка Г, 15.09.2026) — префикс nb-, чтобы не пересечься с туром onb- ── */
@@ -16313,21 +16381,22 @@ html[data-lite] .reveal-overlay .reveal-fx{display:none!important}
 
 
 <!-- Точка входа по диплинку на эфир: показывает запись или честное «ничего нет» -->
-<div class="center-modal-overlay" id="live-entry-overlay" onclick="if(event.target===this) closeLiveEntryPopup()">
+<div class="center-modal-overlay" id="live-entry-overlay" role="dialog" aria-modal="true" aria-labelledby="live-entry-title" onclick="if(event.target===this) closeLiveEntryPopup()">
   <div class="center-modal">
     <div class="center-modal-header">
       <div class="center-modal-title" id="live-entry-title">Эфир</div>
-      <button class="icon-btn" onclick="closeLiveEntryPopup()">✕</button>
+      <button class="icon-btn" aria-label="Закрыть" onclick="closeLiveEntryPopup()">✕</button>
     </div>
     <div style="font-size:14px;color:var(--text-dim);line-height:1.5;margin-bottom:14px" id="live-entry-text"></div>
     <div class="live-frame-wrap" id="live-record-wrap" style="display:none;border-radius:14px;overflow:hidden;margin-bottom:12px">
       <iframe id="live-record-frame" allow="autoplay; fullscreen" allowfullscreen frameborder="0"></iframe>
     </div>
+    <button class="lec-link-btn access-btn" id="live-entry-retry" type="button" style="display:none" onclick="openLiveEntry()">Повторить</button>
     <button class="lec-link-btn access-btn" id="live-entry-library-btn" onclick="closeLiveEntryPopup();switchView('library')" data-text="live.none.btn">Открыть библиотеку</button>
     <button class="lec-link-btn access-btn" id="live-entry-remind-btn" style="display:none" onclick="liveRemindMe()" data-text="live.soon.remind">Напомнить за 15 минут</button>
     <button class="lec-link-btn access-btn" id="live-entry-access-btn" style="display:none" onclick="closeLiveEntryPopup();openAccessPage()" data-text="live.guest.btn">Открыть доступ</button>
     <!-- v426 (d64): позвать на эфир или запись своей ссылкой -->
-    <div class="payment-help-link" id="live-entry-share" style="display:none;margin-top:10px" onclick="shareLive()" data-text="live.share_link">Позвать друга по своей ссылке</div>
+    <button type="button" class="payment-help-link" id="live-entry-share" style="display:none;margin-top:10px" onclick="shareLive()" data-text="live.share_link">Позвать друга по своей ссылке</button>
   </div>
 </div>
 <div class="center-modal-overlay" id="vk-access-overlay" onclick="if(event.target===this) document.getElementById('vk-access-overlay').classList.remove('open')">
@@ -18643,7 +18712,11 @@ function appBackLayer(){
   if(dialog?.id==='vp-details'||dialog?.id==='kq-lecture')return {el:dialog,dismiss:()=>dialog.close()};
   if(dialog?.id==='lead-data-consent')return {el:dialog,dismiss:()=>window.closeClubDataConsent?.()};
   if(dialog?.id==='lead-material-dialog')return {el:dialog,dismiss:()=>window.LeadMaterialNavigation?.back()};
-  const explicit={'mp-overlay':()=>window.MemberProfiles.back(),'dgs':()=>dgsBack(),'quiz-share-offer':()=>closeQuizShareOffer(),'quiz-overlay':()=>quizNavigateBack(),'fp-overlay':()=>plCloseFull(),'player-video-overlay':()=>plCloseVideoOptions(),'zoom-overlay':()=>closeCardZoom(),'card-share-sheet':()=>closeCardShareSheet(),'reveal-overlay':()=>closeShowcase()};
+  const explicit={
+    'live-full':()=>liveLayerBack('live-full-video',collapseLiveFull),
+    'live-entry-overlay':()=>liveLayerBack('live-record-wrap',closeLiveEntryPopup),
+    'live-gate':()=>closeLiveGate(),
+    'mp-overlay':()=>window.MemberProfiles.back(),'dgs':()=>dgsBack(),'quiz-share-offer':()=>closeQuizShareOffer(),'quiz-overlay':()=>quizNavigateBack(),'fp-overlay':()=>plCloseFull(),'player-video-overlay':()=>plCloseVideoOptions(),'zoom-overlay':()=>closeCardZoom(),'card-share-sheet':()=>closeCardShareSheet(),'reveal-overlay':()=>closeShowcase()};
   const layers=Array.from(document.querySelectorAll('[id].open,[id].gg-open,#mp-overlay:not([hidden])')).filter(el=>el.offsetWidth&&el.offsetHeight);
   const choices=layers.map((el,i)=>{
     let dismiss=explicit[el.id];
@@ -18753,8 +18826,6 @@ function tgBackHandler(){
     }
     const field = document.getElementById('plan-field');
     if (field && field.classList.contains('show')){ closePlanField(); return; }
-    const live = document.getElementById('live-full');
-    if (live && live.style.display === 'flex'){ collapseLiveFull(); return; }
     const reader = document.getElementById('view-magazine-read');
     if (reader && reader.classList.contains('active')){ closeMagazineReader(); return; }
     if(document.getElementById('view-games')?.classList.contains('active')&&document.getElementById('gg-final-wrap')?.style.display!=='none'){ggBackToList();return;}
@@ -20451,6 +20522,8 @@ let profileFailureReports = 0;
 const profileVisitsStarted=new Set();
 async function loadProfile() {
   if (!telegramId) return;
+  // A restored web session may appear after the public broadcast.
+  if (typeof refreshLiveAccess === 'function') queueMicrotask(refreshLiveAccess);
   // Routes and explicit retries share the current read; no extra startup poll.
   const id=String(telegramId);
   const pending=loadProfile.pending||(loadProfile.pending=new Map());
@@ -21210,6 +21283,7 @@ function guestTourTry(){
 }
 
 function renderDemoBanner(){
+  if (typeof refreshLiveAccess === 'function') refreshLiveAccess();
   if(!isMember){window.ClubAnswers?.clear();window.ClubIntroduction?.render();window.MemberProfiles?.refreshSummary();}
   const guide=document.querySelector('[onclick="openHowToUsePopup()"] .tile-label');
   if(guide)guide.textContent=isMember?'Как пользоваться клубом':isPaused?'Как вернуться в клуб':'Что доступно в демо';
@@ -33940,6 +34014,25 @@ function liveSlotEl(){ return document.getElementById('live-slot'); }
    прокручивается вместе со страницей средствами браузера — пересчитывать
    ничего не надо и дрожания нет. Раньше он был fixed и догонял страницу на
    каждом кадре прокрутки: Denis назвал это «летающим». */
+// Registration and personal answers can change height after the player
+// is mounted. Follow layout only while broadcasting, never move the iframe.
+let liveLayoutObserver=null;
+function watchLiveLayout(active){
+  if (!active){
+    liveLayoutObserver?.disconnect();
+    liveLayoutObserver=null;
+    return;
+  }
+  if (liveLayoutObserver || typeof ResizeObserver !== 'function') return;
+  const slot = liveSlotEl();
+  liveLayoutObserver = new ResizeObserver(positionLiveHost);
+  liveLayoutObserver.observe(liveHostEl());
+  liveLayoutObserver.observe(slot.parentElement);
+  const tabs=document.getElementById('tabbar');
+  if (tabs) liveLayoutObserver.observe(tabs);
+  for(let prev=slot.previousElementSibling;prev;prev=prev.previousElementSibling)
+    liveLayoutObserver.observe(prev);
+}
 function positionLiveHost(){
   const host = liveHostEl(), slot = liveSlotEl();
   if (!host || !slot || host.style.display === 'none') return;
@@ -33956,6 +34049,8 @@ function positionLiveHost(){
   const corner = !portalActive || scrolledPast;
 
   if (corner){
+    const tabs=document.getElementById('tabbar');
+    if (tabs) host.style.setProperty('--live-tab-height', tabs.offsetHeight+'px');
     host.classList.add('live-corner');
     host.style.left = ''; host.style.top = ''; host.style.width = '';
     return;
@@ -33976,10 +34071,11 @@ function syncLiveSlotHeight(){
   const host = liveHostEl(), slot = liveSlotEl();
   if (!host || !slot) return;
   if (host.style.display === 'none'){ slot.style.height = ''; return; }
+  if (host.classList.contains('live-corner')) return;
   // В уголке место в ленте всё равно держим: иначе при прокрутке вверх-вниз
   // содержимое прыгало бы туда-сюда
   const h = host.offsetHeight;
-  if (h) slot.style.height = h + 'px';
+  if (h && slot.style.height!==h+'px') slot.style.height = h + 'px';
 }
 
 /* Тап по видео в свёрнутом виде разворачивает. В ленте плеер живёт своей
@@ -34110,8 +34206,9 @@ function giftCelebrate(m){
 function renderLiveVipQuestions(questions){
   const list=document.getElementById('live-chat-list');if(!list)return;
   let host=document.getElementById('live-vip-pinned');
-  if(!host){host=document.createElement('details');host.id='live-vip-pinned';host.open=true;list.before(host);}
+  if(!host)return;
   const signature=JSON.stringify(questions);if(host.dataset.signature===signature)return;
+  if(host.hidden&&questions.length)host.open=window.innerHeight>=800&&window.innerWidth>=1000;
   host.dataset.signature=signature;host.hidden=!questions.length;host.replaceChildren();
   if(!questions.length)return;
   const summary=document.createElement('summary');summary.innerHTML='<a class="vp-info-link" href="#view-premium" data-vp-info>VIP</a>-вопросы · '+questions.length;host.append(summary);
@@ -34132,7 +34229,7 @@ async function pollLiveChat(){
     if(generation!==chatGeneration)return;
     if (d && d.found){
       const sid=Number(d.session_id||0);
-      if(chatSessionId && sid && chatSessionId!==sid){chatLastId=0;chatMessages.clear();}
+      if(chatSessionId && sid && chatSessionId!==sid){chatLastId=0;chatMessages.clear();liveChatOwner(sid);}
       chatSessionId=sid;
       renderChatMessages(d.messages||[], true);
       chatLastId=Math.max(chatLastId,Number(d.last_id)||0);
@@ -34146,8 +34243,9 @@ async function pollLiveChat(){
         // Гость эфир СМОТРИТ (пока бесплатная часть открыта), но не пишет:
         // чат — это то, за что платят, и объявляем это заранее
         form.style.display = 'none';
-        wall.style.display = 'flex';
-        note.textContent = t('live.chat.guest');
+        const pending = liveViewerRole() === 'pending';
+        wall.style.display = pending ? 'none' : 'flex';
+        note.textContent = pending ? '' : t('live.chat.guest');
       } else if (!d.chat_open){
         note.textContent = t('live.chat.closed');
         form.style.display = 'none';
@@ -34155,18 +34253,21 @@ async function pollLiveChat(){
       } else {
         form.style.display = 'flex';
         wall.style.display = 'none';
-        note.textContent = d.slow_sec ? tf('live.chat.slow', { n: d.slow_sec }) : '';
+        note.textContent = chatSending?'Отправляю…':liveChatNotice||(d.slow_sec ? tf('live.chat.slow', { n: d.slow_sec }) : '');
       }
     }
     else {
       const note=document.getElementById('live-chat-note');
       if(note)note.textContent='Эфир завершён';
+      renderLiveVipQuestions([]);
+      document.getElementById('live-question-label').hidden=true;
+      document.getElementById('live-chat-paywall').style.display='none';
       const form=document.getElementById('live-chat-form');if(form)form.style.display='none';
     }
   } catch (e) {
     if(generation===chatGeneration){
       const note=document.getElementById('live-chat-note');
-      if(note)note.textContent='Чат переподключается. Сообщения сохранены.';
+      if(note&&!chatSending)note.textContent=liveChatNotice||'Чат переподключается…';
     }
   } finally {
     clearTimeout(deadline);
@@ -34194,6 +34295,7 @@ function openLiveGate(reason){
   document.getElementById('live-gate-second').textContent =
     t(liveGateReason === 'free_end' ? 'live.gate.end_second' : 'live.gate.chat_second');
   box.style.display = 'flex';
+  box.classList.add('open');appSyncNavigation();
   /* ⚠️ СТРОКОЙ, А НЕ ОБЪЕКТОМ — тот же класс ошибки, что был у payment_stuck.
      Поле `ref` на сервере объявлено строкой, объект отбивается кодом 422, и
      событие не доезжает ВООБЩЕ. Отказ молчаливый: `fetch` внутри track()
@@ -34204,7 +34306,15 @@ function openLiveGate(reason){
 
 function closeLiveGate(){
   var box = document.getElementById('live-gate');
-  if (box) box.style.display = 'none';
+  if(box){box.style.display='none';box.classList.remove('open');appSyncNavigation();}
+}
+
+function liveLayerBack(id,leave){
+  const surface=document.getElementById(id);
+  if(surface&&(surface.classList.contains('club-video-expanded')||document.fullscreenElement===surface||surface.contains(document.fullscreenElement))){
+    closeClubVideoFullscreen(surface);return;
+  }
+  leave();
 }
 
 /* Здесь эфир свернуть ПРИДЁТСЯ: оплата открывается своим экраном, и оставлять
@@ -34227,10 +34337,37 @@ function liveGateSecond(){
   }
 }
 
+let liveDraftOwner='', liveChatNotice='';
+function liveChatLock(busy){
+  document.getElementById('live-chat-input').readOnly=busy;
+  document.getElementById('live-chat-send').disabled=busy;
+  document.getElementById('live-question-mode').disabled=busy;
+}
+function liveChatOwner(id){
+  const key=String(telegramId||'')+'|'+String(id||'');
+  if(key===liveDraftOwner)return;
+  liveDraftOwner=key;
+  liveChatNotice='';
+  chatSending=false;
+  document.getElementById('live-chat-input').value='';
+  document.getElementById('live-question-mode').checked=false;
+  liveChatLock(false);
+}
 function startLiveChat(){
   stopLiveChat();
   chatLastId = 0;
-  chatSessionId = 0;
+  chatSessionId = Number(liveNow?.session_id||0);
+  document.getElementById('live-chat').scrollTop=0;
+  document.querySelector('#live-chat .live-tools').scrollTop=0;
+  liveChatOwner(chatSessionId||liveNow?.live_event_id);
+  renderLiveVipQuestions([]);
+  document.getElementById('live-chat-form').style.display='none';
+  document.getElementById('live-chat-paywall').style.display='none';
+  document.getElementById('live-question-label').hidden=true;
+  document.getElementById('live-chat-note').textContent='';
+  document.getElementById('live-chat-input').oninput=()=>{
+    if(liveChatNotice){liveChatNotice='';document.getElementById('live-chat-note').textContent='';}
+  };
   renderChatMessages([], true);
   pollLiveChat();
   clearInterval(chatTimer);
@@ -34246,38 +34383,44 @@ function stopLiveChat(){
 }
 
 async function sendLiveChat(){
-  if (chatSending) return;
-  const input = document.getElementById('live-chat-input');
-  const text = (input.value || '').trim();
-  if (!text) return;
-  if (!telegramId){
-    document.getElementById('live-chat-note').textContent = t('live.chat.needlogin');
-    return;
-  }
-  chatSending = true;
-  const generation=chatGeneration;
-  input.value = '';
-  try {
-    const r = await fetch(`${API_URL}/live/chat`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify({ telegram_id: telegramId, text, question: !!document.getElementById('live-question-mode')?.checked })
+  const form=document.getElementById('live-chat-form');
+  if(chatSending||!isMember||form.style.display==='none')return;
+  const input=document.getElementById('live-chat-input'), raw=input.value, text=raw.trim();
+  if(!text)return;
+  const note=document.getElementById('live-chat-note');
+  if(!telegramId){note.textContent=t('live.chat.needlogin');return;}
+  const generation=chatGeneration,controller=new AbortController(),owner=telegramId;
+  const mode=document.getElementById('live-question-mode');
+  const current=()=>chatSending===controller&&owner===telegramId;
+  chatSending=controller;
+  liveChatNotice='';
+  liveChatLock(true);
+  note.textContent='Отправляю…';
+  // Keep the draft in the input until acknowledgement. Never replay a POST.
+  const deadline=setTimeout(()=>controller.abort(),12000);
+  try{
+    const r=await fetch(API_URL+'/live/chat',{
+      method:'POST',headers:{'Content-Type':'application/json',...sessionHeaders()},signal:controller.signal,
+      body:JSON.stringify({telegram_id:owner,text,question:!!mode.checked})
     });
-    const d = await r.json();
+    const d=await r.json();
+    if(!current())return;
+    if(!r.ok||!d?.ok){liveChatNotice=d?.error||t('live.chat.failed');return;}
+    if(input.value===raw){input.value='';mode.checked=false;}
     if(generation!==chatGeneration)return;
-    if (!r.ok || !d.ok){
-      document.getElementById('live-chat-note').textContent = d.error || t('live.chat.failed');
-      input.value = text;   // возвращаем текст, чтобы не набирать заново
-    } else {
-      document.getElementById('live-chat-note').textContent = '';
-      // Invalidate an older snapshot before displaying the confirmed reply.
-      ++chatGeneration;if(chatRequest)chatRequest.abort();chatRequest=null;
-      if(d.message)renderChatMessages([d.message],false);
-      pollLiveChat();
+    ++chatGeneration;if(chatRequest)chatRequest.abort();chatRequest=null;
+    if(d.message)renderChatMessages([d.message],false);
+    pollLiveChat();
+  }catch(e){
+    if(current())liveChatNotice='Проверь чат перед повторной отправкой. Текст сохранён.';
+  }finally{
+    clearTimeout(deadline);
+    if(current()){
+      chatSending=false;
+      liveChatLock(false);
+      if(form.style.display!=='none')note.textContent=liveChatNotice;
     }
-  } catch (e) {
-    if(generation===chatGeneration){document.getElementById('live-chat-note').textContent = t('live.chat.offline');
-    input.value = text;}
-  } finally { chatSending = false; }
+  }
 }
 
 /* Плеер иногда падает прямо посреди эфира */
@@ -34285,9 +34428,12 @@ function reloadLivePlayer(){
   if (liveFullOpen){
     const ff = document.getElementById('live-full-frame');
     const url = livePlayPageUrl();
-    if (ff && url){
+    if (ff && url && !liveNow?.video_stopped){
       ff.removeAttribute('src');
-      setTimeout(function(){ ff.src = url + (url.includes('?') ? '&' : '?') + 'r=' + Date.now(); }, 60);
+      setTimeout(function(){
+        if (liveFullOpen && !liveNow?.video_stopped && livePlayPageUrl() === url && !ff.hasAttribute('src'))
+          ff.src = url + '?r=' + Date.now();
+      }, 60);
     }
     return;
   }
@@ -34296,6 +34442,31 @@ function reloadLivePlayer(){
     f.removeAttribute('src');
     liveIframeSrc = '';          // иначе renderLiveBlock решит, что адрес не менялся
     setTimeout(renderLiveBlock, 60);
+  }
+}
+
+function syncLiveFullMedia(){
+  const video = document.getElementById('live-full-video');
+  const frame = document.getElementById('live-full-frame');
+  const badge = document.getElementById('live-full-badge');
+  const stopped = !!liveNow?.video_stopped;
+  const onAir = !stopped && liveNow?.started && !liveNoPicture();
+  document.getElementById('live-full-title').textContent = liveNow?.title || t('live.title.default');
+  badge.textContent = stopped ? (liveNow.practice_on ? 'Практика' : 'Занятие продолжается')
+    : t(onAir ? 'live.badge.on' : 'live.badge.soon');
+  badge.classList.toggle('live-badge-soon', !onAir);
+  video.style.display = stopped ? 'none' : '';
+  if (stopped){
+    closeClubVideoFullscreen(video);
+    frame.removeAttribute('src');
+    frameLoaderHide(frame);
+    return;
+  }
+  const url = livePlayPageUrl();
+  // При возобновлении вернуть видео, не перезапускать при очередном опросе.
+  if (url && (frame.getAttribute('src') || '').split('?')[0] !== url){
+    frame.src = url;
+    frameLoader(frame,'live.loading');
   }
 }
 
@@ -34317,46 +34488,42 @@ function expandLiveFull(){
       ? 'autoplay; fullscreen; clipboard-write'
       : 'autoplay; fullscreen; picture-in-picture; clipboard-write');
   }
-  document.getElementById('live-full-title').textContent =
-    (liveNow && liveNow.title) || t('live.title.default');
-  const badge = document.getElementById('live-full-badge');
-  const onAirF = !!(liveNow && liveNow.started) && !liveNoPicture();
-  badge.textContent = onAirF ? t('live.badge.on') : t('live.badge.soon');
-  badge.classList.toggle('live-badge-soon', !onAirF);
   liveSeenSession = (liveNow && liveNow.session_id) || 'x';
   syncLivePractice();
-  document.getElementById('live-full').style.display = 'flex';
-  document.getElementById('live-full-video').style.display=liveNow?.video_stopped?'none':'';
-  if(url&&!liveNow?.video_stopped){document.getElementById('live-full-frame').src=url;frameLoader(document.getElementById('live-full-frame'),'live.loading');}else{document.getElementById('live-full-frame').removeAttribute('src');frameLoaderHide(document.getElementById('live-full-frame'));}
+  document.getElementById('live-full').style.display='flex';
+  document.getElementById('live-full').classList.add('open');
+  syncLiveFullMedia();
   startLiveChat();
   // Маленький плеер на это время замолкает — два потока разом не нужны
   const host = liveHostEl();
   if (host) host.style.display = 'none';
-  const f = document.getElementById('live-frame');
-  if (f) { liveIframeSrc = ''; f.removeAttribute('src'); }
-  if (window.Telegram?.WebApp?.BackButton) {
-    try { window.Telegram.WebApp.BackButton.show(); } catch (e) {}
-  }
+  stopLivePreview();
+  appSyncNavigation();
   renderLevelCard();   // бар и значок налезали на шапку эфира — прячем на время
 }
 
 function collapseLiveFull(){
   removeClubVideoFullscreen(document.getElementById('live-full-video'));
   liveFullOpen = false;
+  liveHandoutJob?.abort();
+  liveHandoutJob=null;
+  document.getElementById('live-full-handout').disabled=false;
   renderLevelCard();   // вернуть бар
   stopLiveChat();
-  document.getElementById('live-full').style.display = 'none';
+  document.getElementById('live-full').style.display='none';
+  document.getElementById('live-full').classList.remove('open');
   const ff = document.getElementById('live-full-frame');
   if (ff) ff.removeAttribute('src');   // иначе звук продолжит идти из закрытой страницы
   frameLoaderHide(ff);
   renderLiveBlock();                   // вернёт маленький плеер и его адрес
-  // Имя активного экрана берём из разметки: отдельной переменной под него в
-  // аппе нет, а выдумывать её ради одной строки не стоит
-  const active = document.querySelector('.view.active');
-  const name = active ? active.id.replace(/^view-/, '') : 'portal';
-  if (typeof syncTgBackButton === 'function') {
-    try { syncTgBackButton(name); } catch (e) {}
-  }
+  appSyncNavigation();
+}
+
+function stopLivePreview(){
+  const frame=document.getElementById('live-frame');
+  if (frame?.hasAttribute('src')) frame.removeAttribute('src');
+  liveIframeSrc='';
+  frameLoaderHide(frame);
 }
 
 function dismissLive(){
@@ -34400,37 +34567,39 @@ function syncLivePractice(){
       b.textContent = t('live.practice');
     }
   });
+  const actions=document.querySelector('#live-chat .live-chat-actions');
+  if(actions)actions.hidden=Array.from(actions.children).every(el=>el.style.display==='none');
 }
 
 /* ── Раздаточный файл эфира ──────────────────────────────────────────────
    Кнопку видят ВСЕ, файл получают только участники. Проверка живёт на
    сервере: показывать кнопку по своему `isMember` и на этом успокоиться —
    значит отдать файл каждому, кто откроет инструменты разработчика. */
+let liveHandoutJob=null;
 function syncLiveHandout(){
   const b = document.getElementById('live-full-handout');
   if (!b) return;
   const has = !!(liveNow && liveNow.handout);
   b.style.display = has ? 'flex' : 'none';
-  if (has) b.textContent = liveNow.handout_name || 'Скачать майндкарту';
+  if (has&&!liveHandoutJob) b.textContent = liveNow.handout_name || 'Скачать майндкарту';
 }
 
 async function openLiveHandout(){
   if (!isMember){ if (typeof openPaywall === 'function') openPaywall(); return; }
   const b = document.getElementById('live-full-handout');
-  const label = b ? b.textContent : '';
-  if (b) b.textContent = 'Готовлю файл…';
+  if(liveHandoutJob||!liveFullOpen||!liveNow?.handout)return;
+  const job=liveHandoutJob=new AbortController(),sid=liveNow.session_id,owner=telegramId;
+  const current=()=>liveFullOpen&&job===liveHandoutJob&&sid===liveNow?.session_id&&owner===telegramId&&liveNow?.handout;
+  const timeout=setTimeout(()=>job.abort(),15000);
+  b.disabled=true;b.textContent='Готовлю файл…';
   try {
-    const r = await fetch(`${API_URL}/live/handout?telegram_id=${encodeURIComponent(telegramId || '')}`);
-    if (r.status === 402){                       // сервер говорит «не участник»
-      if (typeof openPaywall === 'function') openPaywall();
-      return;
-    }
-    if (!r.ok) throw new Error('сервер ответил ' + r.status);
-    /* ⚠️ СКАЧИВАЕМ ЧЕРЕЗ BLOB, А НЕ ССЫЛКОЙ. Внутри Telegram и ВК окно живёт
-       в webview: обычный переход по адресу открыл бы файл поверх приложения
-       или не открыл вовсе. Blob сохраняется как файл и возвращает человека
-       туда же, где он был. */
-    const blob = await r.blob();
+    const r=await fetch(API_URL+'/live/handout?telegram_id='+encodeURIComponent(owner||''),{headers:sessionHeaders(),signal:job.signal});
+    if(!current())return;
+    if(r.status===402){openPaywall();return;}
+    if(!r.ok)throw Error('handout');
+    const blob=await r.blob();
+    if(await blob.slice(0,5).text()!=='%PDF-')throw Error('handout format');
+    if(!current())return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -34440,9 +34609,10 @@ async function openLiveHandout(){
     a.remove();
     setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
   } catch(e){
-    if (typeof showToast === 'function') showToast('Не получилось скачать: ' + (e && e.message || e));
+    if(current())showToast('Не удалось скачать файл. Попробуй ещё раз.');
   } finally {
-    if (b && label) b.textContent = label;
+    clearTimeout(timeout);
+    if(job===liveHandoutJob){liveHandoutJob=null;b.disabled=false;syncLiveHandout();}
   }
 }
 
@@ -34672,8 +34842,24 @@ async function markLiveEnter(){
   }
 }
 
+// /schedule/now may arrive before the first profile. Show the public video
+// immediately, but never offer membership on the basis of the initial false.
+let liveRenderedRole = '';
+function liveViewerRole(){
+  return isMember ? 'member' : telegramId && profileReadyResolve ? 'pending' : 'guest';
+}
+function refreshLiveAccess(){
+  if (!liveNow?.is_live || liveRenderedRole === liveViewerRole()) return;
+  if (isMember){
+    if (document.getElementById('live-gate')?.classList.contains('open')) closeLiveGate();
+    document.getElementById('live-chat-paywall').style.display = 'none';
+  }
+  renderLiveBlock();
+}
+profileReady.then(refreshLiveAccess);
 function syncLiveJoinButtons(){
-  const guestLive = !!(liveNow && liveNow.found && liveNow.is_live && !isMember);
+  liveRenderedRole = liveViewerRole();
+  const guestLive = !!(liveNow && liveNow.found && liveNow.is_live && liveRenderedRole === 'guest');
   const ended = guestLive && liveNow.free_open === false;
   for (const id of ['live-join-feed','live-join-full']){
     const el=document.getElementById(id);
@@ -34700,8 +34886,7 @@ function renderLiveBlock(){
     // сворачиваем (collapseLiveFull сам позовёт нас снова уже без экрана)
     if (liveNow && liveNow.free_open === false && !isMember){ collapseLiveFull(); return; }
     syncLivePractice();
-    const stopped=!!liveNow?.video_stopped;document.getElementById('live-full-video').style.display=stopped?'none':'';
-    if(stopped){document.getElementById('live-full-frame').removeAttribute('src');frameLoaderHide(document.getElementById('live-full-frame'));document.getElementById('live-full-badge').textContent=liveNow.practice_on?'Практика':'Занятие продолжается';}
+    if(liveNow?.found && liveNow.is_live) syncLiveFullMedia();
     return;
   }
 
@@ -34710,12 +34895,12 @@ function renderLiveBlock(){
   // (погасить площадки) происходит на бэкенде
   const freeClosed = liveNow && liveNow.free_open === false;
   if (freeClosed && !isMember){
+    watchLiveLayout(false);
     host.style.display = 'none';
     slot.style.display = 'none';
     // ⚠️ v430: спрятанный iframe продолжал играть — со звуком, если человек
     // его включил. Гасим поток, а не только прячем
-    const fr = document.getElementById('live-frame');
-    if (fr && liveIframeSrc){ fr.removeAttribute('src'); liveIframeSrc = ''; }
+    stopLivePreview();
     // Раньше плеер просто исчезал без слова. Окошко — тому, кто эфир смотрел
     const sid = liveNow.session_id || 'x';
     if (liveSeenSession === sid && liveFreeEndFor !== sid){
@@ -34725,7 +34910,9 @@ function renderLiveBlock(){
     return;
   }
   const show = !!(liveNow && liveNow.found && liveNow.is_live && (liveNow.embed_link || liveNow.video_stopped) && !liveDismissed);
+  watchLiveLayout(show);
   if (!show){
+    stopLivePreview();
     host.style.display = 'none';
     slot.style.display = 'none';
     slot.style.height = '';   // освобождаем место в ленте
@@ -34774,37 +34961,60 @@ function renderLiveBlock(){
 
 /* Точка входа по диплинку. Три состояния приходят с бэкенда — апп их только
    показывает, чтобы правило «что считать актуальным» жило в одном месте. */
+let liveEntryEpoch=0;
+function liveEntryUnavailable(){
+  liveEntryShareShow(false);
+  for(const id of ['record-wrap','entry-library-btn','entry-remind-btn','entry-access-btn'])
+    document.getElementById('live-'+id).style.display='none';
+  document.getElementById('live-entry-title').textContent=t('live.title.default');
+  document.getElementById('live-entry-text').textContent='Не удалось проверить эфир. Попробуй ещё раз.';
+  const retry=document.getElementById('live-entry-retry');
+  retry.style.display='';retry.disabled=false;retry.textContent='Повторить';
+  document.getElementById('live-entry-overlay').classList.add('open');
+}
 async function openLiveEntry(){
+  const epoch=++liveEntryEpoch,origin=document.querySelector('.view.active');
+  const current=()=>epoch===liveEntryEpoch&&origin===document.querySelector('.view.active');
+  const retry=document.getElementById('live-entry-retry');
+  const retrying=retry.style.display!=='none';
+  if(retrying){retry.disabled=true;retry.textContent='Проверяю…';}
   try {
-    const r = await fetch(`${API_URL}/live/entry`);
-    const d = await r.json();
-
+    const d=await apiRequest(API_URL+'/live/entry',{headers:sessionHeaders()},10000);
+    if(!current())return;
+    if(!['none','paused','live','record','upcoming'].includes(d?.state))throw Error('live entry');
+    if(d.state==='record'&&!d.embed_link&&!d.play_url)throw Error('record missing');
+    if(d.state!=='none'&&d.state!=='paused')await waitProfile();
+    if(!current())return;
+    if(retrying){
+      retry.style.display='none';
+      if(d.state==='live'||d.state==='paused')document.getElementById('live-entry-overlay').classList.remove('open');
+    }
     if (d.state === 'paused'){ openPauseSheet(); return; }
     if (d.state === 'live'){
       /* v381: гость при закрытой бесплатной части не видит блока эфира —
          раньше его проматывало к пустому месту без единого слова */
-      await waitProfile();
       if (!isMember && d.free_open === false){ showLiveGuest(d, 'live'); return; }
       switchView('portal');
       // Блок сам появится на главной по /schedule/now — просто убеждаемся,
       // что человек его увидит, и снимаем «закрыл крестиком»
       liveDismissed = false;
       await loadLiveNow();
-      setTimeout(() => document.getElementById('live-slot')?.scrollIntoView({behavior:'smooth', block:'center'}), 300);
+      if(epoch!==liveEntryEpoch||!document.getElementById('view-portal').classList.contains('active')||liveFullOpen)return;
+      if(!liveNow?.is_live||!liveNow.found||(!liveNow.embed_link&&!liveNow.video_stopped)){liveEntryUnavailable();return;}
+      if(liveNow.free_open===false&&!isMember){showLiveGuest(d,'live');return;}
+      document.getElementById('live-slot')?.scrollIntoView({behavior:'smooth',block:'center'});
       return;
     }
 
     if (d.state === 'upcoming'){
       /* v385: ссылку на эфир рассылают утром — до старта показываем «скоро»
          с временем по поясу человека и кнопкой «Напомнить за 15 минут» */
-      await waitProfile();
       showLiveUpcoming(d);
       return;
     }
 
     if (d.state === 'record'){
       // Своя проверка участия — значит и здесь профиль должен быть загружен
-      await waitProfile();
       /* v381: ссылка рассылается публично — гостю не голый пейвол, а окно
          «запись для участников» с кнопкой доступа */
       if (!isMember && !(isPaused && d.recording_access)) {
@@ -34818,12 +35028,14 @@ async function openLiveEntry(){
 
     showLiveNothing();
   } catch (e) {
-    console.warn('[эфир] точка входа недоступна:', e);
-    showLiveNothing();
+    if(current())liveEntryUnavailable();
   }
 }
 
 function closeLiveEntryPopup(){
+  ++liveEntryEpoch;
+  liveUpcoming=null;
+  document.getElementById('live-entry-retry').style.display='none';
   removeClubVideoFullscreen(document.getElementById('live-record-wrap'));
   nurtureOfferCollapsed();
   document.getElementById('live-entry-overlay').classList.remove('open');
@@ -34963,12 +35175,15 @@ async function openLiveRecordGuest(d){
   document.getElementById('live-entry-overlay').classList.add('open');
   track('live_record_guest', String(lim));
   const inner = document.getElementById('live-record-api-inner');
+  const active=()=>inner.isConnected&&document.getElementById('live-record-api-inner')===inner;
   frameLoader(inner, 'live.record.loading');
   try {
     const factory = await kinescopeApi();
+    if(!active())return;
     const player = await factory.create('live-record-api-inner', {
       url: d.play_url, size: { width: '100%', height: '100%' },
       behavior: { autoPlay: false, preload: 'metadata' } });
+    if(!active()){player.destroy?.();return;}
     liveGuestPlayer = player;
     nurtureOfferWatchKinescope(player,'live');
     { const ld = document.getElementById('live-record-api-inner-ld'); if (ld && ld._done) ld._done(); }
@@ -34978,7 +35193,7 @@ async function openLiveRecordGuest(d){
          точка за границей (и время, и перемотка) — пауза, выход из полного
          экрана, окно поверх видео */
       const guard = function(cur){
-        if (cur < lim) return;
+        if (!active()||cur < lim) return;
         try { player.pause(); } catch(e){}
         try { player.seekTo(Math.max(0, lim - 1)); } catch(e){}
         liveRecordWall(player, lim);
@@ -34996,6 +35211,7 @@ async function openLiveRecordGuest(d){
       });
     }
   } catch(e){
+    if(!active())return;
     frameLoaderHide(inner);
     console.warn('[эфир] плеер записи для гостя не встал:', e && e.message || e);
     box.innerHTML = '';
@@ -35037,7 +35253,18 @@ function liveRecordWall(player, lim){
 }
 
 /* «Скоро»: событие расписания ещё не началось. Время — по поясу человека */
-let liveUpcoming = null;
+let liveUpcoming = null, liveReminder = null;
+function liveReminderKey(event){
+  return JSON.stringify([telegramId,event?.event_key,event?.starts_at_utc]);
+}
+function syncLiveReminder(){
+  const btn=document.getElementById('live-entry-remind-btn');
+  if(!btn||!liveUpcoming)return;
+  const state=liveReminder?.key===liveReminderKey(liveUpcoming)?liveReminder:null;
+  btn.style.display=telegramId?'':'none';
+  btn.disabled=!!state;
+  btn.textContent=state?.pending?'Ставлю напоминание…':t(state?.label||'live.soon.remind');
+}
 function liveWhenLabel(iso){
   const d = new Date(iso);
   if (isNaN(d)) return '';
@@ -35059,23 +35286,31 @@ function showLiveUpcoming(d){
   document.getElementById('live-entry-library-btn').style.display = 'none';
   const acc = document.getElementById('live-entry-access-btn');
   if (acc) acc.style.display = isMember ? 'none' : '';
-  const rem = document.getElementById('live-entry-remind-btn');
-  if (rem){ rem.style.display = telegramId ? '' : 'none'; rem.disabled = false; rem.textContent = t('live.soon.remind'); }
+  syncLiveReminder();
   document.getElementById('live-entry-overlay').classList.add('open');
   track('live_soon_shown', d.event_key || '');
 }
 async function liveRemindMe(){
-  const btn = document.getElementById('live-entry-remind-btn');
-  if (!telegramId || !btn) return;
-  btn.disabled = true;
-  try {
-    const r = await apiRequest(`${API_URL}/live/remind`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: Number(telegramId), event_key: (liveUpcoming && liveUpcoming.event_key) || '' })
-    }, 12000);
-    if (r && r.ok){ btn.textContent = t(r.already ? 'live.soon.remind_already' : 'live.soon.remind_set'); }
-    else { btn.disabled = false; showToast(t('live.soon.remind_fail')); }
-  } catch(e){ btn.disabled = false; showToast(e.message || t('live.soon.remind_fail')); }
+  if(!telegramId||!liveUpcoming)return;
+  const key=liveReminderKey(liveUpcoming);
+  if(liveReminder?.key===key)return;
+  const job=liveReminder={key,pending:true};
+  syncLiveReminder();
+  try{
+    const result=await apiRequest(API_URL+'/live/remind',{
+      method:'POST',headers:{'Content-Type':'application/json',...sessionHeaders()},
+      body:JSON.stringify({telegram_id:Number(telegramId),event_key:liveUpcoming.event_key||''})
+    },12000);
+    if(liveReminder!==job)return;
+    if(!result?.ok)throw Error('reminder');
+    job.pending=false;
+    job.label=result.already?'live.soon.remind_already':'live.soon.remind_set';
+  }catch(e){
+    if(liveReminder!==job)return;
+    liveReminder=null;
+    if(liveUpcoming&&liveReminderKey(liveUpcoming)===key)showToast(t('live.soon.remind_fail'));
+  }
+  syncLiveReminder();
 }
 
 /* Гость по публичной ссылке на эфир: что это и как попасть. Тексты — в
@@ -35106,15 +35341,16 @@ function showLiveNothing(){
   document.getElementById('live-entry-overlay').classList.add('open');
 }
 
+let liveStatusPending=null;
 async function loadLiveNow(){
+  if(liveStatusPending)return liveStatusPending;
+  liveStatusPending=readLiveStatus();
+  try{return await liveStatusPending;}finally{liveStatusPending=null;}
+}
+async function readLiveStatus(){
   try {
-    const r = await fetch(`${API_URL}/schedule/now`);
-    if (!r.ok){
-      liveLastError = 'сервер ответил ' + r.status;
-      console.warn('[эфир] /schedule/now →', r.status);
-      return;
-    }
-    const d = await r.json();
+    const d=await apiRequest(API_URL+'/schedule/now',{},10000);
+    if(typeof d?.found!=='boolean')throw Error('schedule unavailable');
     // Эфир сменился на другой — снимаем «закрыл крестиком», это уже другое событие
     if (liveNow && d.found && d.live_event_id && d.live_event_id !== liveNow.live_event_id){
       liveDismissed = false;
@@ -49219,9 +49455,9 @@ function openDigestFromHome(){
      Kinescope (play_link), а не чистый /embed/: на ней есть чат и их
      собственные элементы управления, включая системную «картинку в картинке».
      Маленький блок на главной остаётся на /embed/ — там чат ни к чему. -->
-<div id="live-full" style="display:none">
+<div id="live-full" style="display:none" role="dialog" aria-modal="true" aria-labelledby="live-full-title">
   <div class="live-full-bar">
-    <button class="live-full-back" onclick="collapseLiveFull()" title="Назад">←</button>
+    <button class="live-full-back" aria-label="Назад" onclick="collapseLiveFull()" title="Назад">←</button>
     <span class="live-badge" id="live-full-badge">В ЭФИРЕ</span>
     <span class="live-title" id="live-full-title">Прямой эфир</span>
     <button class="live-ctl" onclick="shareLive()" title="Позвать на эфир">↗</button>
@@ -49230,11 +49466,14 @@ function openDigestFromHome(){
   <!-- «Картинка в картинке» РАЗРЕШАЕТСЯ ТОЛЬКО ВНЕ TELEGRAM — атрибут
        проставляется в expandLiveFull. Внутри мини-аппа их кнопка не просто
        не срабатывала, а роняла весь плеер с ошибкой (Denis поймал 08.08) -->
+  <div class="live-stage">
   <div id="live-full-video"><iframe id="live-full-frame" allow="autoplay; fullscreen; clipboard-write" allowfullscreen frameborder="0"></iframe></div>
 
   <!-- ЧАТ. Свой, а не встроенный у Kinescope: человек здесь уже опознан и
        входить повторно на каждом устройстве не надо -->
   <div class="live-chat" id="live-chat">
+    <div class="live-tools">
+    <div class="live-chat-actions">
     <button class="live-btn live-btn-main" id="live-join-full" style="display:none;width:100%;margin-bottom:12px" onclick="liveGateBuy()" data-text="live.join.button"></button>
     <!-- КНОПКА ДЕЙСТВИЯ — НАД ЧАТОМ, а не под ним. Нужна она ровно в тот
          момент, когда пора уходить на практику, и должна быть видна не
@@ -49247,14 +49486,17 @@ function openDigestFromHome(){
             onclick="openLiveHandout()" style="display:none">Скачать майндкарту</button>
     <button class="live-btn live-btn-main live-practice-top" id="live-full-practice"
             onclick="openLivePractice()" style="display:none" data-text="live.practice">Подключиться к практике</button>
+    </div>
     <div class="live-reacts" id="live-reacts-full"></div>
+    <details id="live-vip-pinned" hidden></details>
+    </div>
     <div class="live-chat-list" id="live-chat-list"></div>
-    <div class="live-chat-note" id="live-chat-note"></div>
-    <label id="live-question-label" hidden style="display:flex;align-items:center;gap:8px;font-size:12px;margin:0 0 8px"><input type="checkbox" id="live-question-mode"> Вопрос Денису</label>
+    <div class="live-chat-note" id="live-chat-note" role="status"></div>
+    <label id="live-question-label" hidden style="display:flex;align-items:center;gap:12px;font-size:13px;margin:0"><input type="checkbox" id="live-question-mode"> Вопрос Денису</label>
     <div class="live-chat-form" id="live-chat-form">
-      <input class="live-chat-input" id="live-chat-input" type="text" maxlength="500"
+      <input class="live-chat-input" id="live-chat-input" aria-label="Сообщение в чат" type="text" maxlength="500"
              placeholder="Спросить или сказать" onkeydown="if(event.key==='Enter') sendLiveChat()">
-      <button class="live-chat-send" onclick="sendLiveChat()">→</button>
+      <button type="button" class="live-chat-send" id="live-chat-send" aria-label="Отправить сообщение" onclick="sendLiveChat()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
     </div>
     <!-- Гостю поля ввода не показываем вовсе. Отказ ПОСЛЕ набранного текста
          обиднее, чем честная стена до него -->
@@ -49266,6 +49508,7 @@ function openDigestFromHome(){
             onclick="openLiveGate('chat')"
             data-text="live.chat.join">Чат — для участников клуба</button>
   </div>
+  </div>
 </div>
 
 <!-- ══ ОКОШКО ПОВЕРХ ЭФИРА ═══════════════════════════════════════════════
@@ -49274,12 +49517,14 @@ function openDigestFromHome(){
      кнопка доступа, но вторая ведёт в описание клуба.
      ⚠️ z-index выше плеера, но плеер НЕ останавливаем и не сворачиваем -->
 <div class="live-gate" id="live-gate" style="display:none">
-  <div class="live-gate-box">
-    <div class="live-gate-title" id="live-gate-title"></div>
+  <div class="live-gate-box" role="dialog" aria-modal="true" aria-labelledby="live-gate-title">
+    <div class="live-gate-head">
+      <div class="live-gate-title" id="live-gate-title"></div>
+      <button class="live-gate-close" onclick="closeLiveGate()" aria-label="Закрыть">✕</button>
+    </div>
     <div class="live-gate-sub" id="live-gate-sub"></div>
     <button class="lec-link-btn access-btn" style="margin-bottom:8px" onclick="liveGateBuy()" data-text="live.gate.buy">Получить доступ</button>
     <div class="payment-help-link" style="margin:0" id="live-gate-second" onclick="liveGateSecond()"></div>
-    <button class="live-gate-close" onclick="closeLiveGate()" aria-label="Закрыть">✕</button>
   </div>
 </div>
 
