@@ -77,7 +77,10 @@ function createRFParallelTransport(config){
   }
   // /auth/pass only verifies credentials and signs a capability; it creates no
   // session or business state. Session creation and all actual writes stay serial.
+  const lectureAudio=/^\/lectures\/[^/?]+\/audio(?:\?|$)/;
   function fastRead(path,method,headers){
+    // A cookie alone cannot identify the listener on a different host.
+    if(method==='GET' && lectureAudio.test(path))return !!config.portableAudioAuth?.();
     if(method==='GET' && path==='/payments/config')return true;
     // A portable session token can be verified on either ready RF node.
     // Cookie-only auth is host-scoped: a reserve 401 would not prove expiry.
@@ -155,7 +158,7 @@ function createRFParallelTransport(config){
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
         send(target,base);
       };
-      deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
+      deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||lectureAudio.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
       timer=setTimeout(startOther,config.hedgeMs||900);
       send(origin);
     });

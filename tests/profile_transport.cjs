@@ -42,3 +42,34 @@ test('both failed session routes reject without manufacturing a guest or refresh
  const calls=[];const t=env(async(url,o)=>{calls.push(url);if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:true,node:'timeweb',own_seq:4,peer_seq:4});return pending(o.signal)});
  await assert.rejects(t.request('https://primary.test/auth/me',{headers:{'X-Session-Token':'fixture'}}),e=>e.name==='AbortError');assert.equal(calls.filter(u=>u.endsWith('/auth/me')).length,2);
 });
+test('a stalled lecture URL can use a ready replica with portable auth, cancelling the old request',async()=>{
+ const calls=[];let first;
+ const t=env(async(url,o)=>{
+  calls.push(url);
+  if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:true,node:'timeweb',own_seq:3,peer_seq:3});
+  if(url.includes('primary')){first=o.signal;return pending(first);}
+  return json({full:true,url:'signed-audio'});
+ },{portableAudioAuth:()=>true});
+ const path='/lectures/intro/audio?telegram_id=77';
+ const result=await t.request('https://primary.test'+path);
+ assert.equal((await result.json()).url,'signed-audio');
+ assert.deepEqual(calls,['https://primary.test'+path,'https://reserve.test/rf/readiness','https://reserve.test'+path]);
+ assert(first.aborted);
+});
+test('a quick play or an explicit access decision does not start a second request',async()=>{
+ for(const status of [200,402,403,404]){
+  const calls=[];
+  const t=env(async url=>{calls.push(url);return new Response('{}',{status});},{portableAudioAuth:()=>true});
+  const result=await t.request('https://primary.test/lectures/intro/audio');
+  assert.equal(result.status,status);assert.equal(calls.length,1);
+ }
+});
+test('no speculative audio read on cookie-only sessions',async()=>{
+ const calls=[];
+ const t=env(async(url,o)=>{calls.push(url);return pending(o.signal);},{portableAudioAuth:()=>false,timeoutMs:10000});
+ const c=new AbortController();
+ const task=t.request('https://primary.test/lectures/sample/audio',{signal:c.signal});
+ await new Promise(resolve=>setTimeout(resolve,22));c.abort();
+ await assert.rejects(task,{name:'AbortError'});
+ assert.deepEqual(calls,['https://primary.test/lectures/sample/audio']);
+});

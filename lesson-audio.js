@@ -14,7 +14,7 @@ window.ClubLessonAudio=class {
   const sync=()=>{const playing=!this.media.paused&&!this.media.ended;this.playButton.innerHTML=playing?PL_ICON_PAUSE:PL_ICON_PLAY;this.playButton.setAttribute('aria-label',playing?'Пауза':'Слушать');if(msOwner==='lesson-podcast')msState(playing);};
   const progress=()=>{const a=this.media,d=Number.isFinite(a.duration)?a.duration:0;this.seek.disabled=!d;this.seek.value=d?100*a.currentTime/d:0;this.seek.style.setProperty('--podcast-progress',this.seek.value+'%');this.root.querySelector('[data-podcast="current"]').textContent=plFmt(a.currentTime);this.root.querySelector('[data-podcast="duration"]').textContent=plFmt(d);};
   listen('loadedmetadata',progress);listen('durationchange',progress);listen('timeupdate',progress);
-  listen('play',()=>{if(typeof plAudio!=='undefined')plAudio?.pause();if(typeof filmPipPause==='function')filmPipPause();sync();});
+  listen('play',()=>{if(typeof plPause==='function')plPause();if(typeof filmPipPause==='function')filmPipPause();sync();});
   listen('playing',()=>{this.status.textContent='';msTake('lesson-podcast',{title:lecture.title,cover:lecSquareCover(lecture)}, {play:()=>this.play(),pause:()=>this.pause(),stop:()=>this.pause(),seekbackward:()=>this.skip(-15),seekforward:()=>this.skip(15),seekto:d=>this.seekTo(d.seekTime)});sync();onPlaying();});
   listen('pause',sync);listen('ended',()=>{sync();onEnded();});
   listen('error',()=>{sync();this.status.textContent='Аудио не загрузилось. Нажми ▶, чтобы повторить.';onError();});

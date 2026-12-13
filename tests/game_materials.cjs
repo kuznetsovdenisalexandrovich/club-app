@@ -10,13 +10,45 @@ test('game material retains exact lesson and moment, including zero',async()=>{f
 test('guest retains access gate and never seeks full audio',async()=>{const {c,calls}=setup(false);await c.ggOpenMaterial('lesson','12:47');assert.deepEqual(calls,[['card','lesson'],['free','lesson']]);});
 test('video-only lesson gets visible honest time hint',async()=>{const {c,calls,banner}=setup(true,false);await c.ggOpenMaterial('lesson','12:47');assert.equal(calls.length,1);assert.equal(banner.style.display,'block');assert(banner.innerHTML.includes('767'));});
 test('bad and missing timecode retain ordinary lesson route',async()=>{for(const tc of ['',null,'1:99','-2','1:2:3:4','86401']){const {c,calls}=setup();await c.ggOpenMaterial('lesson',tc);assert.deepEqual(calls,[['card','lesson']]);}});
-
 function player(){
- const pending=[],events=[],els={},lec={slug:'lesson',title:'Lesson'};
- const audio={src:'old',currentTime:3,readyState:0,paused:true,addEventListener:(name,f)=>events.push(f)};
- const c={plQueue:[lec],plIndex:0,plAudio:audio,plPendingSeek:{slug:'lesson',sec:1},plResolveAudioUrl:()=>new Promise(resolve=>pending.push(resolve)),plSpeeds:[1],plSpeedIdx:0,plSourceLabel:'Test',plEl:id=>els[id]||(els[id]={}),plCoverHtml:()=>'',plPositions:()=>({lesson:4}),plUpdateNavButtons:()=>{},plRenderList:()=>{},plRenderMarkers:()=>{},rememberLastLecture:()=>{},plPlay:()=>{},plSyncIcon:()=>{}};
- c.window=c;vm.createContext(c);vm.runInContext('let plLoadGeneration=0;\n'+fn('plLoadCurrent'),c);return {c,audio,pending,events};
+ const pending=[],events=[],els={},saved=[],lec={slug:'lesson',title:'Lesson'};
+ const audio={src:'old',currentTime:3,readyState:0,paused:true,duration:150,
+   hasAttribute:()=>!!audio.src,removeAttribute:()=>{audio.src=''},load:()=>{audio.readyState=0},
+   pause:()=>{audio.paused=true},addEventListener:(name,f)=>events.push(f)};
+ const c={AbortController,plQueue:[lec],plIndex:0,plAudio:audio,plPendingSeek:{slug:'lesson',sec:1},
+   plResolveAudioUrl:(_,signal)=>new Promise((resolve,reject)=>{
+    const done=url=>resolve({url});pending.push(Object.assign(done,{signal,reject}));
+   }),
+   document:{createElement:()=>({})},plSpeeds:[1],plSpeedIdx:0,plSourceLabel:'Test',plPreview:{},
+   plEl:id=>els[id]||(els[id]={style:{},setAttribute(){},replaceChildren(button){this.textContent=button.textContent}}),
+   plCoverHtml:()=>'',plPositions:()=>({lesson:4}),plUpdateNavButtons:()=>{},plRenderList:()=>{},
+   plRenderMarkers:()=>{},plRenderPreviewNote:()=>{},plSetPlayIcon:()=>{},
+   plSavePosition:(slug,sec)=>saved.push([slug,sec]),plPlay:()=>{audio.paused=false;vm.runInContext('plTrack.started=true',c)},plSyncIcon:()=>{}};
+ c.window=c;vm.createContext(c);
+ vm.runInContext(html.slice(html.indexOf('let plTrack = null;'),html.indexOf('function plPlay(){')),c);
+ return {c,audio,pending,events,saved};
 }
 test('explicit seek waits for target source metadata and supports zero',async()=>{for(const sec of [0,1]){const {c,audio,pending,events}=player();c.plPendingSeek.sec=sec;c.plLoadCurrent(true);assert.equal(audio.currentTime,3);pending[0]('new');await Promise.resolve();assert.equal(events.length,1);events[0]();assert.equal(audio.currentTime,sec);}});
 test('stale resolution and metadata cannot seek a newer selection',async()=>{const {c,audio,pending,events}=player();c.plLoadCurrent(true);pending[0]('first');await Promise.resolve();c.plPendingSeek={slug:'lesson',sec:2};c.plLoadCurrent(true);events[0]();assert.equal(audio.currentTime,3);pending[1]('second');await Promise.resolve();events[1]();assert.equal(audio.currentTime,2);});
 test('same-lesson delayed old response cannot replace newer source',async()=>{const {c,audio,pending}=player();c.plLoadCurrent(true);c.plPendingSeek={slug:'lesson',sec:2};c.plLoadCurrent(true);pending[1]('new');await Promise.resolve();pending[0]('old-delayed');await Promise.resolve();assert.equal(audio.src,'new');});
+test('new selection stops previous audio immediately, remembers its own time and starts independently',async()=>{
+ const {c,audio,pending,events,saved}=player();
+ c.plLoadCurrent(true);pending[0]('first');await Promise.resolve();events[0]();
+ audio.currentTime=42;
+ c.plQueue=[{slug:'new',title:'Next'}];c.plLoadCurrent(true);
+ assert(pending[0].signal.aborted);assert(audio.paused);assert.equal(audio.src,'');assert.deepEqual(saved,[['lesson',42]]);
+ audio.currentTime=0;pending[1]('second');await Promise.resolve();events[1]();
+ assert.equal(audio.currentTime,0);assert.equal(audio.src,'second');assert(!audio.paused);
+});
+test('failed read leaves no old source or bogus progress and retry uses saved time',async()=>{
+ const {c,audio,pending,events,saved}=player();c.plPendingSeek=null;
+ c.plLoadCurrent(true);pending[0].reject({status:500});await Promise.resolve();await Promise.resolve();
+ assert.equal(audio.src,'');assert(audio.paused);assert.equal(c.plEl('mp-sub').textContent,'Повторить загрузку');
+ c.plLoadCurrent(true);pending[1]('new');await Promise.resolve();events[0]();
+ assert.equal(audio.currentTime,4);assert.deepEqual(saved,[]);
+});
+test('a late access gate after closing the player cannot open checkout',async()=>{
+ const {c,audio,pending}=player();let opened=false;c.plClose=()=>{};c.openPaywall=()=>{opened=true};
+ c.plLoadCurrent(true);c.plResetTrack();pending[0].reject({status:402});
+ await Promise.resolve();await Promise.resolve();assert(pending[0].signal.aborted);assert(!opened);assert(audio.paused);
+});
