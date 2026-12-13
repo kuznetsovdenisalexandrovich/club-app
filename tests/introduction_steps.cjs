@@ -52,3 +52,21 @@ for (const source of ['external','inline']) {
    assert.equal(f.node('ci-body').innerHTML,'');
  });
 }
+
+for(const source of ['external','inline']){
+  test(source+': explicit entry recovers from sync failure with one read, no write replay',async()=>{
+    for(const [route,code,recover] of [['introduction',503,true],['welcome',0,true],['introduction_steps',403,false],['',503,false]]){
+      const f=fixture(source),paths=[];
+      f.c.appStartParam=()=>route;
+      f.c.apiRequest=async(url,opts)=>{
+        paths.push([url.split('/').pop(),opts.method||'GET']);
+        if(url.endsWith('/sync'))throw Object.assign(new Error('offline'),{status:code});
+        return structuredClone(f.getState());
+      };
+      const intro=f.c.ClubIntroduction;
+      assert.deepEqual(await Promise.all([intro.load(),intro.load()]),[recover,recover]);
+      assert.deepEqual(paths,recover?[['sync','POST'],['state','GET']]:[['sync','POST']]);
+      assert.equal(intro.loaded(),recover);
+    }
+  });
+}

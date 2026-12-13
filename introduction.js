@@ -195,7 +195,29 @@ window.ClubIntroduction = (function(){
     if(!isMember||!telegramId){window.ClubAnswers?.clear();state=null;ciRender();return false;}
     if(loading)return loading;
     homeFrame(true);
-    loading=(async()=>{try{const id=telegramId, next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(id!==telegramId||!isMember)return false;window.ClubAnswers?.sync(id,next.personal_answers);viewer=id;state=next;if(active())homeVisit(true);ciRender();return active();}catch(e){return active();}finally{loading=null;homeFrame();}})();
+    const id=telegramId;
+    loading=(async()=>{
+      try{
+        let next;
+        try{
+          next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});
+        }catch(error){
+          // Never replay the write. A cold explicit entry can use the read-only snapshot.
+          if(id!==telegramId||!isMember||state||typeof appStartParam!=='function'||
+             !['welcome','introduction','introduction_steps'].includes(appStartParam())||
+             (error?.status>=400&&error.status<500))throw error;
+          next=await ciApi('/state');
+        }
+        if(id!==telegramId||!isMember||typeof next?.active!=='boolean')return false;
+        if('personal_answers' in next)window.ClubAnswers?.sync(id,next.personal_answers);
+        if(typeof accessRecoveryMode!=='undefined'&&accessRecoveryMode==='intro')closeAccessRecovery();
+        viewer=id;state=next;
+        if(active())homeVisit(true);
+        ciRender();
+        return active();
+      }catch(e){return active();}
+      finally{loading=null;homeFrame();}
+    })();
     return loading;
   }
   function ciRender(){
@@ -381,5 +403,5 @@ window.ClubIntroduction = (function(){
   document.addEventListener('click',e=>{const b=e.target.closest('[data-ci]');if(b)ciAction(b).catch(()=>status('Не удалось выполнить действие. Попробуй ещё раз.'));});
   document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden)return;if(e.key==='Escape')back();if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href],summary')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});
   window.addEventListener('focus',()=>{if(active())ciLoad();});
-  return {active,back,bindVideo,audioBack,supportBack,supportSent,reset,remaining:()=>active()&&Number(state?.percent)<100,load:ciLoad,render:ciRender,start:ciStart,steps,premium,profileSaved,record,videoProgress};
+  return {active,loaded:()=>viewer===telegramId&&!!state,back,bindVideo,audioBack,supportBack,supportSent,reset,remaining:()=>active()&&Number(state?.percent)<100,load:ciLoad,render:ciRender,start:ciStart,steps,premium,profileSaved,record,videoProgress};
 })();

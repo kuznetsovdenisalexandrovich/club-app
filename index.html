@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v860 -->
+<!-- FILE_VERSION: index-v861 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v860';
+window.CLUB_BUILD_ID = 'app-v861';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12324,6 +12324,9 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
 <style>
 #access-recovery-overlay{display:none;position:fixed;z-index:951;bottom:var(--recovery-bottom,calc(14px + env(safe-area-inset-bottom,0px)));left:12px;right:12px;pointer-events:none}
 #access-recovery-overlay.open{display:block}
+#view-portal>#access-recovery-overlay.open{position:static;margin:0 0 16px}
+/* Do not show guessed registration progress while the real steps are unavailable. */
+#app-level-slot:has(+ #view-portal.active > #access-recovery-overlay.open){display:none}
 #access-recovery-popup{display:flex;align-items:center;gap:14px;width:100%;max-width:640px;margin:0 auto;padding:12px 14px;box-sizing:border-box;border-radius:20px;pointer-events:auto;background:var(--card);border:1px solid var(--warm);box-shadow:0 6px 24px rgba(238,117,60,.13);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 #access-recovery-title{flex:1;min-width:0;overflow-wrap:anywhere;margin:0;color:var(--text);font:500 14px/1.4 var(--body)}
 #access-recovery-action{flex:0 0 auto;min-height:40px;padding:8px 10px;margin:0;border:1px solid var(--border);border-radius:13px;background:transparent;color:var(--warm);font:600 13px/1.3 var(--body);cursor:pointer}
@@ -26107,6 +26110,7 @@ async function nbLoadOnce(){
   window.ClubPremium?.refreshMastermind();
   try {
     if (await window.ClubIntroduction?.load()){ nbState={active:false,facts:{platform:nbPlatform()}}; nbLoaded=true; nbRenderAll(); return; }
+    if(window.ClubIntroduction?.loaded?.()===false&&['welcome','introduction','introduction_steps'].includes(appStartParam()))return;
     var st = await apiRequest(API_URL + '/onb/state?telegram_id=' + telegramId + '&platform=' + nbPlatform(), {}, 12000);
     nbState = st || null;
   } catch(e){
@@ -26176,6 +26180,41 @@ function nbHook(key){
 }
 
 /* ── диплинк на шаг: `startapp=nb_<шаг>` (v367) ── */
+// A paid link owns only its initial navigation. Don't redirect after the member
+// has tapped another action, gone back, or changed accounts during bootstrap.
+async function openIntroEntry(key,go){
+  let owner=String(telegramId||'');
+  const back=tgBackFired;
+  let left=false;
+  const cancel=()=>{left=true;};
+  const stale=()=>left||back!==tgBackFired||owner!==String(telegramId||'');
+  document.addEventListener('click',cancel,true);
+  document.addEventListener('keydown',cancel,true);
+  try{
+    // On web the session may resolve after the route has been parsed.
+    await waitProfile(!owner&&savedSessionToken()?20000:4000);
+    if(!owner)owner=String(telegramId||'');
+    if(stale())return;
+    if(owner&&!isMember&&financeProfile?.id!==owner){
+      // The four-second UI grace period can end before the existing read.
+      await loadProfile.pending?.get(owner);
+      if(stale())return;
+      if(!isMember&&financeProfile?.id!==owner){openAccessRecovery('profile',true);return;}
+    }
+    if(!isMember&&key!=='welcome'){openPaywall();return;}
+    if(key==='introduction'||key==='introduction_steps'){
+      const intro=window.ClubIntroduction;
+      if(!intro.loaded())await intro.load();
+      if(stale()||!isMember)return;
+      if(!intro.loaded()){openAccessRecovery('intro',true);return;}
+      if(!intro.active()){showToast('Знакомство пока недоступно.');return;}
+    }
+    return await go();
+  }finally{
+    document.removeEventListener('click',cancel,true);
+    document.removeEventListener('keydown',cancel,true);
+  }
+}
 function nbFromUrl(){
   const param = appStartParam();
   if (param.indexOf('nb_') !== 0) return false;
@@ -26185,6 +26224,11 @@ function nbFromUrl(){
   const shellHidden = !shell || shell.style.display === 'none' || shell.style.display === '';
   if (shellHidden && typeof enterDemoMode === 'function') enterDemoMode();
   rememberEntrySource('link_' + param);
+  if(key==='channel'||key==='chat'){
+    // Neither Telegram invitation needs the optional list of onboarding steps.
+    void openIntroEntry(param,()=>nbPlatform()==='tg'?openTgAccess(key):nbGoStep(key));
+    return true;
+  }
   (async function(){
     await waitProfile();
     if (!isMember){ openPaywall(); return; }
@@ -30192,6 +30236,10 @@ function routeFromUrl(){
     /* v381: ждём профиль ДЛЯ ВСЕХ маршрутов, не только закрытых: `film` и
        `pay` открыты гостям, но ветвятся по `isMember` — участник по своей
        ссылке на фильм получал продающий экран */
+    if(['introduction','introduction_steps','introduction_video','welcome'].includes(key)){
+      await openIntroEntry(key,route.go);
+      return;
+    }
     await waitProfile();
     if (!route.guests && !isMember){ openPaywall(); return; }
     try { route.go(); } catch(e){}
@@ -38029,6 +38077,10 @@ function dismissAccessRecovery(){
 function openAccessRecovery(mode,failed){
   window.ClubAccessDiagnostics?.record('recovery',failed?'auth_failed':'profile_pending');
   ++accessRecoverySerial;accessRecoveryMode=mode;
+  const bar=document.getElementById('access-recovery-overlay');
+  // The club remains usable even when its optional introduction is offline.
+  if(mode==='intro')document.getElementById('view-portal')?.prepend(bar);
+  else if(bar.parentElement?.id==='view-portal')document.body.append(bar);
   document.getElementById('paywall-overlay').classList.remove('open');
   renderAccessRecovery(failed?'failed':'pending');
   if(!failed)void retryAccessRecovery();
@@ -38200,6 +38252,9 @@ function renderPostPaySuccess(){
    окно шагов — только если знакомство этому человеку не включено */
 async function postPayContinue(){
   try { if (typeof nbLoad === 'function') await nbLoad(); } catch(e){}
+  if(window.ClubIntroduction?.loaded?.()===false&&isMember&&appStartParam()==='welcome'){
+    openAccessRecovery('intro',true);return;
+  }
   if (!(typeof nbState !== 'undefined' && nbState && nbState.active) && typeof openStepsPopup === 'function') openStepsPopup();
 }
 
@@ -51555,7 +51610,29 @@ window.ClubIntroduction = (function(){
     if(!isMember||!telegramId){window.ClubAnswers?.clear();state=null;ciRender();return false;}
     if(loading)return loading;
     homeFrame(true);
-    loading=(async()=>{try{const id=telegramId, next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});if(id!==telegramId||!isMember)return false;window.ClubAnswers?.sync(id,next.personal_answers);viewer=id;state=next;if(active())homeVisit(true);ciRender();return active();}catch(e){return active();}finally{loading=null;homeFrame();}})();
+    const id=telegramId;
+    loading=(async()=>{
+      try{
+        let next;
+        try{
+          next=await ciApi('/sync',{platform:typeof nbPlatform==='function'?nbPlatform():'tg'});
+        }catch(error){
+          // Never replay the write. A cold explicit entry can use the read-only snapshot.
+          if(id!==telegramId||!isMember||state||typeof appStartParam!=='function'||
+             !['welcome','introduction','introduction_steps'].includes(appStartParam())||
+             (error?.status>=400&&error.status<500))throw error;
+          next=await ciApi('/state');
+        }
+        if(id!==telegramId||!isMember||typeof next?.active!=='boolean')return false;
+        if('personal_answers' in next)window.ClubAnswers?.sync(id,next.personal_answers);
+        if(typeof accessRecoveryMode!=='undefined'&&accessRecoveryMode==='intro')closeAccessRecovery();
+        viewer=id;state=next;
+        if(active())homeVisit(true);
+        ciRender();
+        return active();
+      }catch(e){return active();}
+      finally{loading=null;homeFrame();}
+    })();
     return loading;
   }
   function ciRender(){
@@ -51741,7 +51818,7 @@ window.ClubIntroduction = (function(){
   document.addEventListener('click',e=>{const b=e.target.closest('[data-ci]');if(b)ciAction(b).catch(()=>status('Не удалось выполнить действие. Попробуй ещё раз.'));});
   document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden)return;if(e.key==='Escape')back();if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href],summary')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});
   window.addEventListener('focus',()=>{if(active())ciLoad();});
-  return {active,back,bindVideo,audioBack,supportBack,supportSent,reset,remaining:()=>active()&&Number(state?.percent)<100,load:ciLoad,render:ciRender,start:ciStart,steps,premium,profileSaved,record,videoProgress};
+  return {active,loaded:()=>viewer===telegramId&&!!state,back,bindVideo,audioBack,supportBack,supportSent,reset,remaining:()=>active()&&Number(state?.percent)<100,load:ciLoad,render:ciRender,start:ciStart,steps,premium,profileSaved,record,videoProgress};
 })();
 </script>
 <style data-club-bundle="lesson-audio.css">
