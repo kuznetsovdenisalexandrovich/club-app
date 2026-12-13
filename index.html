@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v867 -->
+<!-- FILE_VERSION: index-v868 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v867';
+window.CLUB_BUILD_ID = 'app-v868';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12389,13 +12389,19 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
 #access-recovery-overlay{display:none;position:fixed;z-index:951;bottom:var(--recovery-bottom,calc(14px + env(safe-area-inset-bottom,0px)));left:12px;right:12px;pointer-events:none}
 #access-recovery-overlay.open{display:block}
 #view-portal>#access-recovery-overlay.open{position:static;margin:0 0 16px}
+#kq-panel:not([hidden])+#access-recovery-overlay.open{position:static;margin:16px 0;scroll-margin-bottom:calc(132px + env(safe-area-inset-bottom,0px))}
+#kq-panel:not([hidden])+#access-recovery-overlay button{scroll-margin-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
 /* Do not show guessed registration progress while the real steps are unavailable. */
 #app-level-slot:has(+ #view-portal.active > #access-recovery-overlay.open){display:none}
 #access-recovery-popup{display:flex;align-items:center;gap:14px;width:100%;max-width:640px;margin:0 auto;padding:12px 14px;box-sizing:border-box;border-radius:20px;pointer-events:auto;background:var(--card);border:1px solid var(--warm);box-shadow:0 6px 24px rgba(238,117,60,.13);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 #access-recovery-title{flex:1;min-width:0;overflow-wrap:anywhere;margin:0;color:var(--text);font:500 14px/1.4 var(--body)}
 #access-recovery-action{flex:0 0 auto;min-height:40px;padding:8px 10px;margin:0;border:1px solid var(--border);border-radius:13px;background:transparent;color:var(--warm);font:600 13px/1.3 var(--body);cursor:pointer}
 #access-recovery-popup .ui-close-control{position:static;flex:0 0 36px;width:36px;height:36px;margin:0}
-#access-recovery-action:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#access-recovery-action:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+#access-recovery-overlay.retry-only{display:block;bottom:50%;transform:translateY(50%)}
+#access-recovery-overlay.retry-only #access-recovery-popup{display:contents}
+#access-recovery-overlay.retry-only :is(#access-recovery-title,.ui-close-control){display:none!important}
+#access-recovery-overlay.retry-only #access-recovery-action{display:block;pointer-events:auto;margin:auto;min-height:44px;width:100%;max-width:320px;color:var(--text);background:var(--card);border-color:var(--warm);box-shadow:0 6px 24px rgba(238,117,60,.13)}
 #access-recovery-action[hidden],#paywall-login[hidden]{display:none}
 #paywall-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:12px}
 </style>
@@ -19601,6 +19607,15 @@ function appSyncNavigation(){
     const el=document.getElementById(id);if(!el)continue;
     if(!el._homeAnchor){el._homeAnchor=document.createComment(id+' home');el.before(el._homeAnchor)}
     if(slot&&el.parentElement!==slot)slot.append(el);
+  }
+  // The quiz may fill the entire viewport. Put an existing connection
+  // notice after the quiz instead of covering an answer or the share link.
+  const recovery=document.getElementById('access-recovery-overlay');
+  if(recovery?.classList.contains('open')&&recovery.parentElement?.id!=='view-portal'){
+    const panel=document.getElementById('kq-panel');
+    if(name==='games'&&panel){
+      if(panel.nextElementSibling!==recovery)panel.after(recovery);
+    }else if(recovery.parentElement?.id==='gg-list-wrap')document.body.append(recovery);
   }
   if(typeof dockIntroductionProgress==='function')dockIntroductionProgress();
   if(typeof saleTimerPlace==='function')saleTimerPlace();
@@ -38914,6 +38929,27 @@ async function rsResume(){
 let accessRecoverySerial=0;
 let accessRecoveryMode='profile';
 let accessRecoveryDismissed=false;
+// Only explicit public lesson quizzes own this browser entry. A failed
+// session check keeps the target for recovery, never a guess about identity.
+let pendingWebQuiz='';
+async function resumeWebQuiz(){
+  const target=pendingWebQuiz;
+  if(!target)return;
+  pendingWebQuiz='';
+  if(telegramId){
+    const from=document.querySelector('.view.active'),epoch=kqViewEpoch;
+    await waitProfile(8000);
+    if(epoch!==kqViewEpoch||from!==document.querySelector('.view.active'))return;
+  }else{
+    // No profile request runs for an anonymous visitor. The quiz API issues
+    // its own guest session. Lesson preview and paywall rules stay in force.
+    funnelSuppressed=true;
+    enterDemoMode({deferContent:true});
+  }
+  switchView('games');
+  if(target==='games_quizzes')kqCategory('quizzes');
+  else await kqOpen(target.slice(3));
+}
 function renderAccessRecovery(state){
   const bar=document.getElementById('access-recovery-overlay');
   // Pending/ready are silent. No popup based on missing telemetry or a slow read.
@@ -38930,11 +38966,24 @@ function positionAccessRecovery(){
 window.addEventListener?.('resize',positionAccessRecovery);
 function closeAccessRecovery(){
   ++accessRecoverySerial;
-  document.getElementById('access-recovery-overlay').classList.remove('open');
+  const bar=document.getElementById('access-recovery-overlay');
+  bar.classList.remove('open');
+  if(bar.classList.contains('retry-only')){
+    bar.classList.remove('retry-only');
+    document.getElementById('access-recovery-action').textContent='Обновить';
+  }
 }
 function dismissAccessRecovery(){
   accessRecoveryDismissed=true;
   closeAccessRecovery();
+  // During browser authentication the shell can still be hidden. Dismiss
+  // the notice, but leave the single reload action on an otherwise empty page.
+  if(accessRecoveryMode!=='session'||['app-shell','web-login-screen','web-add-home-screen-screen','funnel-screen']
+    .some(id=>document.getElementById(id)?.offsetWidth)||document.querySelector?.('dialog[open]'))return;
+  document.getElementById('access-recovery-overlay').classList.add('retry-only');
+  const action=document.getElementById('access-recovery-action');
+  action.textContent='Повторить загрузку';
+  action.focus?.({preventScroll:true});
 }
 function openAccessRecovery(mode,failed){
   window.ClubAccessDiagnostics?.record('recovery',failed?'auth_failed':'profile_pending');
@@ -40575,6 +40624,7 @@ function startApp(){
 
      ОГРАНИЧИТЕЛЬ ОБЯЗАТЕЛЕН: на медленной сети ждать нечего, через SPLASH_CAP
      показываем что есть. Лучше неполный экран, чем застрявшая заставка. */
+  if(telegramId && pendingWebQuiz)void resumeWebQuiz();
   const SPLASH_CAP = 1600;
   const boot = Promise.allSettled([loadAppSettings(),loadProfile(),bootNeedsPortal()?loadPortalData():Promise.resolve()]);
   if(pendingWebFinance && telegramId){
@@ -41973,6 +42023,9 @@ async function proceedToWebLogin(recoverySerial){
     window.ClubAccessDiagnostics?.record('auth','network');
     if(!freshGuestDebug){openAccessRecovery('session',true);hideSplash();return;}
   }finally{clearTimeout(sessionDeadline);}
+  // Only an anonymous 401 or an explicit debug guest reaches this branch.
+  // Expired saved sessions keep the ordinary login and resume after sign-in.
+  if(pendingWebQuiz&&!funnelSuppressed){await resumeWebQuiz();return;}
   // Настройки нужны ДО показа экрана: от них зависит, спрашивать код или пускать по номеру
   await loadAppSettings();
 
@@ -42143,6 +42196,10 @@ function startWebSession(){
     funnelSuppressed=true;
     proceedToWebLogin();return;
   }
+  if(/^(?:games_quizzes|kq_[a-f0-9]{32})$/.test(entry)){
+    pendingWebQuiz=entry;
+    proceedToWebLogin();return;
+  }
   if (appStartParam().indexOf('link_') === 0){ proceedToWebLogin(); return; }
   if (isStandaloneWebApp()) {
     // ЗАСТАВКУ ЗДЕСЬ НЕ СНИМАЕМ (07.08.2026). Раньше стояло hideSplash() сразу
@@ -42305,7 +42362,7 @@ async function init(){
   // ВАЖНО: проверку делаем ПОСЛЕ tg.ready() ниже — до неё initDataUnsafe
   // может быть ещё не заполнен, и start_param потеряется
   async function openFromStartParam(){
-    if(pendingWebFinance)return;
+    if(pendingWebFinance||pendingWebQuiz)return;
     try {
       // Personal access must not depend on marketing presence or attribution.
       const accessStart = appStartParamRaw();

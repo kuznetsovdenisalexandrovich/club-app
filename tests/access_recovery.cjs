@@ -77,3 +77,63 @@ test('only an explicit assistant entry keeps the first web visit in chat instead
   assert.deepEqual(calls.filter(x=>['demo','film','start'].includes(x)),[route==='ai'?'demo':'film']);
  }
 });
+
+function quizEntry(target,opts={}){
+ const x=fixture(),{c,calls}=x;
+ let current='home';
+ Object.assign(c,{
+  telegramId:null,appStartParam:()=>target,kqViewEpoch:1,
+  savedSessionToken:()=>opts.saved?'saved':'',setupInstallEntry:()=>false,
+  currentPlatform:()=>'',loadUrgentNewsForWebEntry(){},isFinanceEntry:()=>false,
+  funnelAlreadySeen:()=>true,showInstallGuide:()=>calls.push('install'),
+  waitProfile:opts.wait||(()=>Promise.resolve()),switchView:v=>calls.push(v),
+  kqCategory:kind=>calls.push(kind),kqOpen:id=>calls.push(id),
+  fetch:async()=>({ok:false,status:401}),startApp:()=>{
+   calls.push('start');
+   vm.runInContext(html.slice(html.indexOf('  if(telegramId && pendingWebQuiz)'),html.indexOf('  const SPLASH_CAP = 1600;')),c);
+  }
+ });
+ c.document.querySelector=()=>current;
+ vm.runInContext(html.slice(html.indexOf('function startWebSession(){'),html.indexOf('function showInstallGuide(){')),c);
+ return {...x,navigate:()=>{current='profile'}};
+}
+test('public quiz links own a guest web entry even after a previous visit, without waiting for a profile',async()=>{
+ const id='a'.repeat(32);
+ for(const target of ['games_quizzes','kq_'+id]){
+  const {c,calls}=quizEntry(target,{wait:()=>assert.fail('no guest profile request')});
+  c.startWebSession();await settle();
+  assert.deepEqual(calls.filter(v=>v!=='forget'),['demo','games',target===('kq_'+id)?id:'quizzes']);
+  await c.resumeWebQuiz();assert.equal(calls.filter(v=>v==='games').length,1);
+ }
+ for(const target of ['kq_invalid','games_quizzes_extra','']){
+  const {c,calls}=quizEntry(target);c.startWebSession();await settle();
+  assert.deepEqual(calls,['install']);
+ }
+});
+test('failed auth never opens a guest quiz and session recovery resumes the signed-in route once',async()=>{
+ const {c,calls}=quizEntry('games_quizzes');
+ c.fetch=async()=>{throw Error('offline')};
+ c.startWebSession();await settle();
+ assert(!calls.includes('demo')&&!calls.includes('games'));
+ c.fetch=async()=>({ok:true,status:200,json:async()=>({telegram_id:77})});
+ await c.retryAccessRecovery();await settle();await c.resumeWebQuiz();
+ assert.equal(calls.filter(v=>v==='quizzes').length,1);assert(!calls.includes('demo'));
+});
+test('expired session needs login and a slow profile cannot navigate away from another screen',async()=>{
+ let release;
+ const {c,calls,navigate}=quizEntry('games_quizzes',{saved:true,wait:()=>new Promise(r=>release=r)});
+ c.startWebSession();await settle();assert(calls.includes('login'));assert(!calls.includes('demo'));
+ c.telegramId=77;c.startApp();navigate();release();await settle();
+ assert(!calls.includes('games'));
+});
+test('dismissing a failed session leaves a reload action only when the page would be blank',()=>{
+ for(const behind of ['', 'app-shell','web-login-screen','funnel-screen','web-add-home-screen-screen']){
+   const {c,nodes,open}=fixture();
+   if(behind)c.document.getElementById(behind).offsetWidth=320;
+   c.openAccessRecovery('session',true);c.dismissAccessRecovery();
+   assert(!open('access-recovery-overlay'));
+   const bar=nodes['access-recovery-overlay'];
+   assert.equal(bar.classList.contains('retry-only'),!behind);
+   c.closeAccessRecovery();assert(!bar.classList.contains('retry-only'));
+ }
+});
