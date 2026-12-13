@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v868 -->
+<!-- FILE_VERSION: index-v869 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v868';
+window.CLUB_BUILD_ID = 'app-v869';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -20008,6 +20008,7 @@ function botAccessTell(granted){
 let botAccessAskedOnStart = false;
 
 async function botAccessAskOnStart(){
+  if (/^reply(?:plan)?_[1-9]\d{0,9}$/.test(appStartParamRaw())) return;
   if (botAccessAskedOnStart) return;
   botAccessAskedOnStart = true;
   try {
@@ -22217,7 +22218,7 @@ function guestTourTry(){
 
 function renderDemoBanner(){
   if (typeof refreshLiveAccess === 'function') refreshLiveAccess();
-  if(!isMember){window.ClubAnswers?.clear();window.ClubIntroduction?.render();window.MemberProfiles?.refreshSummary();}
+  if(!isMember){window.ClubAnswers?.memberRefresh?.();window.ClubIntroduction?.render();window.MemberProfiles?.refreshSummary();}
   const guide=document.querySelector('[onclick="openHowToUsePopup()"] .tile-label');
   if(guide)guide.textContent=isMember?'Как пользоваться клубом':isPaused?'Как вернуться в клуб':'Что доступно в демо';
   const el = document.getElementById('demo-banner');
@@ -42185,7 +42186,7 @@ function startWebSession(){
   loadUrgentNewsForWebEntry();
   if(setupInstallEntry()){showInstallGuide();return;}
   const entry=appStartParam();
-  if(sharedMemberId(entry)){
+  if(sharedMemberId(entry)||/^reply(?:plan)?_[1-9]\d{0,9}$/.test(entry)){
     funnelSuppressed=true;
     proceedToWebLogin();return;
   }
@@ -42366,6 +42367,13 @@ async function init(){
     try {
       // Personal access must not depend on marketing presence or attribution.
       const accessStart = appStartParamRaw();
+      const replyLink=/^reply(plan)?_([1-9]\d{0,9})$/.exec(accessStart);
+      if(replyLink){
+        if(document.readyState==='loading')await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));
+        await profileReady;
+        if(telegramId)await window.ClubAnswers.openLink(Number(replyLink[2]),!!replyLink[1]);
+        return;
+      }
       const sharedId=sharedMemberId(accessStart);
       if(sharedId){
         // Wait for the real identity, including a manual browser login. A
@@ -52271,13 +52279,17 @@ window.MemberProfiles={back:profileSheetBack,shared,premiumBack,resumePremium,ha
 #pa-sheet blockquote{margin:0;padding:0 0 16px;line-height:1.6;font-size:15px;white-space:pre-wrap}
 #pa-sheet .pa-text{font-size:16px;line-height:1.62;white-space:pre-wrap;overflow-wrap:anywhere}
 #pa-sheet .pa-choice{font:inherit;text-align:left;padding:14px 16px;white-space:normal;width:100%;min-height:46px}
+#pa-sheet .pa-plan{display:grid;gap:16px;border-top:1px solid var(--line);padding-top:16px}
+#pa-sheet .pa-plan p{margin:0;line-height:1.55;font-size:15px}
+#pa-sheet .pa-plan .pa-choice{text-align:center;border:1px solid #e5793b;box-shadow:0 3px 14px #f3814630;color:var(--text);font-weight:600;line-height:1.45}
+#pa-sheet .pa-content{scroll-padding-block:10px;padding-block:6px}
 #pa-sheet :focus-visible,#pa-home:focus-visible,#pa-profile:focus-visible{outline:2px solid #e5793b;outline-offset:3px}
 body:has(#pa-sheet[open]){overflow:hidden}
 </style>
 <script id="personal-answer-module">
 /* Personal answers only. No local storage, tracking payloads or polling. */
 window.ClubAnswers=(()=>{
-  let owner=null, items=[], epoch=0, dialog, host;
+  let owner=null, items=[], epoch=0, dialog, host, linked=0;
   const home=()=>document.getElementById('pa-home');
   const profile=()=>document.getElementById('pa-profile');
   const allowed=()=>isMember && !!owner && owner===telegramId;
@@ -52293,7 +52305,7 @@ window.ClubAnswers=(()=>{
     if(profile())profile().hidden=!allowed()||!items.length;
   }
   function clear(){
-    ++epoch;items=[];owner=null;dialog?.close();host?.replaceChildren();paint();
+    ++epoch;linked=0;items=[];owner=null;dialog?.close();host?.replaceChildren();paint();
   }
   function sync(id,rows){
     if(!isMember||!telegramId){clear();return;}
@@ -52301,7 +52313,7 @@ window.ClubAnswers=(()=>{
     if(owner!==id)clear();
     owner=id;
     items=(Array.isArray(rows)?rows:[]).filter(x=>Number.isSafeInteger(x?.id)&&x.id>0&&x.version);
-    if(dialog?.open&&host.dataset.version&&!items.some(x=>x.version===host.dataset.version)){
+    if(!linked&&dialog?.open&&host.dataset.version&&!items.some(x=>x.version===host.dataset.version)){
       dialog.close();host.replaceChildren();
     }
     paint();
@@ -52314,7 +52326,7 @@ window.ClubAnswers=(()=>{
       close.onclick=()=>dialog.close();
       host=node('div','','pa-content');
       const head=node('header','','pa-fixed-head');head.append(node('h2',''),close);head.firstChild.id='pa-title';dialog.append(head,host);document.body.append(dialog);
-      dialog.addEventListener('close',()=>{if(!dialog.open){++epoch;host.replaceChildren();delete host.dataset.version;}});
+      dialog.addEventListener('close',()=>{if(!dialog.open){++epoch;linked=0;host.replaceChildren();delete host.dataset.version;window.appSyncNavigation?.();}});
       dialog.addEventListener('click',e=>{
         if(e.target!==dialog)return;
         const b=dialog.getBoundingClientRect();
@@ -52324,24 +52336,55 @@ window.ClubAnswers=(()=>{
     delete host.dataset.version;
     host.replaceChildren();
     if(!dialog.open)dialog.showModal();
+    window.appSyncNavigation?.();
   }
   function title(label){
     dialog.querySelector('#pa-title').textContent=label;host.scrollTop=0;
   }
   function list(){
     if(!allowed())return clear();
-    ++epoch;mount();title('Ответы Дениса');
+    ++epoch;linked=0;mount();title('Ответы Дениса');
     for(const row of items){
       const date=new Date(row.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
       host.append(button((row.unread?'Новый · ':'')+date+' · № '+row.id,()=>openOne(row)));
     }
     dialog.querySelector('.ci-close').focus({preventScroll:true});
   }
+  function openLink(id,plan=false){
+    if(!telegramId||!Number.isSafeInteger(id)||id<1)return;
+    if(owner!==telegramId)clear();
+    owner=telegramId;
+    return openOne({id,link:true,plan});
+  }
+  function subscription(kind,valid,caption){
+    const box=node('section','','pa-plan'),renew=kind==='restore';
+    const hint=node('p',renew?'Нажмёшь кнопку — подписка снова будет продлеваться автоматически. Дата и условия останутся прежними.':'Подписка закончилась. Можно выбрать новый тариф. Ответ останется доступен по этой ссылке.');
+    hint.setAttribute('role','status');
+    const btn=button(caption||(renew?'Вернуть подписку':'Вернуться в клуб'),async()=>{
+      if(!valid()||btn.disabled)return;
+      if(!renew){dialog.close();openBuyRoute(true);return;}
+      btn.disabled=true;btn.textContent='Включаем…';
+      try{
+        await apiRequest(API_URL+'/subscription/reactivate',{method:'POST',rfNoRetry:true,
+          headers:{'Content-Type':'application/json',...sessionHeaders()},
+          body:JSON.stringify({telegram_id:telegramId})},20000);
+        if(!valid())return;
+        btn.remove();hint.textContent='Автопродление включено.';
+        void loadProfile();
+      }catch(_){
+        if(!valid())return;
+        btn.remove();hint.textContent='Не удалось подтвердить автопродление. Проверь статус подписки в профиле.';
+      }
+    });
+    box.append(hint,btn);
+    return box;
+  }
   async function openOne(row){
-    if(!allowed()||!row)return clear();
+    if(!row||!owner||owner!==telegramId||(!row.link&&!allowed()))return clear();
+    linked=row.link?row.id:0;
     mount();title('Ответ Дениса');
     const req=++epoch;
-    const valid=()=>allowed()&&req===epoch&&dialog.open;
+    const valid=()=>!!owner&&owner===telegramId&&(allowed()||linked===row.id)&&req===epoch&&dialog.open;
     const url=API_URL+'/personal-answers/'+row.id;
     host.append(node('p','Открываю ответ…'));
     let data;
@@ -52352,6 +52395,10 @@ window.ClubAnswers=(()=>{
     }catch(e){
       if(!valid())return;
       host.lastChild.remove();
+      if([403,404].includes(Number(e.status||e.statusCode))){
+        host.append(node('p','Ответ недоступен. Проверь, что вошёл с аккаунта, с которого задавал вопрос.'));
+        return;
+      }
       host.append(node('p','Пока не удалось открыть ответ.'),button('Попробовать ещё раз',()=>openOne(row)));
       return;
     }
@@ -52364,14 +52411,39 @@ window.ClubAnswers=(()=>{
     quote.append(summary,node('blockquote',data.question));
     const reply=node('div',data.answer,'pa-text');
     host.append(quote,reply);
-    if(items.length>1)host.append(button('Все ответы',list));
+    if(allowed()&&items.length>1)host.append(button('Все ответы',list));
+    const plan=['new','restore'].includes(data.subscription)?subscription(data.subscription,valid,data.subscription_label):null;
+    if(plan)host.append(plan);
     host.scrollTop=0;dialog.querySelector('.ci-close').focus({preventScroll:true});
+    if(plan&&row.plan){
+      const target=plan.querySelector('button');
+      host.scrollTop=host.scrollHeight;
+      target.focus({preventScroll:true});
+      // Telegram can report safe areas after opening the sheet. Keep only the
+      // requested action visible, and yield as soon as the reader moves away.
+      if(window.ResizeObserver){
+        let position=host.scrollTop;
+        const resize=new ResizeObserver(()=>{
+          if(!valid()||document.activeElement!==target||host.scrollTop<position-2){
+            resize.disconnect();return;
+          }
+          host.scrollTop=host.scrollHeight;
+          position=host.scrollTop;
+        });
+        resize.observe(host);
+        target.addEventListener('blur',()=>resize.disconnect(),{once:true});
+      }
+    }
     if(!row.unread&&row.version===data.version)return;
     // Do not count a response that arrived after closing or backgrounding.
     const mark=async()=>{
       if(!valid())return;
       if(document.hidden){document.addEventListener('visibilitychange',mark,{once:true});return;}
       if(!reply.getClientRects().length)return;
+      const bounds=host.getBoundingClientRect(),area=reply.getBoundingClientRect();
+      if(area.top>=bounds.bottom||area.bottom<=bounds.top){
+        host.addEventListener('scroll',mark,{once:true,passive:true});return;
+      }
       try{
         const ack=await apiRequest(url+'/opened',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:data.version})});
         if(allowed()&&ack.ok){
@@ -52388,7 +52460,12 @@ window.ClubAnswers=(()=>{
     if(e.target.closest('#pa-profile'))items.length===1?openOne(items[0]):list();
   });
   window.addEventListener('pagehide',()=>{dialog?.close();host?.replaceChildren()});
-  return {sync,clear};
+  // The guest shell may finish rendering after a former member has opened a link.
+  function memberRefresh(){
+    if(!linked||owner!==telegramId||!dialog?.open)clear();
+    else {items=[];paint();}
+  }
+  return {sync,clear,memberRefresh,openLink};
 })();
 </script>
 <script id="introduction-module">
