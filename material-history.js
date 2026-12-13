@@ -58,25 +58,61 @@
   const wrap=document.getElementById('continue-progress-wrap'),bar=document.getElementById('continue-progress-bar');
   const measurable=x.duration>0&&x.kind!=='lecture';if(wrap)wrap.style.display=measurable?'':'none';if(bar)bar.style.width=(measurable?Math.min(100,100*x.position/x.duration):0)+'%';
   let list=document.getElementById('continue-recent');
-  if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>e.stopPropagation();block.querySelector('.continue-panel').append(list);}
+  if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>{e.stopPropagation();root.hideOnbHelp?.();};
+   list.ontoggle=()=>{
+    if(!list.open)return;
+    const nav=document.getElementById('tabbar');
+    if(!nav?.offsetHeight||!list.offsetHeight)return;
+    const bounds=list.getBoundingClientRect();
+    const delta=bounds.bottom+18-nav.getBoundingClientRect().top;
+    const top=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
+    const shift=Math.min(delta,bounds.top-top-16);
+    if(shift>0)root.scrollBy({top:shift,behavior:root.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+   };
+   block.querySelector('.continue-panel').append(list);}
   const signature=JSON.stringify(recent.slice(1,3));
   if(list&&signature!==listSignature){listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);for(const item of recent.slice(1,3)){const b=document.createElement('button');b.type='button';b.className='material-history-recent';b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item);list.append(b);}}
   return true;
  }
- let opening=false;
+ let opening=null,serial=0;
+ function cancelPending(){
+  serial++;
+  if(!opening)return;
+  clearTimeout(opening.timer);
+  opening=null;
+  const kicker=document.getElementById('continue-kicker');
+  if(kicker?.textContent==='Открываю игру…')render();
+ }
  async function open(item){
-  if(opening)return;item=item||available()[0];if(!item)return false;opening=true;
+  item=item||available()[0];if(!item)return false;
+  const request={key:key(item),owner:identity()};
+  if(opening?.key===request.key&&opening.owner===request.owner)return;
+  cancelPending();
+  opening=request;
+  const id=serial;
+  const current=()=>serial===id&&identity()===request.owner;
+  root.hideOnbHelp?.();
+  if(item.kind==='game'&&request.key===key(available()[0]||{})){
+   request.timer=setTimeout(()=>{
+    const kicker=document.getElementById('continue-kicker');
+    if(kicker&&current()&&request.key===key(available()[0]||{}))kicker.textContent='Открываю игру…';
+   },500);
+  }
   try{
    const x={...item};
-   if(['audio','insights','lecture'].includes(x.kind)){
+   if(x.kind==='insights'){
+    await openLectureByKey(x.id,'insights',undefined,current);
+   }else if(['audio','lecture'].includes(x.kind)){
     const l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(x.id),{},8000);
+    if(!current())return false;
+    if(!l?.slug||l.slug!==x.id)throw Error('Missing lecture');
     if(x.kind==='lecture'){
      if(!lectureRecordingAccess(l)){openLectureAsGuest(l);return true;}
      remember('lecture',x.id,l.title,{platform:x.platform});
      if(x.platform==='vk'&&l.link_vk)openUrl(l.link_vk);else openLectureByPlatform(l);
     }else if(x.kind==='audio'){
      plPendingSeek={slug:l.slug,sec:x.completed?0:x.position};playOneLecture(l);
-    }else{await openLectureByKey(l.slug,'insights');}
+    }
    }else if(x.kind==='magazine'){await loadMagazine();await readMagazineIssue(x.id,x.platform||'mobile');}
    else if(x.kind==='digest')await openDigest(x.id);
    else if(x.kind==='personal_digest'){const [start,end]=x.id.split(':');await openPersonalDigest(start,end);}
@@ -84,14 +120,19 @@
    else if(x.kind==='bonus')await resumeBonusVideo(x.id);
    else if(x.kind==='game'){
     if(x.platform)return false;
-    switchView('games');await waitProfile(4000);await ggLoad();
-    const game=ggFind(x.id.split(':')[0]);if(!game||game.locked){if(game)ggTap(game.key);else showToast('Игра сейчас недоступна');return true;}
-    if(x.id.startsWith('ignore:'))ClubIgnoreGame.open({resumeId:x.id.slice(7)});
-    else if(!(await ggResume({game_key:x.id.split(':')[0],session_id:x.id.split(':').slice(1).join(':')}))){remember(x.kind,x.id,x.title,{completed:true});showToast('Эта партия завершена');}
+    await ggContinueHistory(x,current);
    }else if(x.kind==='learning'){await QuizRecommendations.resume(x.id);}
    return true;
-  }catch(e){showToast('Не удалось открыть материал. Попробуй ещё раз.');return true;}
-  finally{opening=false;}
+  }catch(e){
+   if(current())showToast(item.kind==='game'?'Не удалось открыть партию. Попробуй ещё раз.':'Не удалось открыть материал. Попробуй ещё раз.');
+   return true;
+  }
+  finally{
+   if(opening===request){
+    if(item.kind==='game')cancelPending();
+    else opening=null;
+   }
+  }
  }
  function watchScroll(kind,id,title,element){
   if(!element)return;
@@ -119,5 +160,5 @@
  root.addEventListener('online',()=>{sync();flush();});
  root.addEventListener('pagehide',()=>{for(const capture of readers)capture();queueMicrotask(flush);});
  document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const capture of readers)capture();flush();}});
-  root.ClubMaterialHistory={remember,media,get,render,sync,flush,open,available,hasHistory:()=>{useOwner();return items.length>0;},watchScroll,stopScroll,attachAudio,merge};
+  root.ClubMaterialHistory={remember,media,get,render,sync,flush,open,cancelPending,available,hasHistory:()=>{useOwner();return items.length>0;},watchScroll,stopScroll,attachAudio,merge};
 })(window);

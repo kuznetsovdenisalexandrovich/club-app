@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v870 -->
+<!-- FILE_VERSION: index-v871 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v870';
+window.CLUB_BUILD_ID = 'app-v871';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10597,25 +10597,61 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
   const wrap=document.getElementById('continue-progress-wrap'),bar=document.getElementById('continue-progress-bar');
   const measurable=x.duration>0&&x.kind!=='lecture';if(wrap)wrap.style.display=measurable?'':'none';if(bar)bar.style.width=(measurable?Math.min(100,100*x.position/x.duration):0)+'%';
   let list=document.getElementById('continue-recent');
-  if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>e.stopPropagation();block.querySelector('.continue-panel').append(list);}
+  if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>{e.stopPropagation();root.hideOnbHelp?.();};
+   list.ontoggle=()=>{
+    if(!list.open)return;
+    const nav=document.getElementById('tabbar');
+    if(!nav?.offsetHeight||!list.offsetHeight)return;
+    const bounds=list.getBoundingClientRect();
+    const delta=bounds.bottom+18-nav.getBoundingClientRect().top;
+    const top=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
+    const shift=Math.min(delta,bounds.top-top-16);
+    if(shift>0)root.scrollBy({top:shift,behavior:root.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+   };
+   block.querySelector('.continue-panel').append(list);}
   const signature=JSON.stringify(recent.slice(1,3));
   if(list&&signature!==listSignature){listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);for(const item of recent.slice(1,3)){const b=document.createElement('button');b.type='button';b.className='material-history-recent';b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item);list.append(b);}}
   return true;
  }
- let opening=false;
+ let opening=null,serial=0;
+ function cancelPending(){
+  serial++;
+  if(!opening)return;
+  clearTimeout(opening.timer);
+  opening=null;
+  const kicker=document.getElementById('continue-kicker');
+  if(kicker?.textContent==='Открываю игру…')render();
+ }
  async function open(item){
-  if(opening)return;item=item||available()[0];if(!item)return false;opening=true;
+  item=item||available()[0];if(!item)return false;
+  const request={key:key(item),owner:identity()};
+  if(opening?.key===request.key&&opening.owner===request.owner)return;
+  cancelPending();
+  opening=request;
+  const id=serial;
+  const current=()=>serial===id&&identity()===request.owner;
+  root.hideOnbHelp?.();
+  if(item.kind==='game'&&request.key===key(available()[0]||{})){
+   request.timer=setTimeout(()=>{
+    const kicker=document.getElementById('continue-kicker');
+    if(kicker&&current()&&request.key===key(available()[0]||{}))kicker.textContent='Открываю игру…';
+   },500);
+  }
   try{
    const x={...item};
-   if(['audio','insights','lecture'].includes(x.kind)){
+   if(x.kind==='insights'){
+    await openLectureByKey(x.id,'insights',undefined,current);
+   }else if(['audio','lecture'].includes(x.kind)){
     const l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(x.id),{},8000);
+    if(!current())return false;
+    if(!l?.slug||l.slug!==x.id)throw Error('Missing lecture');
     if(x.kind==='lecture'){
      if(!lectureRecordingAccess(l)){openLectureAsGuest(l);return true;}
      remember('lecture',x.id,l.title,{platform:x.platform});
      if(x.platform==='vk'&&l.link_vk)openUrl(l.link_vk);else openLectureByPlatform(l);
     }else if(x.kind==='audio'){
      plPendingSeek={slug:l.slug,sec:x.completed?0:x.position};playOneLecture(l);
-    }else{await openLectureByKey(l.slug,'insights');}
+    }
    }else if(x.kind==='magazine'){await loadMagazine();await readMagazineIssue(x.id,x.platform||'mobile');}
    else if(x.kind==='digest')await openDigest(x.id);
    else if(x.kind==='personal_digest'){const [start,end]=x.id.split(':');await openPersonalDigest(start,end);}
@@ -10623,14 +10659,19 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
    else if(x.kind==='bonus')await resumeBonusVideo(x.id);
    else if(x.kind==='game'){
     if(x.platform)return false;
-    switchView('games');await waitProfile(4000);await ggLoad();
-    const game=ggFind(x.id.split(':')[0]);if(!game||game.locked){if(game)ggTap(game.key);else showToast('Игра сейчас недоступна');return true;}
-    if(x.id.startsWith('ignore:'))ClubIgnoreGame.open({resumeId:x.id.slice(7)});
-    else if(!(await ggResume({game_key:x.id.split(':')[0],session_id:x.id.split(':').slice(1).join(':')}))){remember(x.kind,x.id,x.title,{completed:true});showToast('Эта партия завершена');}
+    await ggContinueHistory(x,current);
    }else if(x.kind==='learning'){await QuizRecommendations.resume(x.id);}
    return true;
-  }catch(e){showToast('Не удалось открыть материал. Попробуй ещё раз.');return true;}
-  finally{opening=false;}
+  }catch(e){
+   if(current())showToast(item.kind==='game'?'Не удалось открыть партию. Попробуй ещё раз.':'Не удалось открыть материал. Попробуй ещё раз.');
+   return true;
+  }
+  finally{
+   if(opening===request){
+    if(item.kind==='game')cancelPending();
+    else opening=null;
+   }
+  }
  }
  function watchScroll(kind,id,title,element){
   if(!element)return;
@@ -10658,7 +10699,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
  root.addEventListener('online',()=>{sync();flush();});
  root.addEventListener('pagehide',()=>{for(const capture of readers)capture();queueMicrotask(flush);});
  document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const capture of readers)capture();flush();}});
-  root.ClubMaterialHistory={remember,media,get,render,sync,flush,open,available,hasHistory:()=>{useOwner();return items.length>0;},watchScroll,stopScroll,attachAudio,merge};
+  root.ClubMaterialHistory={remember,media,get,render,sync,flush,open,cancelPending,available,hasHistory:()=>{useOwner();return items.length>0;},watchScroll,stopScroll,attachAudio,merge};
 })(window);
 </script>
 <script data-club-bundle="meeting-recordings.js">/* Private Telemost replay. The permanent target is meeting_<calendar event ID>. */
@@ -11178,7 +11219,14 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #continue-recent[hidden]{display:none}
 #continue-recent summary{cursor:pointer;color:var(--text-dim);font:inherit;font-size:13px;min-height:32px;line-height:32px}
 .material-history-recent{display:block;width:100%;text-align:left;margin:12px 0 0;padding:12px;border:1px solid var(--border);border-radius:14px;background:#ffffff09;color:var(--text);font:inherit;font-size:14px;line-height:1.5;cursor:pointer;overflow-wrap:anywhere}
-#continue-recent :focus-visible{outline:2px solid var(--warm);outline-offset:4px}
+#continue-recent :focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#continue-recent .material-history-recent{margin-top:16px}
+#continue-recent :is(summary,button),#continue-card{scroll-margin-block:calc(var(--safe-top,0px) + 18px) calc(140px + env(safe-area-inset-bottom,0px))}
+#continue-card:focus-visible{outline:2px solid var(--warm);outline-offset:-4px}
+#continue-card .continue-title{overflow-wrap:anywhere}
+#continue-card .continue-label{overflow-wrap:anywhere}
+#continue-card{padding-right:86px}
+@media(max-width:360px){#continue-card{padding-right:74px!important}}
 </style><style id="introduction-shared-glass">
 /* Checklist uses the application's shared modal surface and stream edge glow. */
 [data-theme="light"] .ci-sheet:has(.ci-steps){background:linear-gradient(145deg,rgba(255,255,255,.28),rgba(255,255,255,.025)),var(--paper-noise),#e7dfd5;background-blend-mode:soft-light,multiply,normal;border:1px solid rgba(255,255,255,.58);box-shadow:var(--sh-r);backdrop-filter:none}
@@ -11544,7 +11592,7 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
 
     <div class="hblock" data-block="continue">
     <div class="section-label">Продолжить</div>
-    <div class="card continue-panel"><div class="continue-card" id="continue-card" onclick="openContinue()">
+    <div class="card continue-panel"><div class="continue-card" id="continue-card" role="button" tabindex="0" onclick="openContinue()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();if(!event.repeat)this.click()}">
       <div class="continue-label"><span class="continue-play">▶</span><span id="continue-kicker">—</span></div>
       <div class="continue-title" id="continue-title">Загрузка...</div>
       <div class="continue-progress" id="continue-progress-wrap" style="display:none">
@@ -13026,12 +13074,12 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
   </div>
 
   <!-- Незаконченная партия после перезапуска приложения -->
-  <div class="gg-overlay" id="gg-m-resume" onclick="if(event.target===this)ggResumeNo()">
+  <div class="gg-overlay" id="gg-m-resume" onclick="if(event.target===this)ggClose('gg-m-resume')">
     <div class="gg-modal" style="position:relative">
-      <button class="gg-modal-close" onclick="ggResumeNo()">✕</button>
+      <button class="gg-modal-close" aria-label="Закрыть" onclick="ggClose('gg-m-resume')">✕</button>
       <div class="gg-robot"></div>
       <div class="gg-modal-h" data-text="games.resume_h">Партия осталась незаконченной</div>
-      <div class="gg-modal-p"><span data-text="games.resume_p">Приложение закрылось посреди разговора. Клиент всё ещё ждёт ответа.</span>
+      <div class="gg-modal-p"><span data-text="games.resume_p">Продолжить с последнего хода?</span>
         <span id="gg-resume-name" style="display:block;margin-top:6px;font-weight:700"></span></div>
       <button class="gg-btn gg-btn-primary gg-btn-md" style="margin-bottom:10px"
               onclick="ggResumeYes()" data-text="games.resume_yes">Продолжить</button>
@@ -13042,7 +13090,7 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
   <div class="gg-overlay" id="gg-m-quit" onclick="if(event.target===this)ggClose('gg-m-quit')">
     <div class="gg-modal">
       <div class="gg-modal-h" data-text="games.quit_h">Выйти из партии?</div>
-      <div class="gg-modal-p" data-text="games.quit_p">Партия останется незаконченной, вернуться к ней не получится.</div>
+      <div class="gg-modal-p" data-text="games.quit_p">Сможешь продолжить партию позже с главной.</div>
       <div class="gg-btn-row">
         <button class="gg-btn gg-btn-ghost gg-btn-md" onclick="ggClose('gg-m-quit')" data-text="games.quit_stay">Играю дальше</button>
         <button class="gg-btn gg-btn-primary gg-btn-md" onclick="ggClose('gg-m-quit');ggBackToList()" data-text="games.quit_go">Выйти</button>
@@ -15290,6 +15338,14 @@ body.fo-on #fo-bar{display:block}
   background:linear-gradient(180deg,rgba(26,32,58,.97),rgba(18,23,45,.98)) padding-box,
              var(--gg-edge-conic-b) border-box}
 #gg-pops .gg-overlay{background:rgba(16,20,40,.55)}
+#gg-m-quit .gg-modal-h,#gg-m-resume .gg-modal-h{padding-right:0}
+#gg-pops :is(#gg-m-resume,#gg-m-quit,#gg-m-rules) .gg-btn-primary{
+  color:var(--gg-ink);background:var(--gg-pill);border:1px solid var(--warm);box-shadow:0 4px 16px rgba(245,99,49,.16)}
+#gg-pops #gg-m-resume .gg-btn-primary{margin-bottom:16px!important}
+#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules) button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+#gg-pops #gg-m-quit .gg-btn-row{gap:16px}
+#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules) .gg-modal{overflow-wrap:anywhere}
+#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules) .gg-btn{height:auto;min-height:44px;white-space:normal}
 
 /* Плашка замка больше не используется в ленте — оставлена для попапов */
 #gg-root .gg-lockednote{align-self:stretch;max-width:none}
@@ -19581,6 +19637,8 @@ function appBackLayer(){
   if(dialog?.id==='lead-data-consent')return {el:dialog,dismiss:()=>window.closeClubDataConsent?.()};
   if(dialog?.id==='lead-material-dialog')return {el:dialog,dismiss:()=>window.LeadMaterialNavigation?.back()};
   const explicit={
+    'gg-m-resume':()=>ggClose('gg-m-resume'),'gg-m-quit':()=>ggClose('gg-m-quit'),
+    'gg-m-rules':()=>ggClose('gg-m-rules'),'gg-m-level':()=>ggClose('gg-m-level'),'gg-m-member':()=>ggClose('gg-m-member'),
     'later-overlay':()=>closeLaterTimer(),'tz-sheet':()=>closeTzSheet(),
     'ci-overlay':()=>window.ClubIntroduction?.back(),
     'live-full':()=>liveLayerBack('live-full-video',collapseLiveFull),
@@ -19786,6 +19844,7 @@ async function refreshScreenData(name, force){
 let bonusResumeEpoch=0;
 function switchView(name, preserveGame) {
   ++bonusResumeEpoch;
+  window.ClubMaterialHistory?.cancelPending?.();
   if(name==='games')hideOnbHelp();
   if(name!=='points-info'&&document.getElementById('view-points-info')?.classList.contains('active'))resetPointsPurchase();
   if(name!=='games'&&typeof kqLeave==='function')kqLeave();
@@ -20006,6 +20065,7 @@ function botAccessTell(granted){
    равно не покажет, а `botAccessAskedOnStart` бережёт от гонки, если старт
    приложения случится дважды (возврат из бота, перезапуск оболочки). */
 let botAccessAskedOnStart = false;
+let startupBotAccess=null;
 
 async function botAccessAskOnStart(){
   if (/^reply(?:plan)?_[1-9]\d{0,9}$/.test(appStartParamRaw())) return;
@@ -24287,7 +24347,7 @@ const APP_TEXTS = {
   'lite.offer_yes': { c:'Щадящий режим', l:'Кнопка согласия', w:'Попап при запуске', i:false, t:'Включить' },
   'lite.offer_no': { c:'Щадящий режим', l:'Отказ от режима', w:'Попап при запуске', i:false, t:'Не надо' },
   'games.resume_h': { c:'Игры', l:'Заголовок возврата в партию', w:'Попап на списке игр', i:false, t:'Партия осталась незаконченной' },
-  'games.resume_p': { c:'Игры', l:'Текст возврата в партию', w:'Попап на списке игр', i:false, t:'Приложение закрылось посреди разговора. Клиент всё ещё ждёт ответа.' },
+  'games.resume_p': { c:'Игры', l:'Текст возврата в партию', w:'Попап на списке игр', i:false, t:'Продолжить с последнего хода?' },
   'games.resume_yes': { c:'Игры', l:'Кнопка возврата в партию', w:'Попап на списке игр', i:false, t:'Продолжить' },
   'games.resume_no': { c:'Игры', l:'Отказ вернуться в партию', w:'Попап на списке игр', i:false, t:'Не надо' },
   'games.resume_gone': { c:'Игры', l:'Партия уже закрыта', w:'Тост', i:false, t:'Та партия уже закрыта — начнём заново' },
@@ -24470,7 +24530,7 @@ const APP_TEXTS = {
   'games.level_points': { c:'Игры', l:'Кнопка про баллы в попапе уровня', w:'Попап', i:false, t:'Как получить баллы' },
   'games.start': { c:'Игры', l:'Кнопка старта партии', w:'Попап правил', i:false, t:'Начать партию' },
   'games.quit_h': { c:'Игры', l:'Заголовок выхода', w:'Попап', i:false, t:'Выйти из партии?' },
-  'games.quit_p': { c:'Игры', l:'Текст выхода', w:'Попап', i:false, t:'Партия останется незаконченной, вернуться к ней не получится.' },
+  'games.quit_p': { c:'Игры', l:'Текст выхода', w:'Попап', i:false, t:'Сможешь продолжить партию позже с главной.' },
   'games.quit_stay': { c:'Игры', l:'Кнопка «остаться»', w:'Попап', i:false, t:'Играю дальше' },
   'games.quit_go': { c:'Игры', l:'Кнопка «выйти»', w:'Попап', i:false, t:'Выйти' },
   'games.fail_h': { c:'Игры', l:'Заголовок ошибки хода', w:'Попап', i:false, t:'Клиент задумался слишком надолго' },
@@ -29355,6 +29415,7 @@ function renderOnbNotes(){
    найденными занятиями ещё открыт — уведомление там просто мешало бы */
 let onbHelpPending = false;
 function showOnbHelpLater(){
+  if(document.getElementById('continue-recent')?.open)return;
   if(document.getElementById('view-games')?.classList.contains('active'))return;
   const ai = document.getElementById('ai-popup-overlay');
   if (ai?.classList.contains('open') || document.body.classList.contains('player-open')){
@@ -30564,7 +30625,9 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
     // ⚠️ ВЫЖИМКУ ГОСТЮ ПОКАЗЫВАЕМ — так было задумано и до диплинков
     // (`openInsightsModal` пускает демо сознательно): именно ей и прогреваем
     if (mode === 'insights' && (lec.key_insights || []).length){
-      setTimeout(function(){ openInsightsModal(0); }, 120);
+      setTimeout(function(){
+      if(!stillHere||(libraryTargetLecture===lec&&document.getElementById('view-library')?.classList.contains('active')))openInsightsModal(0);
+    }, 120);
       return;
     }
     // Аудио гостю тоже даём: сервер отдаст урезанное превью, дальше пейвол
@@ -30594,7 +30657,9 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
   if (mode === 'audio' && (lec.has_audio || (lec.audio_url || '').trim())){
     setTimeout(function(){ if(!stillHere||libraryTargetLecture===lec)playLecture(0); }, 120);
   } else if (mode === 'insights' && (lec.key_insights || []).length){
-    setTimeout(function(){ openInsightsModal(0); }, 120);
+    setTimeout(function(){
+      if(!stillHere||(libraryTargetLecture===lec&&document.getElementById('view-library')?.classList.contains('active')))openInsightsModal(0);
+    }, 120);
   }
 }
 
@@ -40593,7 +40658,8 @@ function startApp(){
   /* Пояс — сразу при старте: он нужен всем дожимам, а не только таймеру */
   if (typeof sendTimezone === 'function') sendTimezone('auto');
   if (typeof loadBotAccess === 'function'){
-    loadBotAccess().then(function(){
+    startupBotAccess=loadBotAccess();
+    startupBotAccess.then(function(){
       if (typeof botAccessAskOnStart === 'function') botAccessAskOnStart();
     }).catch(function(){
       if (typeof botAccessAskOnStart === 'function') botAccessAskOnStart();
@@ -48699,23 +48765,36 @@ async function ggOpen(){
   ggLoad();
 }
 
-async function ggLoad(){
+async function ggReadList(){
+  const q=telegramId?'telegram_id='+encodeURIComponent(telegramId):'guest_key='+encodeURIComponent(ggGuestKey());
+  const r=await ggFetch(API_URL+'/games/list?ignore_v1=1&'+q+'&invitation='+encodeURIComponent(gameInviteToken()),{},8000);
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const data=await r.json();
+  if(!Array.isArray(data?.games))throw Error('Missing game list');
+  return data;
+}
+function ggApplyList(data){
+  ggList=data;
+  if(typeof renderTabDots==='function')renderTabDots();
+  ggLoadedOnce=true;
+  ggRenderList();
+}
+let ggLoadSerial=0;
+async function ggLoad(offer=true){
+  const serial=++ggLoadSerial,owner=telegramId;
   const epoch=ggViewEpoch;
   const box = document.getElementById('gg-list');
   if (!ggLoadedOnce) box.innerHTML = '<div class="gg-skel"></div><div class="gg-skel"></div>';
   try {
-    const q = telegramId ? ('telegram_id=' + encodeURIComponent(telegramId))
-                         : ('guest_key=' + encodeURIComponent(ggGuestKey()));
-    const r = await fetch(API_URL + '/games/list?ignore_v1=1&' + q + '&invitation=' + encodeURIComponent(gameInviteToken()));
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    ggList = await r.json();
-    if (typeof renderTabDots === 'function') renderTabDots();
-    ggLoadedOnce = true;
-    ggRenderList();
+    const data=await ggReadList();
+    if(serial!==ggLoadSerial||owner!==telegramId)return false;
+    ggApplyList(data);
     /* Незаконченная партия — только когда человек смотрит на список,
        а не поверх идущей игры (`ggLoad` зовётся и после финала) */
-    if (ggCurrent(epoch) && !ggS && typeof ggOfferResume === 'function') ggOfferResume();
+    if (offer && ggCurrent(epoch) && !ggS && typeof ggOfferResume === 'function') ggOfferResume();
+    return true;
   } catch(e){
+    if(serial!==ggLoadSerial||owner!==telegramId)return false;
     box.innerHTML = '<div class="gg-err"><p>Игры пока не загрузились.</p><button class="lec-link-btn" onclick="ggLoad()">Повторить загрузку</button></div>';
   }
 }
@@ -48898,13 +48977,36 @@ function ggFind(key){
    ⚠️ ЖДЁМ ПРОФИЛЬ И СПИСОК, а не паузу: до прихода `/users/me` участник
    выглядит гостём и упирается в чужой пейвол */
 async function ggOpenTo(key, mode){
-  if (!ensureBotAccess(function(){ ggOpenTo(key, mode); })) return;
+  const origin=ggViewEpoch;
+  const resume=()=>{if(origin===ggViewEpoch)return ggOpenTo(key,mode);};
+  // Telegram can send the link while both startup reads are still in flight.
+  // Wait only on these existing reads. A confirmed member needs no bot prompt.
+  const pending=botAccessNeeded();
+  if(pending){
+    const access=profileReady.then(()=>botAccessNeeded()?startupBotAccess:null);
+    await Promise.race([access,new Promise(resolve=>setTimeout(resolve,4000))]);
+    if(origin!==ggViewEpoch)return;
+  }
+  if(!ensureBotAccess(resume)){
+    const retry=()=>{
+      if(botAccessNext!==resume||botAccessNeeded())return;
+      botAccessClose();
+      resume();
+    };
+    profileReady.then(retry);
+    startupBotAccess?.then(retry);
+    return;
+  }
   const shell = document.getElementById('app-shell');
   const shellHidden = !shell || shell.style.display === 'none' || shell.style.display === '';
   if (shellHidden && typeof enterDemoMode === 'function') enterDemoMode();
   switchView('games');
-  await waitProfile(4000);
-  await ggLoad();
+  kqCategory('ai');
+  const epoch=ggViewEpoch;
+  if(!pending)await waitProfile(4000);
+  if(!ggCurrent(epoch))return;
+  const loaded=await ggLoad(false);
+  if(!loaded||!ggCurrent(epoch))return;
   const g = ggFind(key);
   if (!g){ showToast(t('games.link_gone') || 'Этой игры больше нет — посмотри остальные'); return; }
   if (g.locked){ ggTap(key); return; }
@@ -49119,19 +49221,31 @@ function ggSaved(){
    лежат только ключи сработавших правил, а подписи и пояснения собираются
    сервером в момент хода. Обещать разбор и показать пустоту хуже, чем
    не показывать вовсе. */
-async function ggResume(saved){
-  if(saved?.game_key==='ignore'){ClubIgnoreGame.open();return true;}
-  if (!saved || ggBusy) return false;
-  const epoch=ggViewEpoch;
-  ggBusy = true;
-  try {
-    const r = await fetch(API_URL + '/games/session/' + encodeURIComponent(saved.session_id));
-    if(!ggCurrent(epoch))return false;
-    if (!r.ok){ ggForget(); return false; }
-    const d = await r.json().catch(function(){ return {}; });
-    if(!ggCurrent(epoch))return false;
-    if (d.status !== 'live'){ ggForget(); return false; }
-
+async function ggReadResume(saved){
+  const r=await ggFetch(API_URL+'/games/session/'+encodeURIComponent(saved.session_id),{},8000);
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const data=await r.json();
+  if(data?.session_id!==saved.session_id)throw Error('Unexpected game session');
+  if(['won','lost','aborted'].includes(data.status))return null;
+  if(data.status!=='live'||!Array.isArray(data.turns))throw Error('Missing game state');
+  return data;
+}
+function ggFinished(saved,title){
+  const id=saved.game_key+':'+saved.session_id;
+  const cached=ggSaved();
+  if(cached?.session_id===saved.session_id&&cached.game_key===saved.game_key){
+    try{localStorage.removeItem(GG_LIVE_KEY)}catch(e){}
+  }
+  window.ClubMaterialHistory?.remember('game',id,title,{completed:true});
+  showToast('Эта партия завершена');
+}
+function ggResume(saved,d){
+    const input=document.getElementById('gg-input');
+    if(input.dataset.session!==saved.session_id){
+      input.value='';
+      input.style.height='';
+      input.dataset.session=saved.session_id;
+    }
     const g = ggFind(saved.game_key) || {};
     ggS = { session_id: saved.session_id, game_key: saved.game_key, title: g.title || '',
             score: d.score, max_turns: g.max_turns, turn_no: d.turn_no || 0,
@@ -49143,16 +49257,45 @@ async function ggResume(saved){
     ggTurnLabel();
     ggScale(ggS.score);
     ggShow('play');
+    ggInputChanged(input);
+    // The opening line is in the game card, not in the saved player turns.
+    if(!d.turns.length){
+      ggFirstMoveHint(saved.game_key);
+      if(g.intro)ggMsg(g.intro,false);
+      if(d.artifact)ggMsg('Твоя фраза с прошлой ступени: «'+d.artifact+'»',false);
+    }
     (d.turns || []).forEach(function(t){
       if (t.player) ggMsg(t.player, true);
       if (t.client) ggMsg(t.client, false);
     });
     ggRemember();
     ggScrollDown();
-    return true;
-  } catch(e){
-    return false;
-  } finally { if(epoch===ggViewEpoch)ggBusy = false; }
+}
+// Resolve the chosen game before leaving home. A failed read leaves the same
+// action available. Entering the AI category cancels the normal games-tab offer.
+async function ggContinueHistory(item,current){
+  const [game_key,...parts]=item.id.split(':');
+  const saved={game_key,session_id:parts.join(':')};
+  if(!game_key||!saved.session_id)throw Error('Missing target');
+  if(profileReadyResolve)await waitProfile(4000);
+  if(!current())return;
+  const data=await ggReadList();
+  if(!current())return;
+  const game=data.games.find(g=>g.key===game_key);
+  if(!game){showToast('Игра сейчас недоступна');return;}
+  let snapshot;
+  if(!game.locked&&game_key!=='ignore'){
+    snapshot=await ggReadResume(saved);
+    if(!current())return;
+    if(!snapshot){ggFinished(saved,item.title);return;}
+  }
+  switchView('games');
+  kqCategory('ai');
+  ++ggLoadSerial;
+  ggApplyList(data);
+  if(game.locked){ggTap(game_key);return;}
+  if(game_key==='ignore'){ClubIgnoreGame.open({resumeId:saved.session_id});return;}
+  ggResume(saved,snapshot);
 }
 
 /* Спрашиваем, а не втаскиваем силой: человек мог уйти из партии нарочно */
@@ -49164,14 +49307,24 @@ function ggOfferResume(){
   if (el) el.textContent = g ? (g.title || '') : '';
   ggPop('gg-m-resume');
 }
-function ggResumeYes(){
-  ggClose('gg-m-resume');
-  const saved = ggSaved();
-  if (!saved) return;
-  const epoch=ggViewEpoch;
-  ggResume(saved).then(function(ok){
-    if (!ok&&ggCurrent(epoch)) showToast(t('games.resume_gone') || 'Та партия уже закрыта — начнём заново');
-  });
+let ggResumeRequest=null;
+async function ggResumeYes(){
+  const saved=ggSaved();
+  if(!saved){ggClose('gg-m-resume');return;}
+  if(ggResumeRequest||ggBusy)return;
+  if(saved.game_key==='ignore'){ggClose('gg-m-resume');ClubIgnoreGame.open();return;}
+  const epoch=ggViewEpoch,owner=telegramId,request={};
+  ggResumeRequest=request;
+  const current=()=>ggResumeRequest===request&&ggCurrent(epoch)&&owner===telegramId;
+  try{
+    const snapshot=await ggReadResume(saved);
+    if(!current())return;
+    ggClose('gg-m-resume');
+    if(!snapshot){ggFinished(saved,ggFind(saved.game_key)?.title);return;}
+    ggResume(saved,snapshot);
+  }catch(e){
+    if(current())document.getElementById('gg-resume-name').textContent='Пока не удалось открыть партию. Попробуй ещё раз.';
+  }finally{if(ggResumeRequest===request)ggResumeRequest=null;}
 }
 function ggResumeNo(){
   ggClose('gg-m-resume');
@@ -49236,6 +49389,7 @@ async function ggStart(key){
          могла остаться inline-высота в две строки, и новое поле открывалось
          бы уже расширенным */
       inp.value = '';
+      inp.dataset.session=ggS.session_id;
       inp.style.height = '';
       ggInputChanged(inp);
       /* ⚠️⚠️ ФОКУС САМ ПРОКРУЧИВАЕТ СТРАНИЦУ К ПОЛЮ, а поле у нас внизу — из-за
@@ -49733,7 +49887,11 @@ function ggRetry(){
 
 function ggQuitAsk(){ ggPop('gg-m-quit'); }
 function ggPop(id){ const e = document.getElementById(id); if (e) e.classList.add('gg-open'); }
-function ggClose(id){ const e = document.getElementById(id); if (e) e.classList.remove('gg-open'); }
+function ggClose(id){
+  const e=document.getElementById(id);
+  if(id==='gg-m-resume')ggResumeRequest=null;
+  if(e)e.classList.remove('gg-open');
+}
 
 /* ═══ ПОЛЕ ВВОДА ══════════════════════════════════════════════════════════
    ⚠️ ДВЕ СТРОКИ — ЭТО И ПОТОЛОК РОСТА, И ПОТОЛОК ДЛИНЫ. Длинные простыни в
@@ -53567,7 +53725,30 @@ html[data-gg-play] #gg-root .gg-feed{border:0;border-radius:0;box-shadow:none;ba
 html[data-gg-play] #gg-root .gg-msg .gg-ava{display:none}
 html[data-gg-play] #gg-root .gg-notebtn{display:flex;width:fit-content;margin:14px auto}
 html[data-gg-play] #gg-root .gg-feedback{margin:14px auto;max-width:94%}
-html[data-gg-play] #gg-root .gg-topbar{border:0;box-shadow:none;background:none}
+/* #gg-play-wrap already includes Telegram's top inset. */
+html[data-gg-play] #gg-root .gg-topbar{
+  border:0;box-shadow:none;background:none;padding-top:10px;
+  grid-template-columns:auto minmax(0,1fr) auto;gap:14px}
+html[data-gg-play] #gg-play-title{overflow-wrap:anywhere}
+html[data-gg-play] #gg-root .gg-exit{min-height:44px;white-space:nowrap}
+html[data-gg-play] #gg-play-turn{white-space:nowrap}
+@media(max-width:420px){
+  html[data-gg-play] #gg-root .gg-topbar{grid-template-columns:1fr auto;gap:10px 14px}
+  html[data-gg-play] #gg-play-title{grid-area:2/1/3/-1}
+}
+html[data-tg-native-back][data-gg-play] #gg-root .gg-exit{display:none}
+html[data-tg-native-back][data-gg-play] #gg-root .gg-topbar{grid-template-columns:minmax(0,1fr) auto}
+html[data-tg-native-back][data-gg-play] #gg-play-title{grid-area:auto}
+html[data-gg-keyboard] #gg-root #gg-play-title{display:none}
+html[data-gg-keyboard] #gg-root #gg-play-turn{grid-column:-2}
+html[data-gg-keyboard] #gg-root #gg-play-wrap .gg-topbar{padding-block:0}
+html[data-gg-play] #gg-root .gg-composer{gap:14px}
+#gg-pops :is(#gg-m-rules,#gg-m-quit,#gg-m-resume){
+  padding-top:max(18px,calc(var(--safe-top,0px) + 10px));
+  padding-bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)))}
+#gg-pops :is(#gg-m-rules,#gg-m-quit,#gg-m-resume) .gg-modal{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+#gg-pops #gg-m-rules .gg-modal-h{padding-right:46px}
+html[data-tg-native-back] #gg-pops #gg-m-rules .gg-modal-h{padding-right:0}
 html[data-gg-play][data-theme=light] body::before,html[data-gg-play][data-theme=light] body::after{display:none}
 html[data-gg-play] #gg-root .gg-bubble,html[data-gg-play] #gg-root .gg-feedback{position:relative}
 html[data-gg-play] #gg-root .gg-bubble::after,html[data-gg-play] #gg-root .gg-feedback::after{content:"";position:absolute;inset:-1px;padding:1px;border-radius:inherit;pointer-events:none;background:var(--gg-edge-radial);background-size:150% 150%;-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;animation:club-game-edge 9s ease-in-out infinite alternate}

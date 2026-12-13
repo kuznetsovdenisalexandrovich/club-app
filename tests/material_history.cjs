@@ -20,3 +20,33 @@ test('scroll position restores and listener is cleaned up',()=>{const {h}=env(),
 test('unknown URL targets are not persisted',()=>{const {h}=env();h.remember('lecture','https://bad.example','Bad');assert.equal(h.available().length,0);});
 test('history bounded to 30 records',()=>{const {h}=env();for(let i=0;i<50;i++)h.remember('audio','lesson'+i,'Lesson');assert.equal(h.available().length,30);});
 test('new bundle matches source and legacy media engine remains intact',()=>{const html=fs.readFileSync(path.join(root,'index.html'),'utf8'),marker='<script data-club-bundle="material-history.js">',a=html.indexOf(marker)+marker.length;assert.equal(html.slice(a,html.indexOf('</script>',a)),source);assert(html.includes("rememberLastLecture(lec,'audio')"));assert(html.includes("ClubMaterialHistory?.media('bonus'"));});
+test('leaving home or switching accounts prevents a late lecture link or audio start',async()=>{
+ for(const kind of ['lecture','audio'])for(const leave of [true,false]){
+  const {h,c,calls}=env();
+  h.remember(kind,'lesson','Lesson');
+  let done;
+  c.apiRequest=()=>new Promise(resolve=>{done=resolve});
+  const pending=h.open();
+  if(leave)h.cancelPending();else c.telegramId=99;
+  done({slug:'lesson'});
+  await pending;
+  assert.deepEqual(calls,[]);
+ }
+});
+test('duplicate taps reuse a single attempt and a new material supersedes the older choice',async()=>{
+ const {h,c,calls}=env();
+ const requests=[];
+ c.apiRequest=()=>new Promise(resolve=>requests.push(resolve));
+ h.remember('audio','lesson','A',{position:9});
+ const first=h.open();
+ await h.open();
+ assert.equal(requests.length,1);
+ h.remember('lecture','lesson','B');
+ const second=h.open();
+ assert.equal(requests.length,2);
+ requests[0]({slug:'lesson'});
+ await first;
+ requests[1]({slug:'lesson'});
+ await second;
+ assert.deepEqual(calls,[{external:'lesson'}]);
+});
