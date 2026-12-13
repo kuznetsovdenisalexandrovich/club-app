@@ -89,7 +89,7 @@ function legalShowModal(){
  if(mode==='film'){
   if(typeof hideSplash==='function')hideSplash();
   filmBackdrop=legalEl('div');filmBackdrop.className='legal-film-stage';
-  const poster=legalEl('img');poster.src='images/film-ya-podumayu.jpg';poster.alt='';
+  const poster=legalEl('img');poster.src=window.clubFilmPoster||'images/film-ya-podumayu.jpg';poster.alt='';
   filmBackdrop.append(poster,legalEl('span','Я подумаю · фильм о клубе'));document.body.append(filmBackdrop);
  }
  modal=legalEl('dialog');modal.className='legal-center';

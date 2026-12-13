@@ -84,7 +84,7 @@ async function kqDigestAccess(){const features=await kqRefreshLocks();if(!featur
 
 async function openGameCategory(kind){await waitProfile(8000);switchView('games');document.querySelector('.kq-categories').hidden=false;kqCategory(kind==='gods'?'god':kind)}
 
-const GAME_COVER_DEFAULTS={ai:'game-covers/ai.jpg',god:'game-covers/gods.jpg',quizzes:'game-covers/quizzes.jpg'};
+const GAME_COVER_DEFAULTS={ai:'game-covers/ai.jpg',god:window.clubGodCover||'game-covers/gods.jpg',quizzes:'game-covers/quizzes.jpg'};
 function gameCoverFallback(img){if(img.dataset.fallbackDone){img.style.visibility='hidden';return}img.dataset.fallbackDone='1';img.src=GAME_COVER_DEFAULTS[img.dataset.gameCover]||GAME_COVER_DEFAULTS.ai}
 function gameCoverMarkup(url,kind,cls){const src=/^https:\/\//.test(url||'')?url:GAME_COVER_DEFAULTS[kind];return '<img class="'+cls+'" src="'+escapeHtml(src)+'" data-game-cover="'+kind+'" onerror="gameCoverFallback(this)" alt="" loading="lazy" width="960" height="640">'}
 async function gameCategoryCovers(){try{const images=await kqAPI('/gallery');document.querySelectorAll('.kq-categories [data-game-cover]').forEach(img=>{const url=images[img.dataset.gameCover];img.onerror=()=>gameCoverFallback(img);if(/^https:\/\//.test(url||''))img.src=url})}catch(e){}}
@@ -190,16 +190,16 @@ async function kqWatchLecture(slug){
   body.replaceChildren();
   const links=document.createElement('div');
   links.className='lec-links';
-  function action(label,run){
+  function lessonAction(label,run){
    const button=document.createElement('button');
    button.className='lec-link-btn';button.textContent=label;
    button.onclick=()=>{if(active()){dialog.close();run()}};
    links.append(button);
   }
-  if(l.link)action('Смотреть в ТГ',()=>openLectureLink(0,'tg','quiz-lesson'));
-  if(l.link_vk)action('Смотреть в VK',()=>openLectureLink(0,'vk','quiz-lesson'));
-  if(l.has_audio||l.audio_url)action('Слушать',()=>playLecture(0,'quiz-lesson'));
-  if(l.key_insights?.length)action('Главные идеи',()=>openInsightsModal(0,'quiz-lesson'));
+  if(l.link)lessonAction('Смотреть в ТГ',()=>openLectureLink(0,'tg','quiz-lesson'));
+  if(l.link_vk)lessonAction('Смотреть в VK',()=>openLectureLink(0,'vk','quiz-lesson'));
+  if(l.has_audio||l.audio_url)lessonAction('Слушать',()=>playLecture(0,'quiz-lesson'));
+  if(l.key_insights?.length)lessonAction('Главные идеи',()=>openInsightsModal(0,'quiz-lesson'));
   if(!links.childElementCount)throw Error('empty');
   body.append(links);
   if(l.description){

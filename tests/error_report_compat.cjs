@@ -10,3 +10,18 @@ test('error reporting survives Android without AbortSignal.timeout and clears de
  await new Promise(r=>setImmediate(r));assert.equal(deadlines.size,0);
  c.window.__reportError('profile failed','','profile_timeout');assert.equal(requests.length,1);
 });
+test('a late WebKit exception reports the failing call and line without launch data or covering the app',()=>{
+ const events={},requests=[];
+ const window={__APP_READY:true,addEventListener:(k,fn)=>{events[k]=fn}};
+ const ctx={window,location:{search:''},fetch:(u,o)=>{requests.push(JSON.parse(o.body));return Promise.resolve({ok:true})}};
+ const stop=html.indexOf("  }, true);",end);
+ assert(stop>end);
+ vm.runInNewContext(html.slice(start,stop+"  }, true);".length),ctx);
+ const url='https://example.invalid/club/?tgWebAppStartParam=bm#tgWebAppData=user%3DPRIVATE%26hash%3DSECRET';
+ events.error({target:window,filename:url,lineno:43,message:"ReferenceError: Can't find variable: openPersonalDigest",error:{stack:'onclick@'+url+':43:6\n#tgWebAppData%3DPRIVATE'}});
+ assert.equal(requests.length,1);
+ assert.equal(requests[0].where,'window.onerror');
+ assert.match(requests[0].message,/openPersonalDigest/);
+ assert.match(requests[0].stack,/:43:6/);
+ assert.doesNotMatch(JSON.stringify(requests),/PRIVATE|SECRET|tgWebApp|example\.invalid|https:/i);
+});
