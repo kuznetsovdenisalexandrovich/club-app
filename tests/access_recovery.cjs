@@ -78,7 +78,7 @@ test('only an explicit assistant entry keeps the first web visit in chat instead
  }
 });
 
-function quizEntry(target,opts={}){
+function publicEntry(target,opts={}){
  const x=fixture(),{c,calls}=x;
  let current='home';
  Object.assign(c,{
@@ -87,10 +87,11 @@ function quizEntry(target,opts={}){
   currentPlatform:()=>'',loadUrgentNewsForWebEntry(){},isFinanceEntry:()=>false,
   funnelAlreadySeen:()=>true,showInstallGuide:()=>calls.push('install'),
   waitProfile:opts.wait||(()=>Promise.resolve()),switchView:v=>calls.push(v),
+  trackRouteOpen(){},rememberEntrySource(){},gameFromUrl:guest=>calls.push(guest?'guest-game':'member-game'),
   kqCategory:kind=>calls.push(kind),kqOpen:id=>calls.push(id),
   fetch:async()=>({ok:false,status:401}),startApp:()=>{
    calls.push('start');
-   vm.runInContext(html.slice(html.indexOf('  if(telegramId && pendingWebQuiz)'),html.indexOf('  const SPLASH_CAP = 1600;')),c);
+   vm.runInContext(html.slice(html.indexOf('  if(telegramId && pendingWebClub)'),html.indexOf('  const SPLASH_CAP = 1600;')),c);
   }
  });
  c.document.querySelector=()=>current;
@@ -100,18 +101,18 @@ function quizEntry(target,opts={}){
 test('public quiz links own a guest web entry even after a previous visit, without waiting for a profile',async()=>{
  const id='a'.repeat(32);
  for(const target of ['games_quizzes','kq_'+id]){
-  const {c,calls}=quizEntry(target,{wait:()=>assert.fail('no guest profile request')});
+  const {c,calls}=publicEntry(target,{wait:()=>assert.fail('no guest profile request')});
   c.startWebSession();await settle();
   assert.deepEqual(calls.filter(v=>v!=='forget'),['demo','games',target===('kq_'+id)?id:'quizzes']);
   await c.resumeWebQuiz();assert.equal(calls.filter(v=>v==='games').length,1);
  }
  for(const target of ['kq_invalid','games_quizzes_extra','']){
-  const {c,calls}=quizEntry(target);c.startWebSession();await settle();
+  const {c,calls}=publicEntry(target);c.startWebSession();await settle();
   assert.deepEqual(calls,['install']);
  }
 });
 test('failed auth never opens a guest quiz and session recovery resumes the signed-in route once',async()=>{
- const {c,calls}=quizEntry('games_quizzes');
+ const {c,calls}=publicEntry('games_quizzes');
  c.fetch=async()=>{throw Error('offline')};
  c.startWebSession();await settle();
  assert(!calls.includes('demo')&&!calls.includes('games'));
@@ -121,7 +122,7 @@ test('failed auth never opens a guest quiz and session recovery resumes the sign
 });
 test('expired session needs login and a slow profile cannot navigate away from another screen',async()=>{
  let release;
- const {c,calls,navigate}=quizEntry('games_quizzes',{saved:true,wait:()=>new Promise(r=>release=r)});
+ const {c,calls,navigate}=publicEntry('games_quizzes',{saved:true,wait:()=>new Promise(r=>release=r)});
  c.startWebSession();await settle();assert(calls.includes('login'));assert(!calls.includes('demo'));
  c.telegramId=77;c.startApp();navigate();release();await settle();
  assert(!calls.includes('games'));
@@ -136,4 +137,60 @@ test('dismissing a failed session leaves a reload action only when the page woul
    assert.equal(bar.classList.contains('retry-only'),!behind);
    c.closeAccessRecovery();assert(!bar.classList.contains('retry-only'));
  }
+});
+
+test('club and game links resolve once after anonymous web auth without starting the default film',async()=>{
+ for(const target of ['club','about','g_test','gs_two_parts_u12345678']){
+  const {c,calls}=publicEntry(target);
+  c.funnelAlreadySeen=()=>false;c.funnelStage=()=> 'first';
+  c.startWebSession();await settle();await c.resumeWebClub();
+  assert.deepEqual(calls.filter(v=>v!=='forget'),['demo',target.startsWith('g')?'guest-game':'club-info']);
+ }
+ for(const target of ['','g_','about_more','club_house','games_other']){
+  const {c,calls}=publicEntry(target);
+  c.funnelAlreadySeen=()=>false;c.funnelStage=()=> 'first';
+  c.startWebSession();await settle();
+  assert(calls.includes('film'));assert(!calls.includes('guest-game'));
+ }
+});
+test('club links keep expired and unreachable sessions out of demo and resume once after recovery',async()=>{
+ for(const target of ['about','g_test']){
+  const {c,calls}=publicEntry(target,{saved:true});
+  c.startWebSession();await settle();
+  assert(calls.includes('login'));assert(!calls.includes('demo'));
+  c.telegramId=77;c.startApp();await settle();await c.resumeWebClub();
+  assert.equal(calls.filter(v=>v===(target==='about'?'club-info':'member-game')).length,1);
+ }
+ const {c,calls}=publicEntry('club');
+ c.fetch=async()=>{throw Error('offline')};
+ c.startWebSession();await settle();
+ assert(!calls.includes('demo')&&!calls.includes('club-info'));
+ c.fetch=async()=>({ok:true,status:200,json:async()=>({telegram_id:77})});
+ await c.retryAccessRecovery();await settle();await c.resumeWebClub();
+ assert.equal(calls.filter(v=>v==='club-info').length,1);assert(!calls.includes('demo'));
+});
+test('a late membership result updates all club actions and a pending identity cannot open checkout',()=>{
+ const {c,nodes,calls}=fixture();
+ c.document.querySelector=()=>c.document.getElementById('buy');
+ c.openAccessPage=()=>calls.push('access');c.openPaywall=()=>calls.push('recovery');
+ vm.runInContext(html.slice(html.indexOf('function refreshClubInfoButtons()'),html.indexOf('function funnelBrowse()'))+
+   html.slice(html.indexOf('function clubInfoAccess()'),html.indexOf('let clubGameReturn=')),c);
+ const hidden=()=>['buy','club-info-browse','club-info-login'].map(k=>nodes[k].hidden);
+ c.clubInfoAccess();assert.deepEqual(calls,['recovery']);
+ c.financeProfile={id:'77'};c.refreshClubInfoButtons();assert.deepEqual(hidden(),[false,false,false]);
+ c.clubInfoAccess();assert.deepEqual(calls,['recovery','access']);
+ c.isMember=true;c.clubInfoAccess();assert.deepEqual(hidden(),[true,true,true]);
+ assert.deepEqual(calls,['recovery','access']);
+});
+test('club back restores the original games list and position only for its owner',()=>{
+ const {c,calls}=fixture();
+ const el=c.document.getElementById;
+ c.document.documentElement={dataset:{gamesCategory:'ai'}};
+ el('view-games').classList.add('active');el('gg-list-wrap').offsetWidth=320;
+ c.window.scrollY=321;c.window.scrollTo=(x,y)=>calls.push(y);
+ c.switchView=(...args)=>calls.push(args);
+ vm.runInContext(html.slice(html.indexOf('let clubGameReturn='),html.indexOf('/* ── Ожидание оплаты',html.indexOf('let clubGameReturn='))),c);
+ c.openGameClubInfo();c.clubInfoBack();
+ assert.deepEqual(calls,[['club-info'],['games','ai-list'],321]);
+ c.telegramId=78;c.clubInfoBack();assert.deepEqual(calls.at(-1),['portal']);
 });
