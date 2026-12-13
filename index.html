@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v858 -->
+<!-- FILE_VERSION: index-v859 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v858';
+window.CLUB_BUILD_ID = 'app-v859';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4714,6 +4714,12 @@ body.onboarding-bar-visible header{margin-bottom:106px}
 #video-slot-onboarding .native-film-help:not(:has(>button:not([hidden]))){min-height:0;padding:0}
 #video-slot-onboarding .native-film-start{font-size:16px;min-height:48px;padding:12px 16px;max-width:calc(100% - 24px);border-radius:16px}
 #video-slot-onboarding .native-film-fullscreen{right:6px}
+#video-slot-onboarding .native-film-notice{right:66px;line-height:1.4;overflow-wrap:anywhere}
+#video-slot-onboarding .native-film-help,#video-slot-onboarding .native-film-help-panel{gap:16px}
+#video-slot-onboarding .native-film-help:has(.native-film-help-panel:not([hidden])) .native-film-retry{display:none}
+#video-slot-onboarding .native-film-help-panel:not([hidden]){margin-top:16px;padding:0;background:transparent}
+#video-slot-onboarding .native-film-option[hidden]{display:none}
+html[data-tg-native-back] #video-popup-onboarding-overlay .fullscreen-popup-card:has(>.app-native-close-handle){padding-top:16px}
 #video-slot-onboarding .intro-video-status{background:#121015;border-radius:12px;aspect-ratio:var(--guide-ratio);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;width:100%;padding:16px;text-align:center;color:#fff;line-height:1.45}
 #video-slot-onboarding .intro-video-status button{position:static;transform:none;max-width:100%}
 #video-slot-onboarding .intro-video-status button::before{display:none}
@@ -37731,6 +37737,13 @@ async function videoPopupMount(which){
       if(generation!==onboardingPopupGeneration||viewer!==telegramId||!isMember)return;
       onboardingPopupPlayer=new ClubFilmPlayer(slot,{sources:manifest.sources,expiresIn:manifest.expires_in,text:k=>k==='film.start'?t('guide.watch'):k==='funnel.title'?'Как пользоваться клубом':t(k),
         refreshSources:()=>apiRequest(`${API_URL}/media/onboarding`,{},7000),onEvent:event=>viewer===telegramId&&window.ClubIntroduction?.videoProgress(event)});
+      // The guide has MP4 mirrors. Only offer a rendition when the manifest supplies one.
+      const guide=onboardingPopupPlayer;
+      if(!guide.sources.some(s=>s.lowUrl)){
+        guide.low.hidden=true;
+        guide.auto.hidden=true;
+      }
+      if(guide.sources.length===1)guide.other.textContent=t('film.try_again');
       fitGuideVideo(slot,onboardingPopupPlayer.video);
     }catch(e){
       if(generation!==onboardingPopupGeneration||viewer!==telegramId||!isMember)return;
