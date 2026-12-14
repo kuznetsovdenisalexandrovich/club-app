@@ -195,3 +195,26 @@ test('reading the installation guide ends startup without claiming a profile or 
  assert(![...s.timers.values()].some(t=>t.ms===35000));
  assert(!s.calls.some(c=>c.event==='failed'));
 });
+test('home film and reload identify the film for rescue after consent, preserving campaign links',async()=>{
+ const code=html.slice(html.indexOf('function startFunnelFilm(){'),html.indexOf('function startBoomstreamFilm('));
+ for(const initial of ['', 'film_ig_film']){
+  const s=setup();
+  const rescue=s.w.ClubAppRescue;
+  rescue.target(initial);
+  let allowed=false;
+  Object.assign(s.w,{appSettings:{film_delivery_native:false},ensureClubFilmConsent:()=>allowed,startBoomstreamFilm:()=>{}});
+  vm.runInContext(code,s.w);
+  s.w.startFunnelFilm();
+  assert.equal(s.w.__leadMaterialBoot.code,initial);
+  allowed=true;
+  s.w.startFunnelFilm();
+  const attempt=s.w.__leadMaterialBoot.attempt;
+  s.w.startFunnelFilm();
+  assert.equal(s.w.__leadMaterialBoot.attempt,attempt);
+  await flush();
+  rescue.fail('content_error');
+  await flush();
+  const failure=s.calls.find(x=>x.event==='failed');
+  assert.equal(failure.target,initial||'film');
+ }
+});
