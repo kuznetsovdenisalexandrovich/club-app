@@ -50,3 +50,108 @@ test('duplicate taps reuse a single attempt and a new material supersedes the ol
  await second;
  assert.deepEqual(calls,[{external:'lesson'}]);
 });
+
+function magazineEnv(){
+ const {h,c,calls}=env(),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+ const requests=[],notes=[],cards=[];
+ Object.assign(c,{
+  magazineIssueGeneration:0,appBackLayer:()=>null,track(){},rememberMagazineRead(){},
+  magazineIssueByKey:()=>null,openMagazineIssue:key=>cards.push(key),
+  showToast:text=>notes.push(text),
+  loadMagazine:async()=>{requests.push('shelf');return {issues:[]};},
+  apiRequest:url=>{requests.push(url);return c.reply(url);}
+ });
+ vm.runInContext(html.slice(html.indexOf('async function resumeMagazineIssue('),html.indexOf('function magFitReader(')),c);
+ h.remember('magazine','vol01','Выпуск 1',{platform:'pc',position:35});
+ return {c,h,calls,requests,notes,cards};
+}
+
+test('resume magazine requests one ticket and discards late results after navigation, account change or a new dialog',async()=>{
+ for(const mode of ['ok','cancel','login','dialog','layer']){
+  const {h,c,requests,calls,notes}=magazineEnv();
+  let resolve;
+  c.reply=()=>new Promise(r=>resolve=r);
+  const started=h.open();
+  await h.open();
+  if(mode==='cancel')h.cancelPending();
+  if(mode==='login')c.telegramId=88;
+  if(mode==='dialog')c.magazineIssueGeneration++;
+  if(mode==='layer')c.appBackLayer=()=>({id:'another'});
+  resolve({url:'https://example.test/reader'});
+  await started;
+  assert.equal(requests.length,1);
+  assert.match(requests[0],/vol01\/ticket\?telegram_id=77&variant=pc&ctx=pwa/);
+  assert.deepEqual(calls,mode==='ok'?[{external:'https://example.test/reader'}]:[]);
+  assert.deepEqual(notes,[]);
+ }
+});
+
+test('missing PC edition falls back once in Telegram and preserves separate reading positions',async()=>{
+ const {h,c,requests,calls}=magazineEnv();
+ c.Telegram={WebApp:{initDataUnsafe:{user:{id:77}}}};
+ c.reply=async url=>{
+  if(url.includes('variant=pc'))throw {status:404};
+  return {url:'https://example.test/mobile'};
+ };
+ await h.open();
+ assert.equal(requests.length,2);
+ assert.match(requests[1],/variant=mobile&ctx=tg/);
+ assert.deepEqual(calls,[{external:'https://example.test/mobile'}]);
+ assert.equal(h.get('magazine','vol01','pc').position,35);
+ assert.equal(h.get('magazine','vol01','mobile').position,0);
+ assert.equal(h.available().length,1);
+ assert.equal(h.available()[0].platform,'mobile');
+});
+
+test('403 checks the fresh shelf without switching format and ignores stale access',async()=>{
+ for(const mode of ['locked','missing','offline','cancel']){
+  const {h,c,requests,calls,cards,notes}=magazineEnv();
+  c.reply=async()=>{throw {status:403}};
+  c.magazineIssueByKey=()=>mode==='missing'?null:{unlocked:false};
+  const load=c.loadMagazine;
+  c.loadMagazine=async()=>{
+   const fresh=await load();
+   if(mode==='cancel')h.cancelPending();
+   return mode==='offline'?null:fresh;
+  };
+  await h.open();
+  assert.equal(requests.length,2);
+  assert.equal(requests[1],'shelf');
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(cards,mode==='locked'?['vol01']:[]);
+  assert.equal(notes.length,Number(mode==='missing'||mode==='offline'));
+ }
+});
+
+test('a failed ticket can be retried without an extra shelf request',async()=>{
+ const {h,c,calls,requests,notes}=magazineEnv();
+ c.reply=async()=>{throw {status:503}};
+ await h.open();
+ assert.equal(notes.length,1);
+ assert.equal(calls.length,0);
+ c.reply=async()=>({url:'https://example.test/retry'});
+ await h.open();
+ assert.equal(requests.length,2);
+ assert.deepEqual(calls,[{external:'https://example.test/retry'}]);
+});
+
+test('magazine Back restores the library position only for the same account',()=>{
+ const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+ const remember=html.slice(html.indexOf("  if(name==='magazine' && !document.getElementById('view-magazine')"),html.indexOf("  if(name==='deck-rules')deckFromCards="));
+ const back=html.slice(html.indexOf('var magazineReturn = null;'),html.indexOf('function openMagazine(){'));
+ for(const origin of ['library','portal','changed']){
+  const log=[],row={scrollLeft:124};
+  const ctx=vm.createContext({
+   name:'magazine',telegramId:77,window:{scrollY:310,scrollTo:opts=>log.push(opts.top)},
+   document:{getElementById:id=>id==='streams-row'?row:{classList:{contains:()=>origin!=='portal'&&id==='view-library'}}},
+   switchView:name=>log.push(name)
+  });
+  vm.runInContext(back+remember,ctx);
+  row.scrollLeft=0;
+  if(origin==='changed')ctx.telegramId=88;
+  ctx.magazineBack();
+  assert.deepEqual(log,origin==='library'?['library',310]:['portal']);
+  assert.equal(row.scrollLeft,origin==='library'?124:0);
+  assert.equal(ctx.magazineReturn,null);
+ }
+});

@@ -47,7 +47,18 @@
   try{const d=await apiRequest(API_URL+'/material-history',{},5000);if(identity()!==currentOwner)return;items=merge(items,d.items||[]);save();render();if(dirty.size)flush();}
   catch(e){loaded='';}
  }
- function available(){useOwner();return items.filter(x=>!x.completed&&(x.kind!=='game'||Date.now()-x.at<86400000));}
+ function available(){
+  useOwner();
+  // Храним позиции разных вёрсток отдельно, показываем последний формат выпуска.
+  const magazines=new Set();
+  return items.filter(x=>{
+   if(x.kind==='magazine'){
+    if(magazines.has(x.id))return false;
+    magazines.add(x.id);
+   }
+   return !x.completed&&(x.kind!=='game'||Date.now()-x.at<86400000);
+  });
+ }
  const labels={audio:'Продолжить слушать',lecture:'Открывал в',insights:'Продолжить выжимку',magazine:'Продолжить журнал',digest:'Продолжить дайджест',personal_digest:'Продолжить дайджест',bonus:'Продолжить видео',meeting:'Продолжить запись',game:'Продолжить игру',learning:'Продолжить видео'};
  function label(x){let s=labels[x.kind];if(x.kind==='lecture')return s+' '+(x.platform==='vk'?'VK':'Telegram');if(x.position>0&&['audio','bonus','meeting','learning'].includes(x.kind)){const sec=Math.floor(x.position);s+=' · '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}return s;}
  function render(){
@@ -60,7 +71,7 @@
   let list=document.getElementById('continue-recent');
   if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>{e.stopPropagation();root.hideOnbHelp?.();};
    list.ontoggle=()=>{
-    if(!list.open)return;
+    if(!list.open){if(opening?.row&&opening.kind==='magazine')cancelPending();return;}
     const nav=document.getElementById('tabbar');
     if(!nav?.offsetHeight||!list.offsetHeight)return;
     const bounds=list.getBoundingClientRect();
@@ -71,31 +82,51 @@
    };
    block.querySelector('.continue-panel').append(list);}
   const signature=JSON.stringify(recent.slice(1,3));
-  if(list&&signature!==listSignature){listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);for(const item of recent.slice(1,3)){const b=document.createElement('button');b.type='button';b.className='material-history-recent';b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item);list.append(b);}}
+  if(list&&signature!==listSignature){
+   listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;
+   const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);
+   for(const item of recent.slice(1,3)){
+    const b=document.createElement('button');b.type='button';b.className='material-history-recent';
+    b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item,b);list.append(b);
+   }
+   if(list.open&&opening?.kind==='magazine')requestAnimationFrame(()=>{if(list.open&&list.offsetWidth)list.ontoggle();});
+  }
   return true;
  }
  let opening=null,serial=0;
  function cancelPending(){
   serial++;
   if(!opening)return;
-  clearTimeout(opening.timer);
+  const pending=opening;
   opening=null;
-  const kicker=document.getElementById('continue-kicker');
-  if(kicker?.textContent==='Открываю игру…')render();
+  clearTimeout(pending.timer);
+  if(pending.row&&pending.caption)pending.row.textContent=pending.caption;
+  if(pending.message&&document.getElementById('continue-kicker')?.textContent===pending.message)render();
  }
- async function open(item){
+ async function open(item,row){
   item=item||available()[0];if(!item)return false;
-  const request={key:key(item),owner:identity()};
+  const request={key:key(item),kind:item.kind,owner:identity()};
   if(opening?.key===request.key&&opening.owner===request.owner)return;
   cancelPending();
   opening=request;
   const id=serial;
   const current=()=>serial===id&&identity()===request.owner;
   root.hideOnbHelp?.();
-  if(item.kind==='game'&&request.key===key(available()[0]||{})){
+  if(item.kind==='magazine'||(item.kind==='game'&&!row)){
+   request.row=row;
    request.timer=setTimeout(()=>{
-    const kicker=document.getElementById('continue-kicker');
-    if(kicker&&current()&&request.key===key(available()[0]||{}))kicker.textContent='Открываю игру…';
+    if(!current()||opening!==request)return;
+    const message=item.kind==='game'?'Открываю игру…':'Открываю выпуск…';
+    if(row){
+     request.caption=row.textContent;
+     row.textContent=message+' · '+item.title;
+    }else{
+     const kicker=document.getElementById('continue-kicker');
+     if(kicker&&request.key===key(available()[0]||{})){
+      request.message=message;
+      kicker.textContent=message;
+     }
+    }
    },500);
   }
   try{
@@ -113,7 +144,7 @@
     }else if(x.kind==='audio'){
      plPendingSeek={slug:l.slug,sec:x.completed?0:x.position};playOneLecture(l);
     }
-   }else if(x.kind==='magazine'){await loadMagazine();await readMagazineIssue(x.id,x.platform||'mobile');}
+   }else if(x.kind==='magazine'){await resumeMagazineIssue(x,current);}
    else if(x.kind==='digest')await openDigest(x.id);
    else if(x.kind==='personal_digest'){const [start,end]=x.id.split(':');await openPersonalDigest(start,end);}
    else if(x.kind==='meeting')await openMeetingRecording(Number(x.id));
@@ -129,7 +160,7 @@
   }
   finally{
    if(opening===request){
-    if(item.kind==='game')cancelPending();
+    if(item.kind==='game'||item.kind==='magazine')cancelPending();
     else opening=null;
    }
   }

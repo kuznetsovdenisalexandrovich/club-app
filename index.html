@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v885 -->
+<!-- FILE_VERSION: index-v886 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v885';
+window.CLUB_BUILD_ID = 'app-v886';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10701,7 +10701,18 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
   try{const d=await apiRequest(API_URL+'/material-history',{},5000);if(identity()!==currentOwner)return;items=merge(items,d.items||[]);save();render();if(dirty.size)flush();}
   catch(e){loaded='';}
  }
- function available(){useOwner();return items.filter(x=>!x.completed&&(x.kind!=='game'||Date.now()-x.at<86400000));}
+ function available(){
+  useOwner();
+  // Храним позиции разных вёрсток отдельно, показываем последний формат выпуска.
+  const magazines=new Set();
+  return items.filter(x=>{
+   if(x.kind==='magazine'){
+    if(magazines.has(x.id))return false;
+    magazines.add(x.id);
+   }
+   return !x.completed&&(x.kind!=='game'||Date.now()-x.at<86400000);
+  });
+ }
  const labels={audio:'Продолжить слушать',lecture:'Открывал в',insights:'Продолжить выжимку',magazine:'Продолжить журнал',digest:'Продолжить дайджест',personal_digest:'Продолжить дайджест',bonus:'Продолжить видео',meeting:'Продолжить запись',game:'Продолжить игру',learning:'Продолжить видео'};
  function label(x){let s=labels[x.kind];if(x.kind==='lecture')return s+' '+(x.platform==='vk'?'VK':'Telegram');if(x.position>0&&['audio','bonus','meeting','learning'].includes(x.kind)){const sec=Math.floor(x.position);s+=' · '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}return s;}
  function render(){
@@ -10714,7 +10725,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
   let list=document.getElementById('continue-recent');
   if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>{e.stopPropagation();root.hideOnbHelp?.();};
    list.ontoggle=()=>{
-    if(!list.open)return;
+    if(!list.open){if(opening?.row&&opening.kind==='magazine')cancelPending();return;}
     const nav=document.getElementById('tabbar');
     if(!nav?.offsetHeight||!list.offsetHeight)return;
     const bounds=list.getBoundingClientRect();
@@ -10725,31 +10736,51 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
    };
    block.querySelector('.continue-panel').append(list);}
   const signature=JSON.stringify(recent.slice(1,3));
-  if(list&&signature!==listSignature){listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);for(const item of recent.slice(1,3)){const b=document.createElement('button');b.type='button';b.className='material-history-recent';b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item);list.append(b);}}
+  if(list&&signature!==listSignature){
+   listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;
+   const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);
+   for(const item of recent.slice(1,3)){
+    const b=document.createElement('button');b.type='button';b.className='material-history-recent';
+    b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item,b);list.append(b);
+   }
+   if(list.open&&opening?.kind==='magazine')requestAnimationFrame(()=>{if(list.open&&list.offsetWidth)list.ontoggle();});
+  }
   return true;
  }
  let opening=null,serial=0;
  function cancelPending(){
   serial++;
   if(!opening)return;
-  clearTimeout(opening.timer);
+  const pending=opening;
   opening=null;
-  const kicker=document.getElementById('continue-kicker');
-  if(kicker?.textContent==='Открываю игру…')render();
+  clearTimeout(pending.timer);
+  if(pending.row&&pending.caption)pending.row.textContent=pending.caption;
+  if(pending.message&&document.getElementById('continue-kicker')?.textContent===pending.message)render();
  }
- async function open(item){
+ async function open(item,row){
   item=item||available()[0];if(!item)return false;
-  const request={key:key(item),owner:identity()};
+  const request={key:key(item),kind:item.kind,owner:identity()};
   if(opening?.key===request.key&&opening.owner===request.owner)return;
   cancelPending();
   opening=request;
   const id=serial;
   const current=()=>serial===id&&identity()===request.owner;
   root.hideOnbHelp?.();
-  if(item.kind==='game'&&request.key===key(available()[0]||{})){
+  if(item.kind==='magazine'||(item.kind==='game'&&!row)){
+   request.row=row;
    request.timer=setTimeout(()=>{
-    const kicker=document.getElementById('continue-kicker');
-    if(kicker&&current()&&request.key===key(available()[0]||{}))kicker.textContent='Открываю игру…';
+    if(!current()||opening!==request)return;
+    const message=item.kind==='game'?'Открываю игру…':'Открываю выпуск…';
+    if(row){
+     request.caption=row.textContent;
+     row.textContent=message+' · '+item.title;
+    }else{
+     const kicker=document.getElementById('continue-kicker');
+     if(kicker&&request.key===key(available()[0]||{})){
+      request.message=message;
+      kicker.textContent=message;
+     }
+    }
    },500);
   }
   try{
@@ -10767,7 +10798,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
     }else if(x.kind==='audio'){
      plPendingSeek={slug:l.slug,sec:x.completed?0:x.position};playOneLecture(l);
     }
-   }else if(x.kind==='magazine'){await loadMagazine();await readMagazineIssue(x.id,x.platform||'mobile');}
+   }else if(x.kind==='magazine'){await resumeMagazineIssue(x,current);}
    else if(x.kind==='digest')await openDigest(x.id);
    else if(x.kind==='personal_digest'){const [start,end]=x.id.split(':');await openPersonalDigest(start,end);}
    else if(x.kind==='meeting')await openMeetingRecording(Number(x.id));
@@ -10783,7 +10814,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
   }
   finally{
    if(opening===request){
-    if(item.kind==='game')cancelPending();
+    if(item.kind==='game'||item.kind==='magazine')cancelPending();
     else opening=null;
    }
   }
@@ -11414,7 +11445,9 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #continue-recent :is(summary,button),#continue-card{scroll-margin-block:calc(var(--safe-top,0px) + 18px) calc(140px + env(safe-area-inset-bottom,0px))}
 #continue-card:focus-visible{outline:2px solid var(--warm);outline-offset:-4px}
 #continue-card .continue-title{overflow-wrap:anywhere}
-#continue-card .continue-label{overflow-wrap:anywhere}
+#continue-card .continue-label{overflow-wrap:anywhere;color:#963e13;font-size:12px;line-height:1.4;margin-bottom:10px}
+[data-theme="dark"] #continue-card .continue-label{color:#ffb47c;text-shadow:none}
+#continue-recent summary{font-size:14px;color:var(--text);min-height:40px;line-height:40px}
 #continue-card{padding-right:86px}
 @media(max-width:360px){#continue-card{padding-right:74px!important}}
 </style><style id="introduction-shared-glass">
@@ -11432,7 +11465,17 @@ body.guest-film-priority #digest-top-notice{display:none!important}
 #mag-issue-modal>*{flex-shrink:0;margin:0!important}
 #mag-issue-modal .center-modal-header,#support-popup .center-modal-header{gap:16px}
 #mag-issue-modal .center-modal-title,#support-popup .center-modal-title{min-width:0;overflow-wrap:anywhere}
-#mag-issue-modal .mag-modal-desc{overflow-wrap:anywhere}
+#view-magazine .mag-back{background:none;border:0;padding:0 10px;min-height:44px;font:inherit;font-size:14px;letter-spacing:normal;cursor:pointer}
+html[data-tg-native-back] #view-magazine .mag-back{display:none}
+#view-magazine .mag-back,#mag-issue-modal .lec-link-btn.access-btn{color:#963e13}
+[data-theme="dark"] #view-magazine .mag-back,[data-theme="dark"] #mag-issue-modal .lec-link-btn.access-btn{color:#ffb47c}
+#mag-issue-modal .mag-modal-desc{overflow-wrap:anywhere;max-height:none;font-size:14px;color:var(--text)}
+#mag-issue-modal .mag-modal-note{font-size:14px;color:var(--text)}
+#mag-issue-modal .mag-sub{font-size:13px;color:var(--text-dim)}
+#mag-issue-modal .lec-link-btn:not(.access-btn){color:#963e13}
+[data-theme="dark"] #mag-issue-modal .lec-link-btn:not(.access-btn){color:#ffb47c}
+#mag-issue-title:focus{outline:none}
+#mag-issue-modal button:focus-visible,#view-magazine .mag-back:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 .mag-cover-badges{position:absolute;inset:8px 8px auto;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;z-index:2}
 .mag-cover-badges .mag-new,.mag-cover-badges .mag-fresh{position:static;max-width:100%;overflow-wrap:anywhere}
 .mag-issue-actions{display:flex;align-items:stretch;gap:16px}
@@ -12008,7 +12051,7 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
   <div class="view" id="view-magazine">
     <div class="section-label" style="display:flex;align-items:center;justify-content:space-between">
       <span>Журнал</span>
-      <span onclick="switchView('portal')" style="cursor:pointer;font-size:12px;color:var(--text-faint)">← назад</span>
+      <button type="button" class="mag-back" onclick="magazineBack()">← Назад</button>
     </div>
     <div id="mag-intro" class="mag-sub" style="margin-bottom:12px"></div>
     <div id="mag-shelf" class="mag-shelf"><div class="loading">Загрузка...</div></div>
@@ -13072,7 +13115,7 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
   <button type="button" class="payment-help-link" onclick="proceedPastHomeScreenInstructions()">Продолжить в браузере</button>
 </div>
 
-<div class="center-modal-overlay" id="mag-issue-overlay" onclick="if(event.target===this)closeMagazineIssue()">
+<div class="center-modal-overlay" id="mag-issue-overlay" role="dialog" aria-modal="true" aria-labelledby="mag-issue-title" onkeydown="shareDialogKeys(event,this,closeMagazineIssue)" onclick="if(event.target===this)closeMagazineIssue()">
   <div class="center-modal" id="mag-issue-modal"></div>
 </div>
 
@@ -19933,8 +19976,10 @@ async function refreshApp() {
   }
 }
 
-function showToast(msg) {
+function showToast(msg, placement) {
   const el = document.getElementById('toast');
+  const nav = placement==='journal' ? document.getElementById('tabbar') : null;
+  el.style.bottom = nav?.offsetHeight ? Math.max(100,innerHeight-nav.getBoundingClientRect().top+14)+'px' : '';
   el.textContent = msg;
   el.classList.add('visible');
   clearTimeout(window._toastTimer);
@@ -20107,6 +20152,7 @@ function tgBackHandler(){
     const reader = document.getElementById('view-magazine-read');
     if (reader && reader.classList.contains('active')){ closeMagazineReader(); return; }
     if(document.getElementById('view-games')?.classList.contains('active')&&document.getElementById('gg-final-wrap')?.style.display!=='none'){ggBackToList();return;}
+    if(document.getElementById('view-magazine')?.classList.contains('active')){magazineBack();return;}
     if(document.getElementById('view-plan')?.classList.contains('active') && planLibraryScroll !== null){planReturnToLibrary();return;}
     if(typeof kqBack==='function'&&kqBack())return;
     switchView('portal');
@@ -20206,6 +20252,11 @@ function switchView(name, preserveGame) {
   if(name==='portal')window.ClubPremium?.refreshMastermind();
   if(typeof pdFeatureOpened==='function')pdFeatureOpened(name);
   if (typeof isMember !== 'undefined' && isMember) track('member_section', name);
+  if(name==='magazine' && !document.getElementById('view-magazine')?.classList.contains('active')
+     && !document.getElementById('view-magazine-read')?.classList.contains('active')){
+    magazineReturn = document.getElementById('view-library')?.classList.contains('active')
+      ? {owner:telegramId,top:window.scrollY,left:document.getElementById('streams-row')?.scrollLeft||0} : null;
+  }
   if(name==='deck-rules')deckFromCards=document.getElementById('view-cards').classList.contains('active');
   if(name==='plan' && !document.getElementById('view-plan').classList.contains('active')){
     planLibraryScroll = document.getElementById('view-library').classList.contains('active') ? window.scrollY : null;
@@ -21378,7 +21429,11 @@ function openContinue() {
   let last = null;
   try { last = JSON.parse(localStorage.getItem('club_app_last_lecture') || 'null'); } catch(e){}
   const mag = lastMagazineRead();
-  if (mag && (!last || (mag.ts || 0) > (last.ts || 0))) { readMagazineIssue(mag.key); return; }
+  if (mag && (!last || (mag.ts || 0) > (last.ts || 0))) {
+    if(window.ClubMaterialHistory)ClubMaterialHistory.open({kind:'magazine',id:mag.key,title:mag.title,platform:'mobile'});
+    else readMagazineIssue(mag.key);
+    return;
+  }
   if (last) {
     const url = last.link || last.link_vk;
     openUrl(url);
@@ -43599,6 +43654,17 @@ function digestTileHtml(){
     </div>`;
 }
 
+var magazineReturn = null;
+function magazineBack(){
+  const back=magazineReturn;
+  magazineReturn=null;
+  if(!back||back.owner!==telegramId){switchView('portal');return;}
+  switchView('library');
+  const row=document.getElementById('streams-row');
+  if(row)row.scrollLeft=back.left;
+  window.scrollTo({top:back.top,behavior:'instant'});
+}
+
 function openMagazine(){
   if (!ensureBotAccess(openMagazine)) return;
   switchView('magazine');
@@ -43939,7 +44005,7 @@ async function loadMagazine(){
       const data=await apiRequest(API_URL+'/magazine'+q);
       if(!data||!Array.isArray(data.issues))throw Error('Invalid magazine response');
       if(magazineLoadFlight!==flight||owner!==String(telegramId||''))return;
-      magazineData=data;renderMagazineShelf();renderMagazineDebugToggle();
+      magazineData=data;renderMagazineShelf();renderMagazineDebugToggle();return data;
     }catch(e){
       if(magazineLoadFlight!==flight||owner!==String(telegramId||''))return;
       if(!magazineData){shelf.replaceChildren();document.getElementById('mag-intro').textContent='';}
@@ -44088,7 +44154,7 @@ function openMagazineIssue(key){
 
   modal.innerHTML = `
     <div class="center-modal-header">
-      <div class="center-modal-title">${escapeHtml(it.title || it.issue_key)}</div>
+      <div class="center-modal-title" id="mag-issue-title" tabindex="-1">${escapeHtml(it.title || it.issue_key)}</div>
       <button type="button" class="ui-close-control" aria-label="Закрыть выпуск" onclick="closeMagazineIssue()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
     ${it.cover_url ? `<img class="mag-modal-cover" src="${escapeHtml(it.cover_url)}" alt="">` : ''}
@@ -44099,12 +44165,18 @@ function openMagazineIssue(key){
     <button class="lec-link-btn" style="width:100%;margin-top:8px" data-mag-save ${magazineSaving.has(key)?'disabled':''} onclick="toggleMagazineSaved(${jsArg(key)})">${magazineSaving.has(key)?'Сохраняю…':savedLabel}</button>`;
 
   modal.scrollTop=0;
-  document.getElementById('mag-issue-overlay').classList.add('open');
+  const overlay=document.getElementById('mag-issue-overlay');
+  if(!overlay.classList.contains('open'))overlay._returnTo=document.activeElement;
+  overlay.classList.add('open');
+  document.getElementById('mag-issue-title').focus({preventScroll:true});
 }
 
 function closeMagazineIssue(){
   magazineIssueGeneration++;magazineOpenKey='';magazineReadBusy=false;
-  document.getElementById('mag-issue-overlay').classList.remove('open');
+  const overlay=document.getElementById('mag-issue-overlay');
+  overlay.classList.remove('open');
+  overlay._returnTo?.focus?.({preventScroll:true});
+  overlay._returnTo=null;
 }
 
 async function toggleMagazineSaved(key){
@@ -44188,11 +44260,37 @@ async function readMagazineIssue(key, variant){
 
   magazineReadBusy=true;
   const readButtons=[...document.querySelectorAll('#mag-issue-modal .mag-issue-actions button')];readButtons.forEach(b=>b.disabled=true);
-  // «Читал журнал» — не открыл полку, а пошёл в сам выпуск (10.09.2026);
-  // `magazine_open` пишется раньше, при открытии карточки выпуска
-  track('magazine_read', key);
+  const activeButton=readButtons[variant==='pc'?1:0];
+  const caption=activeButton?.textContent;
+  if(activeButton)activeButton.textContent=variant==='pc'?'…':'Открываю…';
+  try {
+    await openMagazinePage(key, variant, stillReading, true);
+  } catch (e) {
+    if(stillReading())showToast('Выпуск пока не открылся. Попробуй ещё раз.','journal');
+  } finally {
+    if(readGeneration===magazineIssueGeneration){
+      magazineReadBusy=false;
+      if(activeButton)activeButton.textContent=caption;
+      readButtons.forEach(b=>b.disabled=false);
+    }
+  }
+}
 
+// /ticket проверяет доступ по тем же правилам, что и полка. Не грузим её
+// перед каждым продолжением. Следим за отменой до ответа, включая повторный вход.
+async function resumeMagazineIssue(item, current){
+  if(!telegramId){showToast('Открыть выпуск можно после входа');return;}
+  const generation=magazineIssueGeneration;
+  const stillHere=()=>current() && generation===magazineIssueGeneration && !appBackLayer();
+  if(!stillHere())return;
+  try {
+    await openMagazinePage(item.id,item.platform==='pc'?'pc':'mobile',stillHere,false);
+  } catch(e){
+    if(stillHere())showToast('Выпуск пока не открылся. Нажми ещё раз.','journal');
+  }
+}
 
+async function openMagazinePage(key, variant, current, fromShelf){
   // ОТКУДА ОТКРЫВАЕМ — сообщаем серверу. Сама страница выпуска этого знать не
   // может: она открывается отдельным окном и про родителя ничего не помнит.
   // Без этого кнопка «В приложение» внутри выпуска не знала бы, куда вернуть:
@@ -44208,25 +44306,45 @@ async function readMagazineIssue(key, variant){
   // Ссылку выдаёт бэкенд: она подписана и живёт четверть часа, а место, на
   // котором человек остановился, страница помнит сама (только для мобильной —
   // у ПК-версии другая раскладка, восстанавливать позицию там нечем)
-  showToast('Открываем выпуск…');
+  const ticket=layout=>apiRequest(`${API_URL}/magazine/${encodeURIComponent(key)}/ticket`
+    + `?telegram_id=${encodeURIComponent(telegramId)}&variant=${layout}&ctx=${ctx}`);
+  let d;
   try {
-    const d = await apiRequest(`${API_URL}/magazine/${encodeURIComponent(key)}/ticket`
-                          + `?telegram_id=${encodeURIComponent(telegramId)}`
-                          + `&variant=${encodeURIComponent(variant)}`
-                          + `&ctx=${encodeURIComponent(ctx)}`);
-    if(!stillReading())return;
-    if(!d||!d.url)throw Error('No ticket');
-    if(variant==='mobile')rememberMagazineRead(it);
-    window.ClubMaterialHistory?.remember('magazine',it.issue_key,it.title||it.issue_key,{platform:variant});
-    if (variant === 'mobile'){
-      it.is_new = false;          // метка «новое» гаснет сразу, не дожидаясь перезагрузки полки
-      renderMagazineShelf();
+    try { d=await ticket(variant); }
+    catch(e){
+      if(!current())return;
+      // 404 для ПК означает, что осталась только мобильная вёрстка.
+      if(variant!=='pc'||e.status!==404)throw e;
+      variant='mobile';
+      d=await ticket(variant);
     }
-    closeMagazineIssue();openUrl(d.url);
-  } catch (e) {
-    if(stillReading())showToast('Выпуск пока не открылся. Попробуй ещё раз.');
-  } finally {
-    if(readGeneration===magazineIssueGeneration){magazineReadBusy=false;readButtons.forEach(b=>b.disabled=false);}
+  } catch(e){
+    if(!current())return;
+    if(e.status!==403)throw e;
+    // Только свежий ответ полки даёт дату открытия. Старый кэш мог
+    // относиться к другой подписке или содержать уже снятый выпуск.
+    const shelf=await loadMagazine();
+    if(!current())return;
+    if(!shelf)throw e;
+    const issue=magazineIssueByKey(key);
+    if(!issue){
+      if(fromShelf)closeMagazineIssue();
+      showToast('Этого выпуска уже нет в журнале.','journal');
+    }else if(!issue.unlocked)openMagazineIssue(key);
+    else throw e;
+    return;
+  }
+  if(!current())return;
+  if(!d?.url)throw Error('No ticket');
+  const it=magazineIssueByKey(key);
+  const title=d.title||it?.title||key;
+  if(fromShelf)closeMagazineIssue();
+  openUrl(d.url);
+  track('magazine_read',key);
+  window.ClubMaterialHistory?.remember('magazine',key,title,{platform:variant});
+  if(variant==='mobile'){
+    rememberMagazineRead({issue_key:key,title});
+    if(it){it.is_new=false;renderMagazineShelf();}
   }
 }
 
