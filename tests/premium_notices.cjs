@@ -49,3 +49,13 @@ test('checkout links are separate from the purchase action and consent starts un
  assert.doesNotMatch(f.view.innerHTML,/<button[^>]*data-vp="buy"[^>]*>[^<]*<a/);
  assert(!f.calls.some(([url])=>url.endsWith('/buy')));
 });
+test('journal and archive are direct actions only for active premium',async()=>{
+ for(const active of [false,true]){
+  const f=fixture(active);
+  await f.api.open();
+  const html=f.view.innerHTML;
+  assert.equal(html.includes('data-vp="journal"'),active);
+  assert.equal(html.includes('data-vp="archive"'),active);
+  if(!active)assert.match(html,/архивные лекции доступны сразу/);
+ }
+});
