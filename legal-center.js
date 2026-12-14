@@ -63,15 +63,86 @@ function legalClose(record=true){legalChecking=false;if((record||declined)&&mode
 function legalDocumentUrl(p){if(mode==='film')return base+'/archive/'+filmConsentVersion+'/consent.html';return state?.marketing_materials?base+'/archive/2026-11-15-v1/'+(p==='ads'?'marketing':'consent')+'.html':base+'/archive/2026-11-15-mailing-v1/mailing.html';}
 function legalPurposes(){if(mode==='film')return ['data'];return state?.marketing_materials?['data','ads']:['data'];}
 function legalGranted(p){return state?.marketing_materials?!!state[p]:!!state?.can_receive;}
-function legalRender(){if(!modal)return;modal.textContent='';const content=legalEl('div');content.className='legal-center-content';const head=legalEl('header');head.append(mode==='film'?legalEl('p',label('filmBody')):legalEl('h2',label('title')),legalButton('×',()=>legalClose()));head.lastChild.setAttribute('aria-label',label('close'));content.append(head);if(mode!=='film')content.append(legalEl('p',label('notice')));
+function legalRender({message='',retry=false,changed=''}={}){
+ if(!modal)return;
+ const focus=modal.contains(document.activeElement);
+ const top=modal.scrollTop;
+ modal.textContent='';
+ const content=legalEl('div'),head=legalEl('header');
+ content.className='legal-center-content';
+ head.append(mode==='film'?legalEl('p',label('filmBody')):legalEl('h2',label('title')),legalButton('×',()=>legalClose()));
+ head.lastChild.setAttribute('aria-label',label('close'));
+ content.append(head);
+ if(mode!=='film')content.append(legalEl('p',label('notice')));
 if(mode==='film'){
 for(const p of legalPurposes()){const terms=legalEl('p',label(p+'Check')+' ');terms.className='legal-consent-terms';terms.append(legalLink(label('read'),legalDocumentUrl(p)));content.append(terms);}
 const watch=legalButton(label('watch'),legalAcceptFilm,true);watch.dataset.legalWatch='1';watch.disabled=busy;content.append(watch);
 }else{
-for(const p of legalPurposes()){const section=legalEl('section');const row=legalEl('div');row.className='legal-setting-title';row.append(legalEl('h3',label(p)),legalEl('span',state?label(legalGranted(p)?'on':'off'):label('loading')));section.append(row,legalEl('p',label(p+'Body')),legalLink(label('read'),legalDocumentUrl(p)));const b=legalButton(label(legalGranted(p)?'no':'yes'),()=>legalSaveChoice(p,!legalGranted(p)),!legalGranted(p));b.disabled=busy||!state;section.append(b);content.append(section);}}
-const status=legalEl('p');status.id='legal-center-status';status.setAttribute('role','status');if(!state&&mode!=='film')status.textContent=label('loading');content.append(status);const foot=legalEl('footer');foot.append(legalLink(label('policy'),base+'/privacy.html'),legalLink(label('all'),base+'/index.html'));content.append(foot);modal.append(content);}
+ if(state)for(const p of legalPurposes()){
+  const section=legalEl('section'),row=legalEl('div');
+  row.className='legal-setting-title';
+  row.append(legalEl('h3',label(p)),legalEl('span',label(legalGranted(p)?'on':'off')));
+  section.append(row,legalEl('p',label(p+'Body')),legalLink(label('read'),legalDocumentUrl(p)));
+  const on=!legalGranted(p);
+  const b=legalButton(label(on?'yes':'no'),()=>legalSaveChoice(p,on),on);
+  b.disabled=busy;
+  b.setAttribute('aria-label',label(on?'yes':'no')+' · '+label(p));
+  section.append(b);
+  if(p===changed)section.append(legalFeedback(message));
+  content.append(section);
+ }
+}
+if(!changed)content.append(legalFeedback(message||(!state&&mode!=='film'?label('loading'):'')));
+if(retry)content.append(legalButton(label('retry'),()=>legalOpen(),true));
+const foot=legalEl('footer');
+foot.append(legalLink(label('policy'),base+'/privacy.html'),legalLink(label('all'),base+'/index.html'));
+content.append(foot);modal.append(content);
+modal.scrollTop=top;
+if(changed||retry){
+ const status=modal.querySelector('#legal-center-status');
+ status.focus({preventScroll:true});
+ status.scrollIntoView({block:'nearest',behavior:'instant'});
+}else if(focus)modal.querySelector('header button').focus({preventScroll:true});
+}
+function legalFeedback(text){
+ const status=legalEl('p',text);
+ status.id='legal-center-status';
+ status.setAttribute('role','status');
+ status.tabIndex=-1;
+ return status;
+}
 function legalSaved(d){state=d;window.clubFilmLegalToken=d.film_token||'';validUntil=(d.can_receive??(d.data&&d.ads))?Date.now()+30000:0;}
-async function legalSaveChoice(p,on){if(busy||!state)return;const n=run;busy=true;legalRender();try{if(!on){filmClearChoice();if(filmSyncFlight)await filmSyncFlight.catch(()=>{});}const d=await legalRequest(state.marketing_materials?{purpose:p,enabled:on,version:state.version}:{purpose:'mailing_bundle',enabled:on,version:state.mailing_version});if(n!==run)return;legalSaved(d);if(!on)filmClearChoice();if(!on&&typeof filmHardStop==='function')filmHardStop();busy=false;legalRender();document.getElementById('legal-center-status').textContent=label('saved');}catch(e){if(n===run){busy=false;legalRender();document.getElementById('legal-center-status').textContent=e.message||label('error');}}finally{busy=false;}}
+let pendingSettingsSave=null;
+async function legalSaveChoice(p,on){
+ if(busy||!state||pendingSettingsSave)return;
+ const n=run;
+ // Capture the exact setting shown when tapped. A later modal has its own state.
+ const body=state.marketing_materials?{purpose:p,enabled:on,version:state.version}
+    :{purpose:'mailing_bundle',enabled:on,version:state.mailing_version};
+ busy=true;
+ legalRender({message:'Сохраняю выбор…',changed:p});
+ const save=(async()=>{
+  if(!on){filmClearChoice();if(filmSyncFlight)await filmSyncFlight.catch(()=>{});}
+  return legalRequest(body);
+ })();
+ pendingSettingsSave=save;
+ try{
+  const d=await save;
+  if(n!==run)return;
+  applySettings(d);
+  if(!on)filmClearChoice();
+  if(!on&&typeof filmHardStop==='function')filmHardStop();
+  busy=false;
+  legalRender({message:label('saved'),changed:legalPurposes().includes(p)?p:'data'});
+ }catch(e){
+  if(n===run){
+   state=null;busy=false;
+   legalRender({message:'Не удалось подтвердить сохранение. Проверь настройки ещё раз.',retry:true});
+  }
+ }finally{
+  if(pendingSettingsSave===save)pendingSettingsSave=null;
+ }
+}
 function legalAcceptFilm(){
  if(busy)return;
  busy=true;
@@ -92,9 +163,14 @@ function legalShowModal(){
   const poster=legalEl('img');poster.src=window.clubFilmPoster||'images/film-ya-podumayu.jpg';poster.alt='';
   filmBackdrop.append(poster,legalEl('span','Я подумаю · фильм о клубе'));document.body.append(filmBackdrop);
  }
- modal=legalEl('dialog');modal.className='legal-center';
+ modal=legalEl('dialog');modal.className=mode==='film'?'legal-center':'legal-center legal-settings';
  modal.addEventListener('cancel',e=>{e.preventDefault();legalClose();});
  document.body.append(modal);legalRender();modal.showModal();
+}
+function applySettings(d){
+ if(!d||typeof d.can_receive!=='boolean'||(d.marketing_materials&&
+    (typeof d.data!=='boolean'||typeof d.ads!=='boolean')))throw Error('Invalid settings');
+ legalSaved(d);
 }
 async function legalOpen(kind='settings',next=null){
  legalClose(false);const n=run;mode=kind;continueFilm=next;state=null;busy=false;declined=false;choice={data:false,ads:false};
@@ -106,24 +182,14 @@ async function legalOpen(kind='settings',next=null){
  legalShowModal();
  if(kind==='film'){legalChecking=false;window.ClubAppRescue?.mark('gate');return;}
  try{
+  // Reopening during a save must not display the old status or replay a write.
+  if(pendingSettingsSave){await pendingSettingsSave.catch(()=>{});if(n!==run)return;}
   const d=await legalRequest();if(n!==run)return;
-  if(!d||typeof d!=='object'||typeof d.can_receive!=='boolean'&&typeof d.data!=='boolean')throw new Error('Invalid legal state');
-  legalSaved(d);choice={data:d.marketing_materials?d.data:(d.can_receive??(d.data&&d.ads)),ads:d.ads};
-  if(kind==='film'&&(d.can_receive??(d.data&&d.ads))){
-   const cb=continueFilm;legalClose(false);if(cb)cb();return;
-  }
-  legalRender();if(kind==='film'){window.ClubAppRescue?.mark('gate');legalEvent('shown');}
+  applySettings(d);legalRender();
  }catch(e){
   if(n!==run)return;
   try{window.__reportError?.('Не удалось проверить настройки согласия','stage=legal_choices; error='+(e?.name==='AbortError'?'timeout':'request_failed')+'; attempt='+(window.ClubClientDiagnostics?.parent()||'unknown'),'legal_check');}catch(_){}
-  if(kind==='film'){
-   // A network failure is not evidence that consent is missing.
-   document.getElementById('legal-center-status').textContent=label('error');
-   modal.querySelector('[data-legal-watch]').replaceWith(legalButton(label('retry'),()=>legalOpen(kind,next),true));
-  }else{
-   document.getElementById('legal-center-status').textContent=label('error');
-   modal.querySelector('.legal-center-content').append(legalButton(label('retry'),()=>legalOpen(kind,next)));
-  }
+  state=null;legalRender({message:label('error'),retry:true});
  }finally{if(n===run)legalChecking=false;}
 }
 // Data-only gate. Reuses the existing document/version and does not enable mailing.

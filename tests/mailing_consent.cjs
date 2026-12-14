@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),vm=requir
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 for(const marketing of [false,true])test('film button records only displayed data purpose; settings retain mode '+marketing,()=>{
  const c={state:{marketing_materials:marketing},mode:'film'};
- vm.runInNewContext(html.slice(html.indexOf('function legalPurposes()'),html.indexOf('function legalRender()')),c);
+ vm.runInNewContext(html.slice(html.indexOf('function legalPurposes()'),html.indexOf('function legalRender(')),c);
  assert.deepEqual(Array.from(c.legalPurposes()),['data']);c.mode='settings';assert.deepEqual(Array.from(c.legalPurposes()),marketing?['data','ads']:['data']);
 });
 test('explicit click opens film synchronously before background sync, never waits for a request',()=>{
