@@ -120,3 +120,64 @@ test('restoring quiz rows preserves focus and position within Telegram and tab b
  ctx.kqRestoreRow(row,21);assert.equal(top,90);
  assert.equal(focused,3);
 });
+
+function returningViewer(){
+ const f=setup();
+ f.ctx.telegramId=77;
+ f.reload=(row={})=>{f.ctx.kqUseCatalog({access:{allowed:true},quizzes:[{id:'q',question_count:2,lecture_slug:'messages_1',...row}]});f.run('kqQuiz=kqCatalog.quizzes[0]')};
+ f.reload();
+ return f;
+}
+test('Games re-entry keeps choices for the same attempt, even after an intermediate catalogue refresh',async()=>{
+ const {ctx,run,reload,options}=returningViewer();
+ ctx.kqSelect(0);ctx.kqSelect(1);ctx.kqLeave();
+ reload();reload({title:'Новое название'});
+ assert.equal(run('kqQuiz.title'),'Новое название');
+ assert.equal(run('kqLessonStatus(kqQuiz,0)'),'Продолжить');
+ ctx.kqAPI=async()=>attempt;await ctx.kqStart();
+ assert(options.every(o=>o['aria-pressed']==='true'));
+ ctx.kqLeave();reload();
+ ctx.kqAPI=async()=>({...attempt,question:{...attempt.question,options:['B','A']}});
+ await ctx.kqStart();assert.equal(run('kqSelected.length'),0);
+});
+test('a replaced lesson, different account or new guest session cannot inherit the selection',()=>{
+ for(const change of ['account','token','slug','count','version']){
+  const {ctx,reload,run}=returningViewer();
+  ctx.kqSelect(1);
+  if(change==='account')ctx.telegramId=78;
+  if(change==='token')run("kqGuestToken='renewed'");
+  reload(({slug:{lecture_slug:'another'},count:{question_count:1},version:{published_version:2}})[change]);
+  assert.equal(run('kqStartLabel(kqQuiz)'),'Начать',change);
+ }
+});
+test('last answer in flight reattaches after full catalogue reload without starting another attempt',async()=>{
+ const {ctx,reload,run}=returningViewer();
+ let finish,calls=0;
+ ctx.kqAPI=()=>{calls++;return new Promise(resolve=>finish=resolve)};
+ ctx.kqSelect(0);const request=ctx.kqAnswer();
+ ctx.kqLeave();ctx.kqSetScreen('list');reload();
+ ctx.kqSetScreen('intro');await ctx.kqStart();
+ assert.equal(run('kqScreen'),'question');
+ finish({attempt_id:'try1',index:2,total:2,finished:true,correct_count:2,feedback:{correct:true,correct_options:[0]}});
+ await request;
+ assert.equal(run('kqScreen'),'feedback');
+ ctx.kqLeave();reload({progress_percent:0,finished:false});
+ assert.equal(run('kqQuiz.progress_percent'),100);
+ assert.equal(run('kqStartLabel(kqQuiz)'),'Посмотреть разбор');
+ await ctx.kqStart();ctx.kqRenderQuestion();
+ assert.equal(run('kqScreen'),'result');assert.equal(calls,1);
+});
+test('missing confirmation survives Games re-entry and repeats only the same submitted choice',async()=>{
+ const {ctx,reload,run}=returningViewer(),sent=[];
+ ctx.kqAPI=async(path,payload)=>{sent.push([path,payload]);throw Error('offline')};
+ ctx.kqSelect(1);await ctx.kqAnswer();ctx.kqLeave();
+ reload();await ctx.kqStart();ctx.kqSelect(0);await ctx.kqAnswer();
+ assert.equal(sent.length,2);
+ assert.equal(JSON.stringify(sent[0]),JSON.stringify(sent[1]));
+ assert.equal(sent[1][0],'/attempt/try1/answer');
+ assert.equal(run('kqSelected.join()'),'1');
+});
+test('the deployed quiz player uses this source',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ assert.equal(html.match(/<script data-club-bundle="knowledge-quizzes.js">([\s\S]*?)<\/script>/)[1].trim(),source.trim());
+});
