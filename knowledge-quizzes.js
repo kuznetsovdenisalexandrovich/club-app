@@ -199,13 +199,40 @@ function kqFeedback(next){
  const rect=feedback.getBoundingClientRect();
  if(rect.bottom>window.innerHeight-16||rect.top<0||document.documentElement?.hasAttribute?.('data-tg-native-back'))feedback.scrollIntoView({block:rect.height>window.innerHeight-48?'start':'nearest'});
 }
+async function kqNextQuiz(button){
+ const epoch=kqViewEpoch,id=kqAttempt?.next_quiz_id;
+ if(kqScreen!=='result'||!id||kqBusy||button.disabled||!kqCurrent(epoch))return;
+ // Reuse the same catalogue objects: drafts and pending requests are keyed by quiz.
+ if(kqCatalog.access.allowed&&kqCatalog.quizzes.some(q=>q.id===id)){
+  kqIntro(id);return;
+ }
+ // A quiz could have been published while the previous one was being played.
+ // Keep the result and navigation usable until the new lesson is available.
+ const label=button.textContent;
+ const notice=button.parentElement.querySelector('[role="status"]');
+ notice.hidden=true;notice.textContent='';
+ function explain(text){notice.textContent=text;notice.hidden=false}
+ button.disabled=true;button.textContent='Открываю квиз…';
+ const active=()=>button.isConnected&&kqCurrent(epoch)&&kqScreen==='result'&&!kqBusy&&!kqLectureDialog?.open;
+ try{
+  const catalog=await kqAPI('');
+  if(!active())return;
+  const next=catalog.quizzes.find(q=>q.id===id);
+  if(!next||!catalog.access.allowed){explain('Следующий квиз пока недоступен.');return}
+  if(!kqCatalog.access.allowed)kqCatalog=catalog;
+  else kqCatalog.quizzes.push(next);
+  kqIntro(id);
+ }catch(e){
+  if(active())explain('Не удалось открыть квиз. Попробуй ещё раз.');
+ }finally{button.disabled=false;button.textContent=label}
+}
 function kqFinish(){
  if(kqScreen==='result')return;kqDrafts.delete(kqQuiz);kqSetScreen('result');document.documentElement.removeAttribute('data-kq-playing');ggToTop(kqViewEpoch);
  const a=kqAttempt;kqRememberAttempt();kqLastResults[kqQuiz.id]=a.attempt_id;if(a.passed)kqQuiz.completed=true;
  const next=a.next_quiz_id&&a.next_lesson;
  const message=!a.passed?'Для прохождения нужно '+(a.pass_percent??kqQuiz.pass_percent)+'% правильных ответов.':'Квиз пройден!';
  const back='<button class="lec-link-btn access-btn" onclick="kqReturnToStream()">К занятиям потока</button>';
- const actions=!a.passed?(a.lecture_slug?'<button class="lec-link-btn access-btn" onclick="kqWatchLecture()">Посмотреть занятие</button>':''):next?'<button class="lec-link-btn access-btn" onclick="openKnowledgeQuiz('+jsArg(a.next_quiz_id)+')">Следующий квиз</button><button class="lec-link-btn" onclick="kqWatchLecture('+jsArg(a.next_lesson.slug)+')">Сначала посмотреть занятие</button>':back;
+ const actions=!a.passed?(a.lecture_slug?'<button class="lec-link-btn access-btn" onclick="kqWatchLecture()">Посмотреть занятие</button>':''):next?'<button class="lec-link-btn access-btn" onclick="kqNextQuiz(this)">Следующий квиз</button><span role="status" hidden></span><button class="lec-link-btn" onclick="kqWatchLecture('+jsArg(a.next_lesson.slug)+')">Сначала посмотреть занятие</button>':back;
  kqPanel().innerHTML='<div class="kq-result-score">'+(a.score100??Math.round(a.correct_count/a.total*100))+'<span>из 100</span></div><p class="kq-result-message">'+escapeHtml(message)+'</p><p class="kq-muted">Правильных ответов: '+a.correct_count+' из '+a.total+'</p><div class="kq-result-actions">'+actions+'</div>'+kqResultLink()+'<div class="kq-result-secondary"><button class="kq-breadcrumb" onclick="kqStart()">Пройти ещё раз</button>'+(actions===back?'':'<button class="kq-breadcrumb" onclick="kqReturnToStream()">К занятиям потока</button>')+'</div>';
  if(a.awarded&&!a.displayedReward){a.displayedReward=true;points+=a.awarded;renderLevelCard()}
 }
@@ -267,7 +294,7 @@ function kqAccessGate(){const a=kqCatalog.access;return a.allowed?'':'<div class
 function kqProgressNote(){return '<p class="kq-progress-note">Полоска — сколько пройдено. Правильность — по лучшим завершённым попыткам. Квизы доступны бесплатно.</p>'}
 function kqLessonMarkup(q,i){
   const p=gamePercent(q.progress_percent),finished=q.finished===true;
-  return '<button data-quiz-id="'+escapeHtml(String(q.id))+'" class="kq-lesson '+(q.new?'kq-new':'')+'" onclick="kqIntro('+jsArg(q.id)+')"><span class="kq-lesson-number '+(finished?'is-complete':'')+'">'+(finished?'✓':String(i+1).padStart(2,'0'))+'</span><span class="kq-lesson-copy"><span class="kq-lesson-title">'+escapeHtml(q.title)+'</span><span class="kq-lesson-status">'+(finished?'Пройдено':p?'Начато · '+Math.round(p)+'%':'Не начато')+' · '+kqCountLabel(q.question_count)+'</span></span>'+(finished&&q.accuracy_percent!==null?'<span class="kq-lesson-score">'+Math.round(q.accuracy_percent)+'%<small>правильно</small></span>':'<span class="kq-stream-arrow" aria-hidden="true">'+(!kqCatalog.access.allowed?KQ_LOCK:'›')+'</span>')+gameProgressBar(p)+'</button>';
+  return '<button data-quiz-id="'+escapeHtml(String(q.id))+'" class="kq-lesson '+(q.new?'kq-new':'')+'" onclick="kqIntro('+jsArg(q.id)+')"><span class="kq-lesson-number '+(finished?'is-complete':'')+'">'+(finished?'✓':String(i+1).padStart(2,'0'))+'</span><span class="kq-lesson-copy"><span class="kq-lesson-title">'+escapeHtml(q.title)+'</span><span class="kq-lesson-status">'+(finished?'Пройдено':p?'Начато · '+Math.round(p)+'%':kqDrafts.has(q)?'Продолжить':'Не начато')+' · '+kqCountLabel(q.question_count)+'</span></span>'+(finished&&q.accuracy_percent!==null?'<span class="kq-lesson-score">'+Math.round(q.accuracy_percent)+'%<small>правильно</small></span>':'<span class="kq-stream-arrow" aria-hidden="true">'+(!kqCatalog.access.allowed?KQ_LOCK:'›')+'</span>')+gameProgressBar(p)+'</button>';
 }
 function kqRefreshStream(quiz){
  const key=quiz.stream_key||'',tile=kqStreamTile(key);
