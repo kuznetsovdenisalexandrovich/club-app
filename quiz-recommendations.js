@@ -26,16 +26,30 @@ window.QuizRecommendations=(function(){
   function qrPrepare(result,context){
     if(!result||!['member','post_film'].includes(context))return;
     const who=owner();
-    if(prepared?.code===result.code&&prepared.context===context&&prepared.who===who){if(prepared.data)qrOffer(prepared.data);return;}
+    if(prepared?.code===result.code&&prepared.context===context&&prepared.who===who){
+      if(prepared.data)qrOffer(prepared.data);
+      else if(prepared.failed)qrOfferRetry();
+      return;
+    }
     const ticket=generation,p={code:result.code,context,who};prepared=p;
     api('/quiz/'+encodeURIComponent(result.code)).then(async data=>{
       if(ticket!==generation||prepared!==p||owner()!==who)return;
+      // The result can render before the shadow card mounts its offer.
+      // Keep invalid responses out of the cache so that retry stays available.
+      if(!data?.lecture?.slug||!data.lecture.title)throw new Error('incomplete_quiz_lecture');
       p.data=data;qrOffer(data);
       if(who){
         try{await(window.quizSavePending||Promise.resolve());if(ticket!==generation||owner()!==who)return;await api('/quiz',{code:result.code});if(owner()!==who)return;p.saved=true;await qrLoadPersonal();if(ticket===generation&&typeof renderPersonalPlanBody==='function')renderPersonalPlanBody();}
         catch(e){/* Result and lecture offer remain usable; explicit opening retries save. */}
       }
-    }).catch(()=>{if(ticket!==generation||prepared!==p)return;prepared=null;const el=document.getElementById('quiz-learning-offer');if(el)el.innerHTML='<p>Твой результат остаётся здесь. Сейчас не удалось подобрать занятие.</p><button class="learning-primary" data-learning="prepare-retry">Повторить подбор</button>';});
+    }).catch(()=>{
+      if(ticket!==generation||prepared!==p||owner()!==who)return;
+      p.failed=true;
+      qrOfferRetry();
+    });
+  }
+  function qrOfferRetry(){
+    const el=document.getElementById('quiz-learning-offer');if(el)el.innerHTML='<p>Твой результат остаётся здесь. Сейчас не удалось подобрать занятие.</p><button class="learning-primary" data-learning="prepare-retry">Повторить подбор</button>';
   }
   function qrShow(result,context){
     if(bypass||!result||!['member','post_film'].includes(context))return false;
@@ -110,7 +124,10 @@ window.QuizRecommendations=(function(){
     const button=e.target.closest('[data-learning]');if(!button)return;
     const action=button.dataset.learning;
     if(action==='open-recommendation'){bypass=false;return qrShow(quizResult,quizEntryContext);}
-    if(action==='prepare-retry')return qrPrepare(quizResult,quizEntryContext);
+    if(action==='prepare-retry'){
+      if(prepared?.failed)prepared=null;
+      return qrPrepare(quizResult,quizEntryContext);
+    }
     if(action==='lesson')return qrOpenLesson(button.dataset.slug);
     if(action==='result')return qrOriginal();
     if(action==='retry'&&owned?.data){const data=owned.data,ctx=owned.context;qrDispose();owned={code:data.code,context:ctx,data};return qrRender(data,ctx,generation);}

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v873 -->
+<!-- FILE_VERSION: index-v874 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v873';
+window.CLUB_BUILD_ID = 'app-v874';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -8396,6 +8396,20 @@ button.cv-sheet-cancel{width:100%;border:0;background:none;font:inherit;font-siz
 .quiz-overlay{position:fixed;inset:0;z-index:870;background:var(--bg);color:var(--text);
   display:none;flex-direction:column;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
 .quiz-overlay.open{display:flex}
+/* Keep the result scroll container below fixed controls on narrow web screens. */
+@media(max-width:600px){
+  html:not([data-tg-native-back]) #quiz-overlay:not(.gx-open):has(.quiz-hero){
+    --quiz-top:calc(var(--safe-top,0px) + 58px);top:var(--quiz-top)}
+  html:not([data-tg-native-back]) #quiz-overlay:not(.gx-open):has(.quiz-hero)::before{
+    content:"";position:fixed;inset:0 0 auto;height:var(--quiz-top);background:var(--bg)}
+  html:not([data-tg-native-back]) #quiz-inner:has(>.quiz-hero){padding-top:12px}
+  html:not([data-tg-native-back]) #quiz-inner>.quiz-result-back{
+    position:fixed;top:calc(var(--safe-top,0px) + 7px);left:20px;max-width:calc(100% - 88px);z-index:2}
+}
+#quiz-inner>.quiz-result-back{
+  align-self:flex-start;max-width:calc(100% - 52px);min-height:44px;margin:0 0 14px;padding:8px 0;
+  background:none;border:none;text-align:left;font:inherit;font-size:14px;text-underline-offset:3px}
+#quiz-inner>.quiz-result-back:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
 html:not([data-tg-native-back]) #quiz-overlay:not(.gx-open):has(.quiz-question-body,.quiz-start) .quiz-inner{
   padding-top:calc(var(--safe-top,0px) + 64px)}
 #quiz-overlay .quiz-start{width:100%;min-height:44px;flex:none;margin:22px 0 4px;
@@ -47937,7 +47951,7 @@ function openQuizShadow(){
     : '';
 
   document.getElementById('quiz-inner').innerHTML =
-      '<div class="payment-help-link" style="margin:0 0 14px;text-align:left" onclick="quizNavigateBack()">← К результату</div>'
+      '<button type="button" class="payment-help-link quiz-result-back" onclick="quizNavigateBack()">← К результату</button>'
     + '<div class="quiz-hero" id="quiz-shadow-scene">'
       // Имя и роль печатаются НА карте, как на экране результата: под картой
       // они были бы дублем и ослабляли бы саму карту
@@ -53371,16 +53385,30 @@ window.QuizRecommendations=(function(){
   function qrPrepare(result,context){
     if(!result||!['member','post_film'].includes(context))return;
     const who=owner();
-    if(prepared?.code===result.code&&prepared.context===context&&prepared.who===who){if(prepared.data)qrOffer(prepared.data);return;}
+    if(prepared?.code===result.code&&prepared.context===context&&prepared.who===who){
+      if(prepared.data)qrOffer(prepared.data);
+      else if(prepared.failed)qrOfferRetry();
+      return;
+    }
     const ticket=generation,p={code:result.code,context,who};prepared=p;
     api('/quiz/'+encodeURIComponent(result.code)).then(async data=>{
       if(ticket!==generation||prepared!==p||owner()!==who)return;
+      // The result can render before the shadow card mounts its offer.
+      // Keep invalid responses out of the cache so that retry stays available.
+      if(!data?.lecture?.slug||!data.lecture.title)throw new Error('incomplete_quiz_lecture');
       p.data=data;qrOffer(data);
       if(who){
         try{await(window.quizSavePending||Promise.resolve());if(ticket!==generation||owner()!==who)return;await api('/quiz',{code:result.code});if(owner()!==who)return;p.saved=true;await qrLoadPersonal();if(ticket===generation&&typeof renderPersonalPlanBody==='function')renderPersonalPlanBody();}
         catch(e){/* Result and lecture offer remain usable; explicit opening retries save. */}
       }
-    }).catch(()=>{if(ticket!==generation||prepared!==p)return;prepared=null;const el=document.getElementById('quiz-learning-offer');if(el)el.innerHTML='<p>Твой результат остаётся здесь. Сейчас не удалось подобрать занятие.</p><button class="learning-primary" data-learning="prepare-retry">Повторить подбор</button>';});
+    }).catch(()=>{
+      if(ticket!==generation||prepared!==p||owner()!==who)return;
+      p.failed=true;
+      qrOfferRetry();
+    });
+  }
+  function qrOfferRetry(){
+    const el=document.getElementById('quiz-learning-offer');if(el)el.innerHTML='<p>Твой результат остаётся здесь. Сейчас не удалось подобрать занятие.</p><button class="learning-primary" data-learning="prepare-retry">Повторить подбор</button>';
   }
   function qrShow(result,context){
     if(bypass||!result||!['member','post_film'].includes(context))return false;
@@ -53455,7 +53483,10 @@ window.QuizRecommendations=(function(){
     const button=e.target.closest('[data-learning]');if(!button)return;
     const action=button.dataset.learning;
     if(action==='open-recommendation'){bypass=false;return qrShow(quizResult,quizEntryContext);}
-    if(action==='prepare-retry')return qrPrepare(quizResult,quizEntryContext);
+    if(action==='prepare-retry'){
+      if(prepared?.failed)prepared=null;
+      return qrPrepare(quizResult,quizEntryContext);
+    }
     if(action==='lesson')return qrOpenLesson(button.dataset.slug);
     if(action==='result')return qrOriginal();
     if(action==='retry'&&owned?.data){const data=owned.data,ctx=owned.context;qrDispose();owned={code:data.code,context:ctx,data};return qrRender(data,ctx,generation);}

@@ -18,3 +18,25 @@ test('more content preserves library outside experiment and advances only active
 test('preparing result offer preserves outcome, does not open player and saves member map',async()=>{const e=env();e.hosts['quiz-inner']={innerHTML:'Original god and shadow'};e.q.prepare({code:'LTFS'},'member');await tick();await tick();assert.equal(e.players.length,0);assert.equal(e.hosts['quiz-inner'].innerHTML,'Original god and shadow');assert.match(e.hosts['quiz-learning-offer'].innerHTML,/Смотреть занятие/);assert.equal(e.calls.filter(x=>x.options?.method==='POST').length,1);assert.match(e.q.mapHtml(),/Вопрос/);e.q.prepare({code:'LTFS'},'member');await tick();assert.equal(e.calls.filter(x=>x.options?.method==='POST').length,1)});
 test('closed result cannot receive a late offer or write recommendations',async()=>{let release;const e=env(true,()=>new Promise(r=>release=r));e.q.prepare({code:'LTFS'},'member');e.q.dispose();release({code:'LTFS',lecture:{title:'Late'}});await tick();assert.equal(e.players.length,0);assert(!e.hosts['quiz-learning-offer']);assert.equal(e.calls.length,1)});
 test('guest locked lecture immediately invokes paywall without scroll or lecture replacement',()=>{const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');const body=html.match(/function openLectureAsGuest\(l\)\{([\s\S]*?)\n\}/)[1];let count=0;vm.runInNewContext('function openLectureAsGuest(l){'+body+'}\nopenLectureAsGuest({slug:"one"});openLectureAsGuest(null);',{openPaywall:()=>count++});assert.equal(count,2);assert(!body.includes('scroll'));assert(!body.includes('showSingleLecture'));assert(html.includes('if(window.QuizRecommendations?.isOpen())return;'));assert(html.includes('Твоя теневая сторона'))});
+
+test('incomplete offer before the shadow card mounts is never cached, and retry keeps the result',async()=>{
+  let reads=0;
+  const e=env(false,async()=>[{}, {lecture:{title:'Без адреса'}}, {lecture:{slug:'lesson',title:'Практика'}}][reads++]);
+  const result={code:'LTFS'},get=e.c.document.getElementById;
+  e.c.document.getElementById=id=>id==='quiz-learning-offer'?null:get(id);
+  e.q.prepare(result,'post_film');await tick();
+  e.c.document.getElementById=get;
+  e.q.prepare(result,'post_film');await tick();
+  assert.match(e.hosts['quiz-learning-offer'].innerHTML,/prepare-retry/);
+  assert.equal(reads,1);
+  e.c.quizResult=result;e.c.quizEntryContext='post_film';
+  await e.listeners.click({target:{closest:()=>({dataset:{learning:'prepare-retry'}})}});
+  await tick();
+  assert.match(e.hosts['quiz-learning-offer'].innerHTML,/prepare-retry/);
+  await e.listeners.click({target:{closest:()=>({dataset:{learning:'prepare-retry'}})}});
+  await tick();
+  assert.match(e.hosts['quiz-learning-offer'].innerHTML,/Практика/);
+  assert.equal(e.c.quizResult,result);
+  assert.equal(reads,3);
+  assert.equal(e.players.length,0);
+});
