@@ -85,6 +85,78 @@ function watchProfileLinks(bio,site,note){
  site.addEventListener('input',()=>{note.hidden=true;note.textContent=''});
  move();
 }
+function zoomPhoto(p){
+ const image=avatar(p);
+ if(!image.startsWith('<img'))return image;
+ return '<button type="button" class="mp-open-photo" data-mp="zoom" aria-label="Увеличить фото — '+esc(p.display_name)+'">'+image+'</button>';
+}
+function showPhoto(button){
+ const img=button.querySelector('img');
+ if(!img||document.getElementById('mp-photo-viewer'))return;
+ const view=document.createElement('dialog');
+ view.id='mp-photo-viewer';view.setAttribute('aria-label','Фото профиля');
+ const close=document.createElement('button');
+ close.type='button';close.className='ui-close-control';close.setAttribute('aria-label','Закрыть фото');
+ close.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+ const picture=new Image();picture.alt='Фото профиля';picture.src=img.src;
+ view.append(close,picture);
+ view.addEventListener('click',()=>view.close());
+ view.addEventListener('close',()=>{
+   view.remove();
+   if(button.isConnected)button.focus({preventScroll:true});
+   appSyncNavigation();
+ },{once:true});
+ document.body.append(view);view.showModal();appSyncNavigation();
+}
+let promptState=null;
+const answered=new Map();
+function contactPrompt(owner,offer){
+ const panel=document.getElementById('mp-contact-prompt');
+ if(!panel||owner!==telegramId)return;
+ const valid=isMember&&Number.isSafeInteger(offer?.id)&&Number.isSafeInteger(offer?.revision)
+   &&!(answered.get(offer.id)>=offer.revision);
+ if(valid&&promptState?.owner===owner&&promptState.id===offer.id&&promptState.revision>=offer.revision)return;
+ promptState=valid?{owner,id:offer.id,revision:offer.revision}:null;
+ panel.hidden=!valid;
+ if(valid){
+   panel.querySelectorAll('button').forEach(b=>b.disabled=false);
+   panel.querySelector('[role=status]').textContent='';
+ }
+}
+async function contactChoice(allow){
+ const pending=promptState;
+ if(!pending||pending.saving||pending.owner!==telegramId||!isMember)return;
+ const panel=document.getElementById('mp-contact-prompt');
+ const {id,owner,revision}=pending;
+ pending.saving=true;
+ const status=panel.querySelector('[role=status]');
+ panel.querySelectorAll('button').forEach(b=>b.disabled=true);
+ status.textContent='Сохраняю…';
+ try{
+   const result=await api('/me/contact','PUT',{id,revision,allow_contact:allow});
+   if(result?.id!==id||result.allow_contact!==allow||result.revision!==revision+1)throw Error();
+   answered.set(id,result.revision);
+   if(owner!==telegramId||pending!==promptState)return;
+   if(state?.id===id&&state.revision===revision){
+     Object.assign(state,result,{contact_prompt:null});
+     const box=document.getElementById('mp-contact');
+     if(box&&!overlay().hidden)box.checked=allow;
+   }
+   contactPrompt(owner,null);
+   showToast(allow?'Связь через профиль разрешена':'Связь через профиль выключена','journal');
+ }catch(error){
+   if(owner!==telegramId||pending!==promptState)return;
+   if([401,403,409].includes(error.status)){
+     contactPrompt(owner,null);
+     showToast('Проверь настройку связи в профиле.','journal');
+     return;
+   }
+   status.textContent='Не удалось подтвердить выбор. Попробуй ещё раз.';
+ }finally{
+   pending.saving=false;
+   if(pending===promptState)panel.querySelectorAll('button').forEach(b=>b.disabled=false);
+ }
+}
 function profilePhoto(p){
  if(!p.id)return avatar(p);
  return '<button class="mp-open-photo" type="button" data-mp="person" data-id="'+Number(p.id)+'" aria-label="Открыть профиль участника '+esc(p.display_name)+'">'+avatar(p)+'</button>';
@@ -94,7 +166,7 @@ function theme(p){return 'mp-theme-'+(p.premium_active&&['graphite','lavender','
 function safeLink(value){try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';}catch(e){return '';}}
 function link(url,label){url=safeLink(url);return url?'<a class="mp-link" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(label)+'</a>':'';}
 function card(p,projectFirst=false){
- const author='<div class="mp-head">'+(projectFirst?profilePhoto(p):avatar(p))+'<div style="min-width:0">'+badges(p)+'<div class="mp-name">'+esc(p.display_name)+'</div></div></div>'+(p.profession?'<p class="mp-bio">'+esc(p.profession)+'</p>':'')+(p.bio?'<p class="mp-bio">'+esc(p.bio)+'</p>':'')+'<div class="mp-tags">'+(p.tags||[]).map(t=>'<span class="mp-tag">'+esc(t)+'</span>').join('')+'</div>'+'<div class="mp-person-links">'+contact(p)+(p.premium_active?link(p.website,'Сайт участника'):'')+'</div>';
+ const author='<div class="mp-head">'+(projectFirst?profilePhoto(p):zoomPhoto(p))+'<div style="min-width:0">'+badges(p)+'<div class="mp-name">'+esc(p.display_name)+'</div></div></div>'+(p.profession?'<p class="mp-bio">'+esc(p.profession)+'</p>':'')+(p.bio?'<p class="mp-bio">'+esc(p.bio)+'</p>':'')+'<div class="mp-tags">'+(p.tags||[]).map(t=>'<span class="mp-tag">'+esc(t)+'</span>').join('')+'</div>'+'<div class="mp-person-links">'+contact(p)+(p.premium_active?link(p.website,'Сайт участника'):'')+'</div>';
  const project=p.project?'<div class="mp-project"><h3>'+esc(p.project.title)+'</h3><p class="mp-bio">'+esc(p.project.description)+'</p>'+link(p.project.url,'Открыть проект')+'</div>':'';
  return projectFirst?project+author:author+project;
 }
@@ -106,8 +178,8 @@ function shareControl(){
  if(!sharePayload())return '';
  return '<button type="button" class="mp-share" data-mp="share" aria-label="Поделиться профилем" title="Поделиться профилем">'+SHARE_ICON+'</button>';
 }
-function ownCard(){const r=root();if(!r)return;if(!isMember){r.hidden=true;return;}if(!state)return;r.hidden=false;r.className='card mp-own '+theme(state);if(state.profile_deleted){r.innerHTML='<p class="mp-muted">Профиль удалён. Для восстановления обратись в поддержку.</p>'+facts();return;}r.innerHTML='<div class="mp-own-identity"><div class="mp-head">'+profilePhoto(state)+'<div class="mp-own-name"><span class="mp-eyebrow">Твой профиль в клубе</span><div class="mp-name">'+esc(state.display_name)+'</div>'+(state.premium_active?'<div class="mp-member-meta"><span class="mp-vip">VIP</span></div>':'')+'</div><div class="mp-own-tools">'+shareControl()+'<button class="mp-edit-link" type="button" data-mp="edit" aria-label="Редактировать профиль">Изменить</button></div></div>'+(state.profession?'<p class="mp-profession">'+esc(state.profession)+'</p>':'')+(state.bio?'<p class="mp-bio">'+esc(state.bio)+'</p>':'')+((state.tags||[]).length?'<div class="mp-tags">'+state.tags.map(t=>'<span class="mp-tag">'+esc(t)+'</span>').join('')+'</div>':'')+(state.premium_active?link(state.website,'Ссылка участника'):'')+'</div>'+facts();for(const id of ['mp-people-entry','mp-projects-entry']){const e=document.getElementById(id);if(e)e.hidden=false;}}
-async function load(){const n=++sequence;const r=root();if(!r)return;try{await waitProfile();if(n!==sequence)return;if(!isMember){state=null;r.hidden=true;for(const id of ['mp-people-entry','mp-projects-entry']){const e=document.getElementById(id);if(e)e.hidden=true;}return;}const p=await api('/me');if(n!==sequence)return;state=p;ownCard();return p;}catch(e){if(n!==sequence)return;r.hidden=e.status===401||e.status===403;if(!r.hidden)r.innerHTML='<p class="mp-muted">Профиль не загрузился.</p><button class="mp-button" data-mp="reload">Повторить</button>';}}
+function ownCard(){const r=root();if(!r)return;if(!isMember){r.hidden=true;return;}if(!state)return;r.hidden=false;r.className='card mp-own '+theme(state);if(state.profile_deleted){r.innerHTML='<p class="mp-muted">Профиль удалён. Для восстановления обратись в поддержку.</p>'+facts();return;}r.innerHTML='<div class="mp-own-identity"><div class="mp-head">'+zoomPhoto(state)+'<div class="mp-own-name"><span class="mp-eyebrow">Твой профиль в клубе</span><div class="mp-name">'+esc(state.display_name)+'</div>'+(state.premium_active?'<div class="mp-member-meta"><span class="mp-vip">VIP</span></div>':'')+'</div><div class="mp-own-tools">'+shareControl()+'<button class="mp-edit-link" type="button" data-mp="edit" aria-label="Редактировать профиль">Изменить</button></div></div>'+(state.profession?'<p class="mp-profession">'+esc(state.profession)+'</p>':'')+(state.bio?'<p class="mp-bio">'+esc(state.bio)+'</p>':'')+((state.tags||[]).length?'<div class="mp-tags">'+state.tags.map(t=>'<span class="mp-tag">'+esc(t)+'</span>').join('')+'</div>':'')+(state.premium_active?link(state.website,'Ссылка участника'):'')+'</div>'+facts();for(const id of ['mp-people-entry','mp-projects-entry']){const e=document.getElementById(id);if(e)e.hidden=false;}}
+async function load(){const n=++sequence;const r=root();if(!r)return;try{await waitProfile();if(n!==sequence)return;if(!isMember){state=null;r.hidden=true;for(const id of ['mp-people-entry','mp-projects-entry']){const e=document.getElementById(id);if(e)e.hidden=true;}return;}const p=await api('/me');if(n!==sequence)return;state=p;contactPrompt(telegramId,p.contact_prompt);ownCard();return p;}catch(e){if(n!==sequence)return;r.hidden=e.status===401||e.status===403;if(!r.hidden)r.innerHTML='<p class="mp-muted">Профиль не загрузился.</p><button class="mp-button" data-mp="reload">Повторить</button>';}}
 async function openEditor(){
  if(!isMember){openPaywall();return;}
  switchView('profile');
@@ -133,7 +205,7 @@ function returnToEditor(){
 }
 function close(){if(busy)return;editorReturn=null;directoryReturn=null;directoryPending=null;crop=null;avatarDraft=null;photoSequence++;photoLoading=false;overlay().hidden=true;sequence++;if(lastFocus&&lastFocus.isConnected)lastFocus.focus();}
 function field(label,id,value,max,type='text'){return '<label class="mp-field" for="'+id+'">'+label+'<input id="'+id+'" type="'+type+'" maxlength="'+max+'" value="'+esc(value)+'"></label>';}
-function edit(){if(!state)return;if(state.profile_deleted){open('<h2>Профиль удалён</h2><p class="mp-muted">Для восстановления обратись в поддержку.</p><div class="mp-actions"><button data-mp="close">Закрыть</button></div>');return;}crop=null;avatarDraft=null;photoSequence++;photoLoading=false;const p=state;open('<div class="mp-editor-head"><div><span class="mp-eyebrow">Участникам клуба</span><h2>Мой профиль</h2></div><button class="mp-save" type="button" data-mp="save">Сохранить</button><button class="mp-editor-close ui-close-control" type="button" data-mp="close" aria-label="Закрыть редактор"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div class="mp-photo-row">'+avatar(p)+'<div><button class="mp-button" type="button" data-mp="choose-photo">Изменить фото</button><button class="mp-photo-remove" type="button" data-mp="remove-avatar" '+(!p.avatar?'disabled':'')+'>Убрать</button><p class="mp-muted">JPG, PNG или WebP · до 12 МБ</p></div><input id="mp-avatar-file" type="file" accept="image/jpeg,image/png,image/webp" hidden></div><div id="mp-crop-wrap" hidden></div><div class="mp-editor-fields">'+field('Имя в клубе','mp-name',p.display_name,80)+'<label class="mp-field" for="mp-bio">О себе<textarea id="mp-bio" aria-describedby="mp-link-note" maxlength="500" placeholder="Чем занимаешься и что тебе интересно">'+esc(p.bio)+'</textarea></label><p class="mp-field-help" id="mp-link-note" role="status" hidden></p>'+field('Профессия','mp-profession',p.profession||'',100)+field('Специализация','mp-tags',(p.tags||[]).join(', '),270)+'<p class="mp-field-help">До 8 тегов через запятую. Например: психолог, коуч, продюсер.</p>'+field('Сайт','mp-website',p.website,500,'url')+'<p class="mp-field-help">Сайт виден в карточке только с '+premiumLink('премиумом')+'.</p>'+(p.premium_active?'<label class="mp-field">Оформление<select id="mp-theme">'+[['graphite','Графит'],['lavender','Лаванда'],['sand','Песок']].map(([v,t])=>'<option value="'+v+'" '+(p.theme===v?'selected':'')+'>'+t+'</option>').join('')+'</select></label>':'')+'</div><div class="mp-choices" role="group" aria-label="Видимость и связь"><label class="mp-field mp-visibility"><input id="mp-directory" type="checkbox" '+(p.directory||p.specialist?'checked':'')+'><span>Показывать в поиске участников<small>Так одноклубники смогут тебя найти</small></span></label><label class="mp-field mp-visibility"><input id="mp-contact" type="checkbox" '+(p.allow_contact?'checked':'')+'><span>Разрешить участникам связываться со мной<small>В профиле появится кнопка «Связаться»</small></span></label></div><p class="mp-privacy">Имя, фото и описание видны участникам клуба. Когда подписка заканчивается, профиль скрывается до возвращения.</p><div class="mp-actions mp-editor-actions"><button class="mp-save" type="button" data-mp="save">Сохранить профиль</button>'+(p.premium_active?'<button type="button" data-mp="project-edit">Мой проект</button>':'')+'</div>');watchProfileLinks(document.getElementById('mp-bio'),document.getElementById('mp-website'),document.getElementById('mp-link-note'));}
+function edit(){if(!state)return;if(state.profile_deleted){open('<h2>Профиль удалён</h2><p class="mp-muted">Для восстановления обратись в поддержку.</p><div class="mp-actions"><button data-mp="close">Закрыть</button></div>');return;}crop=null;avatarDraft=null;photoSequence++;photoLoading=false;const p=state;open('<div class="mp-editor-head"><div><span class="mp-eyebrow">Участникам клуба</span><h2>Мой профиль</h2></div><button class="mp-save" type="button" data-mp="save">Сохранить</button><button class="mp-editor-close ui-close-control" type="button" data-mp="close" aria-label="Закрыть редактор"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div class="mp-photo-row">'+zoomPhoto(p)+'<div><button class="mp-button" type="button" data-mp="choose-photo">Изменить фото</button><button class="mp-photo-remove" type="button" data-mp="remove-avatar" '+(!p.avatar?'disabled':'')+'>Убрать</button><p class="mp-muted">JPG, PNG или WebP · до 12 МБ</p></div><input id="mp-avatar-file" type="file" accept="image/jpeg,image/png,image/webp" hidden></div><div id="mp-crop-wrap" hidden></div><div class="mp-editor-fields">'+field('Имя в клубе','mp-name',p.display_name,80)+'<label class="mp-field" for="mp-bio">О себе<textarea id="mp-bio" aria-describedby="mp-link-note" maxlength="500" placeholder="Чем занимаешься и что тебе интересно">'+esc(p.bio)+'</textarea></label><p class="mp-field-help" id="mp-link-note" role="status" hidden></p>'+field('Профессия','mp-profession',p.profession||'',100)+field('Специализация','mp-tags',(p.tags||[]).join(', '),270)+'<p class="mp-field-help">До 8 тегов через запятую. Например: психолог, коуч, продюсер.</p>'+field('Сайт','mp-website',p.website,500,'url')+'<p class="mp-field-help">Сайт виден в карточке только с '+premiumLink('премиумом')+'.</p>'+(p.premium_active?'<label class="mp-field">Оформление<select id="mp-theme">'+[['graphite','Графит'],['lavender','Лаванда'],['sand','Песок']].map(([v,t])=>'<option value="'+v+'" '+(p.theme===v?'selected':'')+'>'+t+'</option>').join('')+'</select></label>':'')+'</div><div class="mp-choices" role="group" aria-label="Видимость и связь"><label class="mp-field mp-visibility"><input id="mp-directory" type="checkbox" '+(p.directory||p.specialist?'checked':'')+'><span>Показывать в поиске участников<small>Так одноклубники смогут тебя найти</small></span></label><label class="mp-field mp-visibility"><input id="mp-contact" type="checkbox" '+(p.allow_contact?'checked':'')+'><span>Разрешить участникам связываться со мной<small>В профиле появится кнопка «Связаться»</small></span></label></div><p class="mp-privacy">Имя, фото и описание видны участникам клуба. Когда подписка заканчивается, профиль скрывается до возвращения.</p><div class="mp-actions mp-editor-actions"><button class="mp-save" type="button" data-mp="save">Сохранить профиль</button>'+(p.premium_active?'<button type="button" data-mp="project-edit">Мой проект</button>':'')+'</div>');watchProfileLinks(document.getElementById('mp-bio'),document.getElementById('mp-website'),document.getElementById('mp-link-note'));}
 function draft(){return {revision:state.revision,...(Object.prototype.hasOwnProperty.call(state,'profession')?{profession:document.getElementById('mp-profession').value,specialist:false}:{}),display_name:document.getElementById('mp-name').value,bio:document.getElementById('mp-bio').value,tags:document.getElementById('mp-tags').value.split(',').map(s=>s.trim()).filter(Boolean),directory:document.getElementById('mp-directory').checked,website:document.getElementById('mp-website').value,allow_contact:document.getElementById('mp-contact').checked,theme:state.premium_active?document.getElementById('mp-theme').value:'graphite'};}
 async function mutate(action,closeAfter=false){let success=false;if(busy)return;busy=true;const controls=[...overlay().querySelectorAll('button,input,textarea,select')].map(e=>[e,e.disabled]);controls.forEach(([e])=>e.disabled=true);try{await action();ownCard();success=true;}catch(e){status(e.message||'Не удалось сохранить. Попробуй ещё раз.');}finally{busy=false;controls.forEach(([e,disabled])=>{if(e.isConnected)e.disabled=disabled;});if(success&&closeAfter){close();window.ClubIntroduction?.profileSaved();}}}
 function projectEdit(){const p=state.project||{};const labels={draft:'Черновик',pending:'На рассмотрении у Дениса',approved:'Одобрено',rejected:'Нужны изменения',hidden:'Скрыто администратором'};open('<h2>Мой проект</h2><p class="mp-muted">Один проект на участника. После одобрения Дениса карточка появится в каталоге клуба. Изменения тоже проходят одобрение; до него остаётся прежняя опубликованная версия.</p><p>'+esc(labels[state.project_status]||'Черновик')+'</p>'+(state.review_note?'<p class="mp-bio">'+esc(state.review_note)+'</p>':'')+field('Название проекта','mp-project-title',p.title,100)+'<label class="mp-field">Чем полезен участникам<textarea id="mp-project-description" maxlength="1200">'+esc(p.description)+'</textarea></label>'+field('Ссылка на проект','mp-project-url',p.url,500,'url')+'<div class="mp-actions"><button data-mp="project-submit">Отправить на одобрение</button><button data-mp="project-hide">Скрыть проект и отозвать заявку</button><button data-mp="edit">Назад в профиль</button></div>');}
@@ -191,7 +263,9 @@ function shared(id){
  if(Number.isSafeInteger(id)&&id>0&&id<=2147483647)return person('/people/'+id,id);
 }
 
-async function action(name,button){if(busy)return;if(name==='close')return close();if(!isMember){close();openPaywall();return;}if(name==='points')return openRewards();if(name==='god'){close();return openQuiz();}if(name==='premium-info')return showPremiumInfo(button);if(name==='premium'){close();return ClubPremium.open('offer');}if(name==='choose-photo')return document.getElementById('mp-avatar-file')?.click();if(name==='crop-reset')return resetCrop();if(name==='reload')return load();if(name==='open-editor')return openEditor();if(name==='edit')return returnToEditor();
+async function action(name,button){if(busy)return;if(name==='close')return close();if(!isMember){close();openPaywall();return;}if(name==='zoom')return showPhoto(button);
+ if(name==='contact-yes'||name==='contact-no')return contactChoice(name==='contact-yes');
+ if(name==='points')return openRewards();if(name==='god'){close();return openQuiz();}if(name==='premium-info')return showPremiumInfo(button);if(name==='premium'){close();return ClubPremium.open('offer');}if(name==='choose-photo')return document.getElementById('mp-avatar-file')?.click();if(name==='crop-reset')return resetCrop();if(name==='reload')return load();if(name==='open-editor')return openEditor();if(name==='edit')return returnToEditor();
  if(name==='share'){
   const payload=sharePayload();
   if(payload)return shareWithChoice('Мой профиль в клубе',payload);
@@ -208,8 +282,8 @@ async function action(name,button){if(busy)return;if(name==='close')return close
   if(!moveProfileLink(bio,site,document.getElementById('mp-link-note'))){bio.focus();document.getElementById('mp-link-note').scrollIntoView({block:'center'});return}
   if(site.value.trim()&&!safeLink(site.value.trim())){status('Проверь ссылку в поле «Сайт». Начни с https://');site.focus();return}
  }
- if(name==='save')return mutate(async()=>{const values=draft();if(crop)state=await api('/me/avatar','PUT',{revision:state.revision,image:cropData()});else if(avatarDraft==='remove')state=await api('/me/avatar','DELETE',{revision:state.revision});crop=null;avatarDraft=null;state=await api('/me','PUT',{...values,revision:state.revision});if(typeof onbDone==='function')onbDone('profile');},true);
- if(name==='remove-avatar'){crop=null;avatarDraft='remove';photoSequence++;photoLoading=false;document.getElementById('mp-crop-wrap').hidden=true;const file=document.getElementById('mp-avatar-file');if(file)file.value='';const img=sheet().querySelector('.mp-avatar');if(img)img.outerHTML=avatar({...state,avatar:''});status(tx('mp.photo_staged'));return;}
+ if(name==='save')return mutate(async()=>{const values=draft();if(crop)state=await api('/me/avatar','PUT',{revision:state.revision,image:cropData()});else if(avatarDraft==='remove')state=await api('/me/avatar','DELETE',{revision:state.revision});crop=null;avatarDraft=null;state=await api('/me','PUT',{...values,revision:state.revision});answered.set(state.id,state.revision);contactPrompt(telegramId,null);if(typeof onbDone==='function')onbDone('profile');},true);
+ if(name==='remove-avatar'){crop=null;avatarDraft='remove';photoSequence++;photoLoading=false;document.getElementById('mp-crop-wrap').hidden=true;const file=document.getElementById('mp-avatar-file');if(file)file.value='';const img=sheet().querySelector('.mp-avatar');if(img)(img.closest('[data-mp=zoom]')||img).outerHTML=avatar({...state,avatar:''});status(tx('mp.photo_staged'));return;}
  if(name==='project-submit')return mutate(async()=>{state=await api('/me/project','POST',{revision:state.revision,project:{title:document.getElementById('mp-project-title').value,description:document.getElementById('mp-project-description').value,url:document.getElementById('mp-project-url').value}});status('Проект отправлен Денису на одобрение.');});
  if(name==='project-hide')return mutate(async()=>{state=await api('/me/project','DELETE',{revision:state.revision});status('Проект скрыт, заявка отозвана.');});}
 
@@ -236,7 +310,7 @@ async function choosePhoto(file){const version=++photoSequence;if(!file||busy)re
 document.addEventListener('change',e=>{if(e.target.id==='mp-avatar-file')choosePhoto(e.target.files[0]);});
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-mp]');if(b){if(b.dataset.mp==='premium-info')e.preventDefault();action(b.dataset.mp,b);}});
-document.addEventListener('keydown',e=>{if(!overlay()||overlay().hidden||document.querySelector('#qa-sheet-overlay.open'))return;if(e.key==='Escape')profileSheetBack();if(e.key==='Enter'&&e.target.id==='mp-search'){e.preventDefault();search();}if(e.key==='Tab'){const els=[...sheet().querySelectorAll('button:not([disabled]):not([hidden]),input,textarea,select,a[href]')].filter(e=>e.offsetParent!==null);if(!els.length)return;const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
+document.addEventListener('keydown',e=>{if(document.getElementById('mp-photo-viewer')||!overlay()||overlay().hidden||document.querySelector('#qa-sheet-overlay.open'))return;if(e.key==='Escape')profileSheetBack();if(e.key==='Enter'&&e.target.id==='mp-search'){e.preventDefault();search();}if(e.key==='Tab'){const els=[...sheet().querySelectorAll('button:not([disabled]):not([hidden]),input,textarea,select,a[href]')].filter(e=>e.offsetParent!==null);if(!els.length)return;const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
 function search(){document.getElementById('mp-more').hidden=true;sheet().dataset.offset='0';document.getElementById('mp-results').innerHTML='';return directory(sheet().dataset.kind||'people',true);}
-window.MemberProfiles={back:profileSheetBack,shared,premiumBack,resumePremium,hasPremiumOrigin:()=>!!premiumOrigin,forgetPremium:()=>{premiumOrigin=null},isPremium:()=>!!state?.premium_active,load,openEditor,refreshSummary:ownCard,fromChat:id=>person('/from-chat/'+Number(id)),person:id=>person('/people/'+Number(id))};
+window.MemberProfiles={contactPrompt,back:profileSheetBack,shared,premiumBack,resumePremium,hasPremiumOrigin:()=>!!premiumOrigin,forgetPremium:()=>{premiumOrigin=null},isPremium:()=>!!state?.premium_active,load,openEditor,refreshSummary:ownCard,fromChat:id=>person('/from-chat/'+Number(id)),person:id=>person('/people/'+Number(id))};
 })();

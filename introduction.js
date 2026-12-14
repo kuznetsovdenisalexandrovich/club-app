@@ -43,6 +43,8 @@ window.ClubIntroduction = (function(){
   let viewer=null, draft='', fromList=false, flow='home', seen=new Set(), observer, timer=0, deferred=new Map();
   let restoreAudio=null, supportReturn=null;
   function reset(){
+    window.MemberProfiles?.contactPrompt?.(telegramId,null);
+    guideRanges=[];guideOwner=null;
     if(viewer===null&&!state)return;
     viewer=null;state=null;draft='';fromList=false;restoreAudio=null;supportReturn=null;videoClock=null;seen.clear();deferred.clear();
     if(timer)clearTimeout(timer);timer=0;observer?.disconnect();
@@ -163,11 +165,37 @@ window.ClubIntroduction = (function(){
   }
   // Retry only on an explicit return to the checklist. Never poll on timeupdate.
   const failedVideoReceipts=new Set();
+  // Merge actual playback intervals, not the distance travelled by the playhead.
+  // Keep the ranges when changing mirrors. Replays never count twice.
+  let guideRanges=[],guideOwner=null;
+  function watchedEnough(event){
+    if(!['time','stop','seeked','pause'].includes(event?.method)||
+       !Number.isFinite(event.duration)||event.duration<=0||
+       !Number.isFinite(event.time)||event.time<0||event.time>event.duration+.5)return false;
+    if(guideOwner!==viewer){guideOwner=viewer;guideRanges=[];}
+    if(event.method!=='pause'&&event.time>=event.duration*.70)return true;
+    const played=event.played;
+    if(!played?.length)return false;
+    const ranges=guideRanges.slice();
+    for(let i=0;i<played.length;i++){
+      const start=played.start(i),end=played.end(i);
+      if(Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start&&end<=event.duration+.5)
+        ranges.push([start,end]);
+    }
+    const merged=[];
+    for(const [a,b] of ranges.sort((x,y)=>x[0]-y[0])){
+      const last=merged[merged.length-1];
+      if(last&&a<=last[1])last[1]=Math.max(last[1],b);
+      else merged.push([a,b]);
+    }
+    guideRanges=merged;
+    return merged.reduce((seconds,[a,b])=>seconds+b-a,0)>=event.duration*.40;
+  }
   async function videoProgress(event,retry=false){
     if(!active()||!telegramId)return;
     played(event);
-    if(!retry&&(!['time','stop'].includes(event?.method)||!Number.isFinite(event.time)||!Number.isFinite(event.duration)||event.duration<=0||event.time/event.duration<.95))return;
-    const step=state.steps.find(s=>videoStep(s)&&!s.done);if(!step)return;
+
+    const step=state.steps.find(s=>videoStep(s)&&!s.done);if(!step||(!retry&&!watchedEnough(event)))return;
     const owner=telegramId,receipt=String(owner)+':'+step.id;
     if(videoReceipts.has(receipt)||retry!==failedVideoReceipts.has(receipt))return;
     videoReceipts.add(receipt);
@@ -193,7 +221,7 @@ window.ClubIntroduction = (function(){
   function status(text){const el=document.getElementById('ci-status');if(el)el.textContent=text;}
   async function ciLoad(){
     if(viewer!==null&&(viewer!==telegramId||!isMember))reset();
-    if(!isMember||!telegramId){window.ClubAnswers?.clear();state=null;ciRender();return false;}
+    if(!isMember||!telegramId){window.MemberProfiles?.contactPrompt?.(telegramId,null);window.ClubAnswers?.clear();state=null;ciRender();return false;}
     if(loading)return loading;
     homeFrame(true);
     const id=telegramId;
@@ -210,6 +238,7 @@ window.ClubIntroduction = (function(){
           next=await ciApi('/state');
         }
         if(id!==telegramId||!isMember||typeof next?.active!=='boolean')return false;
+        window.MemberProfiles?.contactPrompt?.(id,next.contact_prompt);
         if('personal_answers' in next)window.ClubAnswers?.sync(id,next.personal_answers);
         if(typeof accessRecoveryMode!=='undefined'&&accessRecoveryMode==='intro')closeAccessRecovery();
         viewer=id;state=next;

@@ -47,3 +47,38 @@ test('profile destination survives sharing across the supported shells',()=>{
   assert.equal(dest==='vk'?url.hash.slice(1):url.searchParams.get('startapp'),'member-123');
  }
 });
+
+test('photo opens the member in search and zooms only real images inside a profile',()=>{
+ const js=fs.readFileSync(path.join(__dirname,'../member-profiles.js'),'utf8');
+ const c={esc:String};
+ vm.runInNewContext(js.slice(js.indexOf('function zoomPhoto('),js.indexOf('function theme(p)')),c);
+ const person={id:123,display_name:'Александра'};
+ assert.doesNotMatch(c.zoomPhoto(person),/<button/);
+ person.avatar='data:image/jpeg;base64,AAAA';
+ assert.match(c.zoomPhoto(person),/data-mp="zoom"/);
+ assert.match(c.profilePhoto(person),/data-mp="person"/);
+});
+
+test('legacy contact question requires an explicit choice and ignores stale offers',async()=>{
+ const js=fs.readFileSync(path.join(__dirname,'../member-profiles.js'),'utf8');
+ for(const allow of [true,false]){
+  const status={},buttons=[{},{}],panel={hidden:true,querySelector:()=>status,querySelectorAll:()=>buttons};
+  const calls=[],offer={id:123,revision:6};
+  const c={telegramId:1,isMember:false,state:null,showToast(){},document:{getElementById:()=>panel},
+   api:async(path,method,payload)=>{calls.push([path,method,JSON.stringify(payload)]);return {...payload,revision:7}}};
+  vm.runInNewContext(js.slice(js.indexOf('let promptState='),js.indexOf('function profilePhoto(')),c);
+  c.contactPrompt(1,offer);
+  assert(panel.hidden);
+  c.isMember=true;
+  c.contactPrompt(2,offer);
+  assert(panel.hidden);
+  c.contactPrompt(1,offer);
+  assert(!panel.hidden);
+  assert.equal(calls.length,0);
+  await Promise.all([c.contactChoice(allow),c.contactChoice(!allow)]);
+  assert.deepEqual(calls,[['/me/contact','PUT',JSON.stringify({...offer,allow_contact:allow})]]);
+  assert(panel.hidden);
+  c.contactPrompt(1,offer);
+  assert(panel.hidden);
+ }
+});

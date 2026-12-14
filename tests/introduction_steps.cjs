@@ -70,3 +70,33 @@ for(const source of ['external','inline']){
     }
   });
 }
+
+for(const source of ['external','inline']){
+ const ranges=(...pairs)=>({length:pairs.length,start:i=>pairs[i][0],end:i=>pairs[i][1]});
+ test(source+': guide counts distinct playback including across mirrors, not skipped or replayed seconds',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   await intro.load();intro.bindVideo('list');
+   const tick=(time,...pairs)=>intro.videoProgress({method:'time',duration:100,time,played:ranges(...pairs)});
+   await tick(39.99,[0,20],[30,39.99]);await tick(60,[0,20],[50,60]);
+   await tick(69,[0,20]);assert.equal(f.calls.length,0);
+   await tick(60,[0,20],[30,40],[50,60]);assert.equal(f.calls.length,1);
+   await tick(90,[0,90]);assert.equal(f.calls.length,1);
+ });
+ test(source+': guide seek threshold is inclusive at 70 percent; a seek to 40 is insufficient',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   await intro.load();
+   for(const time of [40,69.99])await intro.videoProgress({method:'seeked',time,duration:100});
+   assert.equal(f.calls.length,0);
+   await intro.videoProgress({method:'seeked',time:70,duration:100});
+   assert.equal(f.calls.length,1);
+ });
+ test(source+': guide watch time does not follow a different account',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   await intro.load();await intro.videoProgress({method:'time',duration:100,time:35,played:ranges([0,35])});
+   f.c.telegramId=99;await intro.load();
+   await intro.videoProgress({method:'time',duration:100,time:42,played:ranges([35,42])});
+   assert.equal(f.calls.length,0);
+   await intro.videoProgress({method:'time',duration:100,time:40,played:ranges([0,40])});
+   assert.equal(f.calls.length,1);
+ });
+}
