@@ -1,0 +1,76 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
+const range = (a,b) => html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
+function fixture(api,claimed=true){
+  const nodes = {}, copied = [], toast = [];
+  const node = id => nodes[id] ||= {classList:{add(){},remove(){}},focus(){},select(){},blur(){}};
+  const link='https://t.me/club/app?startapp=';
+  const data={link:link+'r_u12345678',claimed,variants:[
+    {key:'lecture',texts:['Смотри {занятие}'],cta:'Смотреть',lectures:[
+      {slug:'one',title:'Первое',link:link+'l_one_u12345678'},
+      {slug:'two',title:'Второе',link:link+'l_two_u12345678'}]},
+    {key:'film',texts:['Фильм'],cta:'Начать',link:link+'film_inv_u12345678'}]};
+  const c={document:{getElementById:node},window:{},t:k=>k,escapeHtml:s=>s,track(){},data,api,
+    copy:async s=>{copied.push(s);return true},notify:s=>toast.push(s),setTimeout(){},clearTimeout(){}};
+  vm.createContext(c);
+  vm.runInContext(range('let ivData = null;', '/* Диплинк `invite`')+
+    'ivData=data;ivVariants=ivBuildVariants();ivApi=api;ivCopy=copy;ivToast=notify;',c);
+  return {c,copied,toast,node,data};
+}
+test('offline post keeps selected lecture, edits and referral, not the general link', async()=>{
+  const {c,copied,data}=fixture(async()=>{throw Error('offline')});
+  vm.runInContext("const v=ivVariants[0];v.li=1;ivApplyLecture(v);v.text='Личный текст';v.cta='Читать'",c);
+  await c.ivSendBot(0);
+  await c.ivSendBot(1);
+  assert.deepEqual(copied,['Личный текст\n\nЧитать → '+data.variants[0].lectures[1].link,'Фильм\n\nНачать → '+data.variants[1].link]);
+});
+test('a late response cannot copy over the clipboard or affect the next invite', async()=>{
+  let finish,calls=0;
+  const {c,copied,toast}=fixture(()=>{calls++;return new Promise(r=>finish=r)});
+  const first=c.ivSendBot(0);
+  await c.ivSendBot(0);
+  vm.runInContext('ivVariants=ivBuildVariants()',c);
+  finish({ok:false,link:'stale'});await first;
+  assert.equal(calls,1);assert.deepEqual(copied,[]);assert.deepEqual(toast,[]);
+});
+test('Telegram write permission leads to one retry, denial uses server URL', async()=>{
+  for (const allow of [true,false]){
+    let count=0;
+    const {c,copied,node}=fixture(async()=>++count===1?{reason:'bot_blocked',link:'selected'}:{ok:true});
+    c.window.Telegram={WebApp:{requestWriteAccess:cb=>cb(allow)}};
+    await c.ivSendBot(0);
+    assert.equal(count,allow?2:1);assert.equal(node('iv-send-0').disabled,false);
+    assert.deepEqual(copied,allow?[]:['Смотри Первое\n\nСмотреть → selected']);
+  }
+});
+test('denied clipboard keeps a selectable post and link in the existing editor',async()=>{
+  const {c,node,data}=fixture(async()=>({ok:false}));
+  c.ivCopy=async()=>false;
+  await c.ivSendBot(0);
+  assert.equal(node('iv-ed-area').readOnly,true);
+  assert(node('iv-ed-area').value.endsWith(data.variants[0].lectures[0].link));
+  c.ivEdClose(true);c.ivEdit(0,'body');
+  assert.equal(node('iv-ed-area').value,'Смотри Первое');
+  assert.equal(node('iv-ed-area').readOnly,false);
+});
+test('guest copies only the claimed link and can retry a failed claim',async()=>{
+  let n=0;
+  const {c,copied}=fixture(async path=>{assert.equal(path,'/invite/claim');if(!n++)throw Error();return {ok:true,link:'confirmed'}},false);
+  vm.runInContext("ivVariants=[]",c);
+  await c.ivCopyLink();assert.deepEqual(copied,[]);
+  await c.ivCopyLink();await c.ivCopyLink();
+  assert.equal(n,2);assert.deepEqual(copied,['confirmed','confirmed']);
+});
+test('a delayed attachment preserves a newer pending referral',async()=>{
+  let pending='u12345678',finish;
+  const c={telegramId:42,API_URL:'',localStorage:{getItem:()=>pending,removeItem(){pending=null}},
+    fetch:()=>new Promise(r=>finish=r)};
+  vm.createContext(c);
+  vm.runInContext(range('const REF_PENDING_KEY =','async function attachReferralFromStart'),c);
+  const first=c.attachPendingReferral();pending='u87654321';finish({ok:true});await first;
+  assert.equal(pending,'u87654321');
+  const next=c.attachPendingReferral();finish({ok:true});await next;
+  assert.equal(pending,null);
+});
