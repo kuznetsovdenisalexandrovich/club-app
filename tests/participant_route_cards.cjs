@@ -34,7 +34,7 @@ test('failed critical assets use local fallback and stale sessions do not change
 test('share picker is attached above the source overlay without closing it',()=>{
  const el={style:{},classList:{add:k=>el.open=k}};let attached=false;
  const c=context({window:{},localStorage:{getItem:()=>null},SHARE_WHERE_KEY:'key',sharePending:null,document:{getElementById:()=>el,body:{appendChild:()=>attached=true}}});
- vm.runInContext(between('function shareWithChoice(text, payload){','function shareWhereClose'),c);c.shareWithChoice('Идеи','li_test');assert(attached);assert.equal(el.open,'gg-open');assert.equal(el.style.zIndex,'31000');assert.equal(c.sharePending.payload,'li_test');
+ vm.runInContext(between('let shareSequence = 0;','function shareWhereClose'),c);c.shareWithChoice('Идеи','li_test');assert(attached);assert.equal(el.open,'gg-open');assert.equal(el.style.zIndex,'31000');assert.equal(c.sharePending.payload,'li_test');
 });
 test('closed single pack is centered and two-card pack is symmetric',()=>{
  for(const count of [1,2,3]){

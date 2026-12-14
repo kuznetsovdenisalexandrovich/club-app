@@ -68,13 +68,14 @@ test('connection bar is not a modal and offers only explicit reload',()=>{
  assert(markup.includes('onclick="location.reload()"'));assert(!markup.includes('aria-modal'));assert(!markup.includes('sched-popup-overlay'));assert(!markup.includes('Войти заново'));
 });
 
-test('only an explicit assistant entry keeps the first web visit in chat instead of starting the default film',async()=>{
- for(const route of ['ai','','film','film_ig_film']){
+test('direct chat, reminder and lesson links keep their destination on first web visit',async()=>{
+ const direct=['ai','later','l_practice','la_practice_99','li_practice_99'];
+ for(const route of [...direct,'','li_','film','film_ig_film']){
   const {c,calls}=fixture();
   Object.assign(c,{telegramId:null,appStartParam:()=>route,savedSessionToken:()=>'',freshGuestDebug:false,
     fetch:async()=>({ok:false,status:401}),funnelStage:()=> 'new'});
   await c.proceedToWebLogin();
-  assert.deepEqual(calls.filter(x=>['demo','film','start'].includes(x)),[route==='ai'?'demo':'film']);
+  assert.deepEqual(calls.filter(x=>['demo','film','start'].includes(x)),[direct.includes(route)?'demo':'film']);
  }
 });
 

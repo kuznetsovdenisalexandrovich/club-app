@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v884 -->
+<!-- FILE_VERSION: index-v885 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v884';
+window.CLUB_BUILD_ID = 'app-v885';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4753,6 +4753,8 @@ html[data-tg-native-back] #video-popup-onboarding-overlay .fullscreen-popup-card
 /* Шеринг рядом с крестиком: 36px кнопка плюс 10px зазор = 56px от края */
 .fullscreen-popup-share{position:absolute;top:10px;right:56px;z-index:2}
 .lec-link-btn.locked{opacity:0.55}
+#lib-list .lec-link-btn.locked{opacity:1;color:var(--text);gap:10px;padding-inline:6px}
+#lib-list .lec-link-btn.locked svg{flex:none;width:14px;height:16px;stroke-width:1.75;color:var(--lecture-accent)}
 .ai-btn.locked{opacity:0.55}
 
 /* Keep the guest actions separate, including the optional browse/login controls. */
@@ -10093,6 +10095,7 @@ html[data-tg-native-back] .iv-head .iv-back{display:none}
 .iv-ed-t{font-family:var(--disp);font-weight:700;font-size:17px;margin:2px 2px 14px}
 .iv-ed-box textarea{width:100%;box-sizing:border-box;min-height:120px;max-height:40vh;padding:12px 14px;border-radius:14px;resize:none;
   border:0;background:var(--bg);box-shadow:var(--sh-is);color:var(--text);font:inherit;font-size:16px;line-height:1.45;outline:none}
+#iv-ed-area:read-only::selection{background:#ffcfaa;color:#302821}
 .iv-ed-box textarea:focus{outline:2px solid var(--warm);outline-offset:2px}
 .iv-ed-row{display:flex;gap:14px;margin-top:14px}
 #iv-ed-no[hidden]{display:none}
@@ -13141,7 +13144,9 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
       <button class="icon-btn" id="fp-share" aria-label="Поделиться занятием" onclick="plShareCurrent()">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M8 8l4-4 4 4"/><path d="M5 13v5a2 2 0 002 2h10a2 2 0 002-2v-5"/></svg>
       </button>
-      <div class="fp-head-label" id="fp-source">—</div>
+      <div class="fp-head-label" aria-live="polite">
+        <span id="fp-source">—</span><span id="fp-copied" hidden>Скопировано</span>
+      </div>
       <button class="icon-btn" id="fp-close" aria-label="Свернуть плеер">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       </button>
@@ -13244,10 +13249,10 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
        участников» — враньё. Здесь речь только про разбор, и вторая кнопка
        возвращает в партию, а не откладывает «на потом» -->
   <!-- Куда отправить ссылку. Показывается только в вебе и в MAX — см. shareWithChoice -->
-  <div class="gg-overlay" id="share-where-overlay" onclick="if(event.target===this)shareWhereClose()">
+  <div class="gg-overlay" id="share-where-overlay" role="dialog" aria-modal="true" aria-labelledby="share-where-title" onkeydown="shareDialogKeys(event,this,shareWhereClose)" onclick="if(event.target===this)shareWhereClose()">
     <div class="gg-modal" style="position:relative">
       <div class="ui-dialog-heading">
-        <h2 class="gg-modal-h" data-text="share.where_h">Куда отправляешь?</h2>
+        <h2 class="gg-modal-h" id="share-where-title" data-text="share.where_h">Куда отправляешь?</h2>
         <button class="ui-close-control" type="button" aria-label="Закрыть" onclick="shareWhereClose()"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
       </div>
       <div class="gg-modal-p" data-text="share.where_p">Ссылка откроется прямо в том приложении, которое выберешь.</div>
@@ -14610,7 +14615,8 @@ body.player-open{padding-bottom:calc(40px + var(--pl-nav,82px) + var(--pl-height
 #fp-sheet .fp-times{margin-top:14px;color:var(--text-dim)}
 #fp-sheet .fp-tabs{gap:14px}
 #fp-sheet .fp-title,#fp-sheet .ptc-text{overflow-wrap:anywhere;min-width:0}
-#fp-sheet .fp-head-label{min-width:0}
+#fp-sheet .fp-head-label{min-width:0;color:var(--text-dim)}
+#fp-copied{color:var(--text)}
 #fp-sheet .icon-btn{flex:none}
 #fp-sheet{max-height:min(92dvh,calc(100dvh - max(14px,var(--safe-top,0px),env(safe-area-inset-top)) - 10px))}
 #mini-player button:focus-visible,#fp-sheet button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
@@ -15285,19 +15291,24 @@ body.fo-on #fo-bar{display:block}
 .gg-share-line svg{width:16px;height:16px}
 .gg-share-line:active{transform:scale(.98)}
 /* Четыре варианта в два ряда: в один ряд подписи не влезают на узком телефоне */
-#share-where-overlay .ui-dialog-heading{align-items:center;text-align:left;margin-bottom:12px}
-#share-where-overlay .gg-modal-h{margin:0}
-#share-where-overlay .gg-modal{max-height:calc(100dvh - var(--safe-top,0px) - env(safe-area-inset-bottom) - 48px);overflow-y:auto}
-.share-where-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:4px}
+#share-where-overlay{--share-ink:#963e13;--gg-ink:var(--text);--gg-ink-3:var(--text);
+  --gg-panel:var(--bg2);--gg-panel-brd:var(--border);--gg-panel-sh:var(--sh-r);--gg-font-disp:var(--disp);
+  padding:max(16px,var(--safe-top,0px)) 14px max(16px,env(safe-area-inset-bottom))}
+[data-theme="dark"] #share-where-overlay{--share-ink:#ffb47c}
+#share-where-overlay .ui-dialog-heading{align-items:center;text-align:left;gap:14px;margin-bottom:14px}
+#share-where-overlay .gg-modal-h{margin:0;min-width:0}
+#share-where-overlay .gg-modal{max-height:100%;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:20px 16px}
+#share-where-overlay .gg-modal-p{text-align:left;font-size:14px}
+#share-where-overlay button:focus-visible{outline:2px solid var(--share-ink);outline-offset:2px}
+.share-where-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .share-where-btn{display:flex;flex-direction:column;align-items:center;gap:10px;
-  padding:14px 8px;border-radius:14px;cursor:pointer;
-  border:1px solid var(--gg-card-brd,rgba(135,150,199,.32));
-  background:var(--gg-card,rgba(255,255,255,.62));
-  color:var(--gg-ink,#313c65);font-size:12px;font-weight:700}
+  padding:14px 6px;border-radius:14px;cursor:pointer;min-width:0;
+  border:1px solid var(--border);box-shadow:var(--sh-sm);background:var(--card2);
+  color:var(--text);font:inherit;font-size:14px;font-weight:600}
 .share-where-btn:active{transform:scale(.97)}
 .share-where-ico{display:flex;align-items:center;justify-content:center;
   width:38px;height:38px;border-radius:999px;font-size:12px;font-weight:800;
-  background:var(--gg-card,rgba(255,255,255,.08));color:var(--gg-muted,#8994b8)}
+  background:rgba(255,131,56,.10);color:var(--share-ink)}
 .share-where-ico svg{width:20px;height:20px}
 .gg-btn-row .gg-btn{flex:1}
 
@@ -26938,6 +26949,30 @@ function shareTail(){
    спрашивать. Площадка готового выбора запоминается — второй раз не спрашиваем. */
 const SHARE_WHERE_KEY = 'club_app_share_where';
 let sharePending = null;
+let shareSequence = 0;
+
+// Не открывать ручное копирование поверх другого экрана после позднего отказа.
+function shareContext(){
+  const id = ++shareSequence;
+  const trigger = document.activeElement;
+  const layer = () => typeof appBackLayer === 'function' ? appBackLayer()?.el : null;
+  const view = () => document.querySelector?.('.view.active');
+  const owner = layer(), page = view();
+  return {trigger, current:()=>id===shareSequence && owner===layer() && page===view()
+    && (!trigger || trigger.isConnected !== false)};
+}
+
+function shareDialogKeys(event, el, close){
+  if (event.key === 'Escape'){
+    event.preventDefault(); event.stopPropagation(); close(); return;
+  }
+  if (event.key !== 'Tab') return;
+  const buttons = [...el.querySelectorAll('button:enabled,textarea')].filter(x=>x.offsetWidth);
+  const first = buttons[0], last = buttons.at(-1);
+  if (first && event.target === (event.shiftKey ? first : last)){
+    event.preventDefault(); (event.shiftKey ? last : first).focus();
+  }
+}
 
 function shareTargetLink(where, payload){
   const load = String(payload || '');
@@ -26958,44 +26993,48 @@ function shareWithChoice(text, payload){
   let saved = '';
   try { saved = localStorage.getItem(SHARE_WHERE_KEY) || ''; } catch(e){}
   if (saved){ shareSomething(text, shareTargetLink(saved, payload)); return; }
-  sharePending = { text: text, payload: payload };
+  sharePending = { text, payload, context:shareContext() };
   const el = document.getElementById('share-where-overlay');
   /* v381: оверлей семейства gg — показывается классом `gg-open`, а не `open`;
      с `open` кнопка «поделиться» в вебе молча не работала */
-  if (el) { document.body.appendChild(el); el.style.zIndex = '31000'; el.classList.add('gg-open'); }
+  if (el) { document.body.appendChild(el); el.style.zIndex = '31000'; el.classList.add('gg-open');
+    el.querySelector?.('.share-where-btn')?.focus({preventScroll:true}); }
   else shareSomething(text, shareLink(payload));   /* окно не нашлось — не молчим */
 }
 
 function shareWhereClose(){
   const el = document.getElementById('share-where-overlay');
   if (el) el.classList.remove('gg-open');
+  const origin = sharePending?.context.trigger;
   sharePending = null;
+  origin?.focus?.({preventScroll:true});
 }
 
-function shareWherePick(where){
+async function shareWherePick(where){
   const job = sharePending;
   shareWhereClose();
-  if (!job) return;
-  /* Запоминаем только мессенджеры: «глобус» — разовый выбор для того,
-     кому сейчас нужна обычная ссылка, а не постоянное предпочтение */
-  if (where !== 'web'){ try { localStorage.setItem(SHARE_WHERE_KEY, where); } catch(e){} }
+  if (!job || !job.context.current()) return;
   track('share_where', where);
-  shareSomething(job.text, shareTargetLink(where, job.payload));
+  const handedOff = await shareSomething(job.text, shareTargetLink(where, job.payload), job.context);
+  // Сохраняем площадку после успешной передачи или копирования. Глобус — разовый выбор.
+  if (handedOff && where !== 'web' && job.context.current()){
+    try { localStorage.setItem(SHARE_WHERE_KEY, where); } catch(e){}
+  }
 }
 
-async function shareSomething(text, url){
-  if (!url) return;
+async function shareSomething(text, url, context = shareContext()){
+  if (!url) return false;
   const msg = (text ? text + ' ' : '') + url;
   /* ВК: своё окно шеринга через мост */
   if (typeof isInsideVk === 'function' && isInsideVk() && window.vkBridge && vkBridge.send){
-    try { await vkBridge.send('VKWebAppShare', { link: url }); return; }
-    catch(e){ /* мост не умеет или человек закрыл — падаем ниже на копирование */ }
+    try { const result = await vkBridge.send('VKWebAppShare', { link: url }); return result?.result !== false; }
+    catch(e){ if (e?.name==='AbortError' || !context.current()) return false; }
   }
   /* MAX: штатный экран «Отправить в MAX». По документации есть на iOS,
      Android и в вебе; на десктопе ещё нет — там отработает общий путь ниже */
   if (typeof isInsideMax === 'function' && isInsideMax() && !maxIsDesktop()){
-    openUrl('https://max.ru/:share?text=' + encodeURIComponent(msg));
-    return;
+    try { openUrl('https://max.ru/:share?text=' + encodeURIComponent(msg)); return true; }
+    catch(e){ if (e?.name==='AbortError') return false; }
   }
 
   /* Telegram: штатный выбор чата */
@@ -27003,18 +27042,17 @@ async function shareSomething(text, url){
             || !!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe
                   && Telegram.WebApp.initDataUnsafe.user);
   if (inTg && window.Telegram && Telegram.WebApp && Telegram.WebApp.openTelegramLink){
-    Telegram.WebApp.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(url)
-      + '&text=' + encodeURIComponent(text || ''));
-    return;
+    try {
+      Telegram.WebApp.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(url)
+        + '&text=' + encodeURIComponent(text || ''));
+      return true;
+    } catch(e){ if (e?.name==='AbortError') return false; }
   }
-  /* Веб и MAX: шторка системы, если есть */
   if (navigator.share){
-    try { await navigator.share({ text: text || '', url: url }); return; }
-    catch(e){ return; }
+    try { await navigator.share({ text: text || '', url }); return true; }
+    catch(e){ if (e?.name==='AbortError' || e?.name==='InvalidStateError') return false; }
   }
-  if (typeof copyInviteText === 'function'){ copyInviteText(msg); return; }
-  try { await navigator.clipboard.writeText(msg); showToast('Ссылка скопирована'); }
-  catch(e){ showToast('Скопируй ссылку: ' + url); }
+  return context.current() && copyInviteText(msg, context);
 }
 
 function botLinkForPlatform(){
@@ -30145,7 +30183,9 @@ function showOnbTip(key, sel, delay, force){
   if (onbActive && !force) return;
   try { localStorage.setItem('club_app_tip_' + key, '1'); } catch (e) {}
   setTimeout(function(){
-    if (document.getElementById('ai-popup-overlay')?.classList.contains('open')){
+    if (document.getElementById('ai-popup-overlay')?.classList.contains('open') ||
+        (sel==='#mini-player' && (document.getElementById('fp-overlay')?.classList.contains('open') ||
+          !document.getElementById('mini-player')?.offsetWidth))){
       try { localStorage.removeItem('club_app_tip_' + key); } catch (e) {}
       return;
     }
@@ -30166,6 +30206,14 @@ function showOnbTip(key, sel, delay, force){
     } else {
       left = Math.max(10, (innerWidth - w) / 2);
       top  = innerHeight - h - 104;
+    }
+    if (sel==='#mini-player' && r){
+      top=r.top-h-12;
+      if (top < (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0)+10){
+        hideOnbTip();
+        try { localStorage.removeItem('club_app_tip_' + key); } catch(e){}
+        return;
+      }
     }
     if(key==='onb.tip_saved'){
       const bar = document.getElementById('tabbar')?.getBoundingClientRect();
@@ -31168,7 +31216,10 @@ function showSingleLecture(lec){
   const banner = document.getElementById('dl-banner');
   if (banner) banner.style.display = 'none';
   const list = document.getElementById('lib-list');
-  if (list) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (list){
+    const target = Array.from(list.querySelectorAll('.save-btn[data-slug]')).find(el=>el.dataset.slug===lec.slug);
+    (target?.closest('.lec-card') || list).scrollIntoView({ behavior:'smooth', block:'start' });
+  }
 }
 
 /* ⚠️ ПРОСМОТР БЕСПЛАТНОЙ ВЕРСИИ — КЛЮЧЕВОЙ ШАГ ГОСТЯ, И ОН НЕ ОТМЕЧАЛСЯ.
@@ -31248,10 +31299,11 @@ function showFreeVersion(lec){
      интерес к занятию извне (ссылка из поста) получит хоть что-то настоящее */
   if (!tg && !vk && !yt && (lec.key_insights || []).length){
     track('free_fragment_ideas', lec.slug || '');
+    oneCardItems = [lec];
     box.innerHTML =
         '<div class="dl-banner-text">' + escapeHtml(t('deeplink.free_ideas')) + '</div>'
       + '<div class="dl-banner-btns">'
-      + '<button class="lec-link-btn access-btn" style="margin-bottom:0" onclick="openInsightsModal(0)">' + escapeHtml(t('deeplink.free_ideas_btn')) + '</button>'
+      + '<button class="lec-link-btn access-btn" style="margin-bottom:0" onclick="openInsightsModal(0,\'one\')">' + escapeHtml(t('deeplink.free_ideas_btn')) + '</button>'
       + (isPaused ? '' : '<button class="lec-link-btn" style="margin-bottom:0" onclick="openAccessPage()">' + escapeHtml(t('deeplink.free_none_btn')) + '</button>')
       + '</div>';
     box.style.display = 'block';
@@ -31319,20 +31371,21 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
   }
   showSingleLecture(lec);
 
-  if (!lectureRecordingAccess(lec)){
-    // ⚠️ ВЫЖИМКУ ГОСТЮ ПОКАЗЫВАЕМ — так было задумано и до диплинков
-    // (`openInsightsModal` пускает демо сознательно): именно ей и прогреваем
-    if (mode === 'insights' && (lec.key_insights || []).length){
-      setTimeout(function(){
-      if(!stillHere||(libraryTargetLecture===lec&&document.getElementById('view-library')?.classList.contains('active')))openInsightsModal(0);
+  // Гостю доступны идеи и разрешённый сервером аудиофрагмент. Семья
+  // начинается с теории, поэтому номер практики ищем после сортировки.
+  const ideas = mode === 'insights' && (lec.key_insights || []).length;
+  const audio = mode === 'audio' && (lec.has_audio || (lec.audio_url || '').trim());
+  if (ideas || audio){
+    setTimeout(function(){
+      if (libraryTargetLecture !== lec || !document.getElementById('view-library')?.classList.contains('active')) return;
+      const index = libraryCardItems.findIndex(x=>x.slug === lec.slug);
+      if (index < 0) return;
+      if (ideas) openInsightsModal(index, 'library');
+      else playLecture(index, 'library');
     }, 120);
-      return;
-    }
-    // Аудио гостю тоже даём: сервер отдаст урезанное превью, дальше пейвол
-    if (mode === 'audio' && (lec.has_audio || (lec.audio_url || '').trim())){
-      setTimeout(function(){ if(!stillHere||libraryTargetLecture===lec)playLecture(0); }, 120);
-      return;
-    }
+    return;
+  }
+  if (!lectureRecordingAccess(lec)){
     showFreeVersion(lec);
     return;
   }
@@ -31350,14 +31403,6 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
       }
     }
     return;
-  }
-
-  if (mode === 'audio' && (lec.has_audio || (lec.audio_url || '').trim())){
-    setTimeout(function(){ if(!stillHere||libraryTargetLecture===lec)playLecture(0); }, 120);
-  } else if (mode === 'insights' && (lec.key_insights || []).length){
-    setTimeout(function(){
-      if(!stillHere||(libraryTargetLecture===lec&&document.getElementById('view-library')?.classList.contains('active')))openInsightsModal(0);
-    }, 120);
   }
 }
 
@@ -32341,27 +32386,24 @@ function nextInvitePost(){
   renderInvite();
 }
 
-async function copyInviteText(text){
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast('Скопировано');
-  } catch (e) {
-    // В Telegram и старых браузерах clipboard бывает недоступен — тогда старый
-    // способ через скрытое поле, он работает почти везде
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      showToast('Скопировано');
-    } catch (e2) {
-      showToast('Не удалось скопировать');
-    }
+async function copyInviteText(text, context = shareContext()){
+  if (!text) return false;
+  const copied = await ivCopy(text, context.current);
+  if (!context.current()) return false;
+  if (copied) {
+    context.trigger?.focus?.({preventScroll:true});
+    if (document.getElementById('fp-overlay')?.classList.contains('open')) {
+      const status = document.getElementById('fp-copied');
+      const source = document.getElementById('fp-source');
+      source.hidden = true;
+      status.hidden = false;
+      clearTimeout(status.timer);
+      status.timer = setTimeout(()=>{ status.hidden = true; source.hidden = false; }, 1800);
+    } else showToast('Скопировано');
+    return true;
   }
+  ivManualCopy(text, context.trigger);
+  return false;
 }
 
 // Stream covers: one recovery per element, at most 12 per page. No polling.
@@ -32546,7 +32588,8 @@ function lecCardHtml(l, i, src, fopts){
   const tourLocked = isMember && tourActive;
   const locked = !lectureRecordingAccess(l) || tourLocked;
   const lockCls = locked ? ' locked' : '';
-  const lockIcon = locked ? '🔒 ' : '';
+  const lockMark = src === 'library' && typeof KQ_LOCK === 'string' ? KQ_LOCK : '🔒 ';
+  const lockIcon = locked ? lockMark : '';
   const linkClick = tourLocked
     ? `alert('Ссылки откроются сразу после того, как закончишь знакомство с приложением 🙂')`
     : `openLectureLink(${i},'tg',${jsArg(src)})`;
@@ -32558,7 +32601,7 @@ function lecCardHtml(l, i, src, fopts){
   // Для кнопки "Главные идеи" замок только по уровню, не по членству
   const insightsLocked = tourLocked || insightsLevelLocked;
   const insightsLockCls = insightsLocked ? ' locked' : '';
-  const insightsLockIcon = insightsLocked ? '🔒 ' : '';
+  const insightsLockIcon = insightsLocked ? lockMark : '';
   const insightsClick = tourLocked
     ? `alert('Ссылки откроются сразу после того, как закончишь знакомство с приложением 🙂')`
     : (insightsLevelLocked ? `openInsightsLevelLockNotice()` : `openInsightsModal(${i},${jsArg(src)})`);
@@ -32578,7 +32621,7 @@ function lecCardHtml(l, i, src, fopts){
         <div class="lec-title">${l.title}</div>
         <div class="lec-side-btns">
           <button class="save-btn${isSaved ? ' saved' : ''}" data-slug="${escapeHtml(l.slug)}" onclick="event.stopPropagation();toggleSaved(this.dataset.slug)" aria-pressed="${isSaved}" aria-busy="${savedWrites.has(l.slug)}" aria-label="${isSaved ? 'Убрать из отложенных' : 'Смотреть позже'}">${SAVE_ICON}</button>
-          <button class="save-btn lec-share-ico" aria-label="${escapeHtml(t('share.lecture_btn'))}" title="${escapeHtml(t('share.lecture_btn'))}" onclick="event.stopPropagation();shareLecture('${l.slug}')">${SHARE_ICON}</button>
+          <button class="save-btn lec-share-ico" aria-label="${escapeHtml(t('share.lecture_btn'))}" title="${escapeHtml(t('share.lecture_btn'))}" onclick="event.stopPropagation();shareLecture(${jsArg(l.slug)},'',cardList(${jsArg(src)})?.[${i}])">${SHARE_ICON}</button>
         </div>
       </div>
       <div class="lec-desc">${l.description || ''}</div>
@@ -32599,9 +32642,9 @@ function lecCardHtml(l, i, src, fopts){
    если аудио есть; иначе главные идеи; иначе карточку с бесплатной версией
    или оплатой. Купит — покупка засчитается тому, кто поделился (хвост `_код`,
    тот же, что у теста и игр) */
-function shareLecture(slug, mode){
-  const lec = (allLectures || []).find(function(x){ return x.slug === slug; });
-  if (!lec) return;
+function shareLecture(slug, mode, source){
+  const lec = source?.slug === slug ? source : (allLectures || []).find(x=>x.slug === slug);
+  if (!lec || !slug) { showToast('Открой занятие ещё раз, чтобы поделиться'); return; }
   const key = safeContentKey(slug);
   let hasAudio = !!(lec.has_audio || (lec.audio_url || '').trim());
   const hasIdeas = (lec.key_insights || []).length > 0;
@@ -35666,8 +35709,10 @@ function openInsightsModal(index, src){
   }
   /* v463: поделиться выжимкой — та же ссылка `li_` с личным хвостом, что у
      «поделиться» в карточке; друг-гость сразу попадёт в главные мысли */
-  links.push('<button class="lec-link-btn lec-share-btn" style="flex:1 1 100%" onclick="shareLecture(' + jsArg(l.slug) + ',\'insights\')">' + SHARE_ICON + ' ' + escapeHtml(t('share.ideas_btn')) + '</button>');
-  document.getElementById('insights-modal-links').innerHTML = links.join('');
+  links.push('<button class="lec-link-btn lec-share-btn" style="flex:1 1 100%">' + SHARE_ICON + ' ' + escapeHtml(t('share.ideas_btn')) + '</button>');
+  const actions = document.getElementById('insights-modal-links');
+  actions.innerHTML = links.join('');
+  actions.querySelector('.lec-share-btn').onclick = () => shareLecture(l.slug, 'insights', l);
 
   // Кнопка PDF — для демо всегда заблокирована
   _renderPdfBtn(l.slug);
@@ -42885,9 +42930,9 @@ async function proceedToWebLogin(recoverySerial){
   // Настройки нужны ДО показа экрана: от них зависит, спрашивать код или пускать по номеру
   await loadAppSettings();
 
-  // Direct assistant and reminder links own this entry too. Never start the unrelated
-  // film (and its consent dialog) on top of a web guest's conversation.
-  if (!funnelSuppressed && (appStartParam() === 'ai' || appStartParam() === 'later')){
+  // A direct lesson, chat or reminder already has its own destination.
+  // An anonymous session response must not open the film on top of it.
+  if (!funnelSuppressed && /^(?:ai|later|l[ai]?_[A-Za-z0-9_-]+)$/.test(appStartParam())){
     funnelSuppressed = true;
     if (!appDemoMode) enterDemoMode();
     return;
@@ -43065,7 +43110,9 @@ function startWebSession(){
     pendingWebQuiz=entry;
     proceedToWebLogin();return;
   }
-  if (appStartParam().indexOf('link_') === 0){ proceedToWebLogin(); return; }
+  if (entry.indexOf('link_') === 0 || /^l[ai]?_[A-Za-z0-9_-]+$/.test(entry)){
+    proceedToWebLogin(); return;
+  }
   if (isStandaloneWebApp()) {
     // ЗАСТАВКУ ЗДЕСЬ НЕ СНИМАЕМ (07.08.2026). Раньше стояло hideSplash() сразу
     // — и вся защита от сборки скачками, которую делает startApp(), в вебе
@@ -49181,6 +49228,7 @@ function plOpenFull(){
   if (!plQueue.length) return;
   var ov = plEl('fp-overlay');
   if (!ov) return;
+  hideOnbTip();
   ov.classList.add('open');
   plRenderList();
   plRenderMarkers();
@@ -49191,7 +49239,7 @@ function plOpenFull(){
 /* v451: «поделиться» из полного плеера — то же, что у карточки занятия */
 function plShareCurrent(){
   var lec = plQueue[plIndex];
-  if (lec && lec.slug && typeof shareLecture === 'function') shareLecture(lec.slug);
+  if (lec && lec.slug && typeof shareLecture === 'function') shareLecture(lec.slug, 'audio', lec);
 }
 function plCloseFull(){
   const wasOpen=document.getElementById('fp-overlay')?.classList.contains('open');
@@ -51755,7 +51803,7 @@ function openDigestFromHome(){
   </div>
 </div>
 <!-- v448: правка текста поста — отдельным окном у верха экрана -->
-<div class="iv-ed" id="iv-ed" onclick="if(event.target===this) ivEdClose(false)">
+<div class="iv-ed" id="iv-ed" role="dialog" aria-modal="true" aria-labelledby="iv-ed-t" onkeydown="if(ivEdState?.manual) shareDialogKeys(event,this,()=>ivEdClose(false))" onclick="if(event.target===this) ivEdClose(false)">
   <div class="iv-ed-box">
     <div class="iv-ed-t" id="iv-ed-t"></div>
     <textarea id="iv-ed-area" aria-labelledby="iv-ed-t" rows="5"></textarea>
@@ -51797,9 +51845,10 @@ function ivToast(msg){
   el.textContent = msg; el.classList.add('show');
   clearTimeout(ivToast._t); ivToast._t = setTimeout(() => el.classList.remove('show'), 2200);
 }
-async function ivCopy(text){
+async function ivCopy(text, current){
   try { await navigator.clipboard.writeText(text); return true; }
   catch(e){
+    if (current && !current()) return false;
     const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select(); let ok = false;
     try { ok = document.execCommand('copy'); } catch(_){}
@@ -51884,9 +51933,9 @@ async function ivCopyLink(){
 }
 
 /* Если браузер запретил запись, оставляем выделяемый текст до закрытия. */
-function ivManualCopy(text){
+function ivManualCopy(text, origin){
   document.getElementById('iv-toast').classList.remove('show');
-  ivEdState = { manual:true };
+  ivEdState = { manual:true, origin };
   document.getElementById('iv-ed-t').textContent = 'Скопируй выделенный текст';
   document.getElementById('iv-ed-no').hidden = true;
   document.getElementById('iv-ed-ok').textContent = 'Закрыть';
@@ -51897,6 +51946,7 @@ function ivManualCopy(text){
   document.getElementById('iv-ed').classList.add('open');
   area.focus();
   area.select();
+  area.scrollTop = 0;
 }
 
 /* ── Стенд «Чем поделиться» ── */
@@ -52061,6 +52111,7 @@ function ivEdClose(save){
   const area = document.getElementById('iv-ed-area');
   try { area.blur(); } catch(e){}
   document.getElementById('iv-ed').classList.remove('open');
+  if (st?.manual) st.origin?.focus?.({preventScroll:true});
   if (!st || st.manual || !save) return;
   const v = ivVariants[st.i]; if (!v) return;
   const val = (area.value || '').trim();
