@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v880 -->
+<!-- FILE_VERSION: index-v881 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v880';
+window.CLUB_BUILD_ID = 'app-v881';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -8839,13 +8839,24 @@ html[data-tg-native-back] #quiz-overlay .quiz-question-footer button{display:non
 /* Попап лекции в карте — намеренно беднее карточки в библиотеке: там человек
    выбирает сам и описание помогает, здесь выбор уже сделан за него, и лишний
    текст только тормозит и подсовывает повод усомниться */
+#plan-stop-overlay{
+  padding:max(16px,calc(max(var(--safe-top,0px),env(safe-area-inset-top,0px)) + 12px)) max(16px,env(safe-area-inset-right,0px))
+    max(16px,calc(max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)) + 12px)) max(16px,env(safe-area-inset-left,0px))}
+#plan-stop-modal{display:flex;flex-direction:column;max-height:100%;padding:18px;box-sizing:border-box;--lecture-accent:#963e13}
+[data-theme="dark"] #plan-stop-modal{--lecture-accent:#ffb47c}
+#plan-stop-modal .center-modal-header{flex:none;gap:14px}
+#plan-stop-modal .icon-btn{flex:none;width:44px;height:44px}
+#plan-stop-body{min-height:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:0 14px 14px;margin:0 -14px -14px;scroll-padding-block:10px}
+#plan-stop-body .pstop-title{margin-bottom:10px}
+#plan-stop-body .pstop-note{font-size:13px;line-height:1.45}
+#plan-stop-body .lec-links{grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr));gap:14px}
+#plan-stop-body .lec-links button:only-child,#plan-stop-body .listen-btn,#plan-stop-body .listen-btn+button:last-child{grid-column:1/-1}
+#plan-stop-body .lec-link-btn{color:var(--lecture-accent);font-size:14px;min-height:44px;padding:10px 6px;gap:6px;line-height:1.3}
+#plan-stop-body .access-btn{width:100%;margin:16px 0 0}
+#plan-stop-body .pstop-skip{min-height:44px;font-size:14px;color:var(--text-dim);opacity:1}
+#plan-stop-modal button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+#plan-inner .plan-restore{width:100%;min-height:44px;margin-top:12px;border:0;background:none;font:inherit;color:var(--warm);cursor:pointer}
 .pstop-img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;margin-bottom:14px;display:block}
-.pstop-img-fallback{width:100%;aspect-ratio:16/9;border-radius:14px;margin-bottom:14px;
-  background:
-    radial-gradient(62% 78% at 26% 16%, rgba(255,255,255,.66), rgba(255,255,255,0) 66%),
-    linear-gradient(156deg, rgba(255,255,255,.3), rgba(255,255,255,.04) 58%),
-    var(--pc);
-  box-shadow:inset 0 2px 2px rgba(255,255,255,.6), inset 0 -14px 26px rgba(0,0,0,.14)}
 .pstop-title{font-family:var(--disp);font-weight:700;font-size:16px;line-height:1.3;margin-bottom:6px}
 .pstop-note{font-size:12px;color:var(--text-dim);margin-bottom:14px}
 .pstop-skip{display:block;width:100%;margin-top:14px;background:none;border:none;font-family:inherit;
@@ -12262,7 +12273,7 @@ body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-fl
   <!-- ── Личный план: анкета ── -->
   <div class="view" id="view-plan">
     <div class="section-label" style="display:flex;align-items:center;gap:8px">
-      <span class="inline-back" onclick="switchView('library')">←</span>
+      <span class="inline-back" onclick="planReturnToLibrary()">←</span>
       <span>Личный план</span>
     </div>
     <div class="card">
@@ -16809,10 +16820,10 @@ html[data-tg-native-back] .gt-head .gt-back{display:none!important}
 </div>
 
 <div class="center-modal-overlay" id="plan-stop-overlay" style="z-index:660" onclick="if(event.target===this) closePlanStop()">
-  <div class="center-modal" id="plan-stop-modal">
-    <div class="center-modal-header" style="margin-bottom:10px">
+  <div class="center-modal" id="plan-stop-modal" role="dialog" aria-labelledby="plan-stop-step">
+    <div class="center-modal-header" style="margin-bottom:14px">
       <div class="center-modal-title" id="plan-stop-step">Шаг</div>
-      <button class="icon-btn" onclick="closePlanStop()">✕</button>
+      <button class="icon-btn" aria-label="Закрыть занятие" onclick="closePlanStop()">✕</button>
     </div>
     <div id="plan-stop-body"></div>
   </div>
@@ -20022,6 +20033,7 @@ function tgBackHandler(){
     const reader = document.getElementById('view-magazine-read');
     if (reader && reader.classList.contains('active')){ closeMagazineReader(); return; }
     if(document.getElementById('view-games')?.classList.contains('active')&&document.getElementById('gg-final-wrap')?.style.display!=='none'){ggBackToList();return;}
+    if(document.getElementById('view-plan')?.classList.contains('active') && planLibraryScroll !== null){planReturnToLibrary();return;}
     if(typeof kqBack==='function'&&kqBack())return;
     switchView('portal');
   } catch(e){
@@ -20121,6 +20133,9 @@ function switchView(name, preserveGame) {
   if(typeof pdFeatureOpened==='function')pdFeatureOpened(name);
   if (typeof isMember !== 'undefined' && isMember) track('member_section', name);
   if(name==='deck-rules')deckFromCards=document.getElementById('view-cards').classList.contains('active');
+  if(name==='plan' && !document.getElementById('view-plan').classList.contains('active')){
+    planLibraryScroll = document.getElementById('view-library').classList.contains('active') ? window.scrollY : null;
+  }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById('view-' + name).classList.add('active');
   // Keep the real return control and film position. On the payment page
@@ -20140,7 +20155,7 @@ function switchView(name, preserveGame) {
   // на главной он в ленте, на остальных — уголком
   if (typeof positionLiveHost === 'function') setTimeout(positionLiveHost, 0);
   document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
-  const MAG_VIEWS = { 'stream':'library', 'magazine':'library', 'magazine-read':'library' };
+  const MAG_VIEWS = { 'plan':'library', 'stream':'library', 'magazine':'library', 'magazine-read':'library' };
   const tabEl = document.getElementById('tab-' + (MAG_VIEWS[name] || name));
   if (tabEl) tabEl.classList.add('active');
   if (name === 'library' && !allLectures.length) openLibraryFirstTime();
@@ -33046,14 +33061,14 @@ function planCapBox(x){
 function planStopHasFree(stop){
   const l = stop && stop.lec;
   if (!l) return false;
-  return !!((l.free_tg_url || '').trim() || (l.free_vk_url || '').trim());
+  return !!((l.free_tg_url || '').trim() || (l.free_vk_url || '').trim() || (l.free_yt_url || '').trim());
 }
 
 function planStopNode(i, stop, d, done, skip, isNext, extraStyle){
   return '<button class="pmap-stop' + (done ? ' done' : '') + (skip ? ' skipped' : '')
       + (isNext ? ' next' : '') + '"'
     + ' style="' + (extraStyle || '') + '"'
-    + ' onclick="openPlanStop(' + i + ')">'
+    + ' data-plan-slug="' + escapeHtml(stop.lec.slug) + '" onclick="openPlanStop(' + i + ')">'
     + '<span class="pmap-blob"><b>' + (i + 1) + '</b>'
       + (done ? '<span class="pmap-mark">✓</span>' : '')
     + '</span>'
@@ -33105,6 +33120,7 @@ function planLoadMarks(){
   try {
     planSkipped = new Set(JSON.parse(localStorage.getItem('club_plan_skipped') || '[]'));
     planVisited = new Set(JSON.parse(localStorage.getItem('club_plan_visited') || '[]'));
+    planVisited.forEach(slug => planSkipped.delete(slug));
   } catch(e){ planSkipped = new Set(); planVisited = new Set(); }
 }
 
@@ -33258,20 +33274,18 @@ function planMapHtml(answers){
       /* ЧТО НИЖЕ — ТО БЛИЖЕ: слой берём из высоты, а не из номера. Номер
          говорит о порядке в плане, глубину задаёт положение на пейзаже */
       + 'z-index:' + Math.round(p.y * 10) + ';';
-    if (!done && i !== nextIdx) st += 'opacity:' + planFutureAlpha(i - nextIdx, lastK) + ';';
+    if (!done && !skip && i !== nextIdx) st += 'opacity:' + planFutureAlpha(i - nextIdx, lastK) + ';';
     /* Текущая остановка держит натуральную величину, СЛЕДУЮЩАЯ ЗА НЕЙ — чуть
        крупнее того, что дала бы перспектива: взгляд сам идёт по маршруту */
-    const cls = cb.side + (i === nextIdx + 1 ? ' after-next' : '');
+    const cls = cb.side + (nextIdx >= 0 && i === nextIdx + 1 ? ' after-next' : '');
     html += planStopNode(i, s, 0, done, skip, i === nextIdx,
       st + ' ').replace('class="pmap-stop', 'class="pmap-stop ' + cls);
   });
   html += '</div>';
 
   const skipped = planStops.filter(function(s){ return planSkipped.has(s.lec.slug); }).length;
-  if (skipped){
-    html += '<div class="payment-help-link" style="margin-top:6px" onclick="planUnskipAll()">'
-      + 'Вернуть пропущенные (' + skipped + ') →</div>';
-  }
+  html += '<button type="button" class="plan-restore" onclick="planUnskipAll()"' + (skipped ? '' : ' hidden') + '>'
+    + 'Вернуть пропущенные (' + skipped + ')</button>';
   return learningHtml + html;
 }
 
@@ -33310,7 +33324,7 @@ function planRailHtml(answers){
     const py = planRailY((px % tileW) / tileW * 100) / 100 * PLAN_RAIL_H;
     let st = 'left:' + (px / w * 100).toFixed(2) + '%;top:' + (py / PLAN_RAIL_H * 100).toFixed(2) + '%;'
       + 'z-index:' + Math.round(py) + ';';
-    if (!done && i !== nextIdx) st += 'opacity:' + planFutureAlpha(i - nextIdx, lastK) + ';';
+    if (!done && !skip && i !== nextIdx) st += 'opacity:' + planFutureAlpha(i - nextIdx, lastK) + ';';
     html += planStopNode(i, s, 0, done, skip, i === nextIdx, st);
   });
   html += '</div></div></div>';
@@ -33321,10 +33335,48 @@ function planRailHtml(answers){
     + '</div>' + html;
 }
 
-function planUnskipAll(){
-  planSkipped = new Set();
+// Обновляем обе карты на месте. Не перезапускаем анимацию и не сбрасываем прокрутку.
+function planRefreshMarks(){
   planSaveMarks();
-  renderPlanScreen();
+  for (const root of document.querySelectorAll('#personal-plan-body, #plan-inner')){
+    const nodes = Array.from(root.querySelectorAll('.pmap-stop[data-plan-slug]'));
+    if (!nodes.length) continue;
+    const next = nodes.findIndex(b => !planVisited.has(b.dataset.planSlug) && !planSkipped.has(b.dataset.planSlug));
+    const last = Math.max(0, nodes.length - 1 - Math.max(0, next));
+    let visits = 0, skips = 0;
+    nodes.forEach((b, i) => {
+      const slug = b.dataset.planSlug, done = planVisited.has(slug), skip = planSkipped.has(slug);
+      visits += Number(done);
+      skips += Number(skip);
+      b.classList.toggle('next', i === next);
+      b.classList.toggle('after-next', root.id === 'plan-inner' && next >= 0 && i === next + 1);
+      b.classList.toggle('done', done);
+      b.classList.toggle('skipped', skip);
+      b.style.opacity = done || skip || i === next ? '' : String(planFutureAlpha(i - next, last));
+      if (done && !b.querySelector('.pmap-mark')){
+        b.querySelector('.pmap-blob').insertAdjacentHTML('beforeend','<span class="pmap-mark">✓</span>');
+      }
+    });
+    const count = root.querySelector('.prail-head .reward-hint');
+    if (count) count.textContent = visits + ' из ' + nodes.length;
+    const restore = root.querySelector('.plan-restore');
+    if (restore){
+      restore.hidden = !skips;
+      restore.textContent = 'Вернуть пропущенные (' + skips + ')';
+    }
+  }
+}
+
+function planMarkOpened(slug){
+  if (!slug || planVisited.has(slug)) return;
+  planVisited.add(slug);
+  planSkipped.delete(slug);
+  planRefreshMarks();
+}
+
+function planUnskipAll(){
+  planSkipped.clear();
+  planRefreshMarks();
 }
 
 /* Попап остановки. Сознательно бедный: обложка, название, кнопки. Описание
@@ -33342,7 +33394,6 @@ function openPlanStop(i){
   if (!el) return;
   if (stepEl) stepEl.textContent = 'Шаг ' + (i + 1) + ' из ' + planStops.length;
 
-  const color = planStopColor(s, i);
   const notes = [];
   if (s.entry && s.entry.timecode) { notes.push('про это на ' + escapeHtml(s.entry.timecode)); planTcBySlug[s.lec.slug] = s.entry.timecode; }
   if (s.entry && s.entry.weight === 'touch') notes.push('затронуто вскользь');
@@ -33355,8 +33406,7 @@ function openPlanStop(i){
      части у неё нет. Хочешь — покупай». Закрытая остановка — доказательство,
      что клуб закрывает его боль, а не насмешка. Замок в прежнем смысле
      остаётся только участнику во время знакомства */
-  const locked = isMember ? tourActive : !hasFree;
-  const lockIcon = locked ? '🔒 ' : '';
+  const locked = isMember && tourActive;
   const hasNext = i + 1 < planStops.length;
 
   let acts;
@@ -33368,26 +33418,32 @@ function openPlanStop(i){
       + '<button class="lec-link-btn access-btn" style="margin-top:10px" '
         + 'onclick="planStopBuy(' + i + ')">' + escapeHtml(t('plan.guest_buy') || 'Открыть доступ') + '</button>';
   } else {
-    const label = (!isMember && hasFree) ? (t('plan.guest_free') || 'Смотреть открытую часть') : '';
+    const previews = ['tg','vk','yt'].filter(key => (l['free_' + key + '_url'] || '').trim());
+    const links = isMember ? ['tg','vk'].filter(key => (key === 'tg' ? l.link : l.link_vk)?.trim()) : previews;
+    const names = {tg:'ТГ', vk:'VK', yt:'YouTube'};
+    const listen = (isMember && !locked && plHasAudio(l)) || guestAudio;
     acts = '<div class="lec-links">'
-      /* v396: «Слушать» и на карте пути — первая лекция знакомства открывается отсюда */
-      + ((isMember && !locked && plHasAudio(l)) ? '<button class="lec-link-btn listen-btn" onclick="planStopListen(' + i + ')">' + LISTEN_ICON + ' Слушать</button>' : '')
-      + (guestAudio ? '<button class="lec-link-btn listen-btn" onclick="planStopListen(' + i + ')">' + LISTEN_ICON + ' ' + escapeHtml(tf('lib.listen_preview', { n: audioPreviewMin() })) + '</button>' : '')
-      + (l.link ? '<button class="lec-link-btn' + (locked ? ' locked' : '') + '" onclick="planStopWatch(' + i + ',\'tg\')">' + lockIcon + (label || 'Смотреть в ТГ') + '</button>' : '')
-      + ((l.link_vk && isMember) ? '<button class="lec-link-btn' + (locked ? ' locked' : '') + '" onclick="planStopWatch(' + i + ',\'vk\')">' + lockIcon + 'Смотреть в VK</button>' : '')
+      + (listen ? '<button class="lec-link-btn listen-btn" onclick="planStopListen(' + i + ')">' + LISTEN_ICON + ' '
+        + (guestAudio ? escapeHtml(tf('lib.listen_preview', { n: audioPreviewMin() })) : 'Слушать') + '</button>' : '')
+      + links.map(key => {
+          const label = isMember ? 'Смотреть в ' + names[key]
+            : links.length === 1 ? (t('plan.guest_free') || 'Смотреть открытую часть') : 'Открытая часть · ' + names[key];
+          return '<button class="lec-link-btn' + (locked ? ' locked' : '') + '" onclick="planStopWatch(' + i + ',\'' + key + '\')">' + escapeHtml(label) + '</button>';
+        }).join('')
       + '</div>';
+    if (!listen && !links.length) acts = '<div class="pstop-note">Запись пока недоступна.</div>';
   }
 
   el.innerHTML =
-      ((l.image_url || '').trim() ? '<img class="pstop-img" src="' + escapeHtml(l.image_url.trim()) + '" alt="" '
-    + 'onerror="this.outerHTML=\'<div class=&quot;pstop-img-fallback&quot; style=&quot;--pc:' + color + '&quot;></div>\'">'
-    : '<div class="pstop-img-fallback" style="--pc:' + color + '"></div>')
+      ((l.image_url || '').trim() ? '<img class="pstop-img" style="background-color:' + planStopColor(s, i) + '" src="' + escapeHtml(l.image_url.trim()) + '" alt="" onerror="this.remove()">' : '')
     + '<div class="pstop-title">' + escapeHtml(l.title || '') + '</div>'
     + '<div class="pstop-note">' + escapeHtml(s.group || '')
       + (notes.length ? ' · ' + notes.join(' · ') : '') + '</div>'
     + acts
-    + (hasNext ? '<button class="lec-link-btn access-btn" style="margin-top:12px" onclick="planStopNext(' + i + ')">Открыть следующую</button>' : '')
-    + '<button class="pstop-skip" onclick="planStopSkip(' + i + ')">Это не хочу смотреть</button>';
+    + (hasNext ? '<button class="lec-link-btn access-btn" onclick="planStopNext(' + i + ')">Открыть следующую</button>' : '')
+    + (!planVisited.has(l.slug) && !planSkipped.has(l.slug)
+      ? '<button class="pstop-skip" onclick="planStopSkip(' + i + ')">Пропустить занятие</button>' : '');
+  el.scrollTop = 0;
 
   document.getElementById('plan-stop-overlay').classList.add('open');
 }
@@ -33399,25 +33455,13 @@ function closePlanStop(){
 function planStopWatch(i, platform){
   const s = planStops[i];
   if (!s) return;
-  // Отмечаем пройденным сразу: ссылка уходит наружу, и возврата может не быть
-  planVisited.add(s.lec.slug);
-  planSkipped.delete(s.lec.slug);
-  planSaveMarks();
-  /* ⚠️ У ГОСТЯ СВОЯ ДОРОГА: `openLectureLink` первым делом упирает не-участника
-     в пейволл, и открытая часть до него не доживала. Открытую отдаём как есть */
   if (!isMember){
+    if (!['tg','vk','yt'].includes(platform)) return;
+    const url = (s.lec['free_' + platform + '_url'] || '').trim();
+    if (!url) return;
     closePlanStop();
-    /* v381: баннер открытой части рисуется в библиотеке, а человек стоял на
-       карте плана — кнопка «ничего не делала». Одна ссылка — открываем сразу,
-       две — ведём в библиотеку к баннеру выбора площадки */
-    const ftg = (s.lec.free_tg_url || '').trim(), fvk = (s.lec.free_vk_url || '').trim(), fyt = (s.lec.free_yt_url || '').trim();
-    const freeAll = [ftg, fvk, fyt].filter(Boolean);
-    if (freeAll.length === 1){ openFreeVersion(freeAll[0], s.lec.slug || ''); return; }
-    showFreeVersion(s.lec);
-    {   // v427: без кусочка баннер тоже есть — строка «зайди за 1 ₽»
-      switchView('library');
-      setTimeout(function(){ const b = document.getElementById('dl-banner'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 250);
-    }
+    openFreeVersion(url, s.lec.slug);
+    planMarkOpened(s.lec.slug);
     return;
   }
   openLectureLink(i, platform, 'plan');
@@ -33426,9 +33470,6 @@ function planStopWatch(i, platform){
 function planStopListen(i){
   const s = planStops[i];
   if (!s) return;
-  planVisited.add(s.lec.slug);
-  planSkipped.delete(s.lec.slug);
-  planSaveMarks();
   closePlanStop();
   planCardItems = planStops.map(function(x){ return x.lec; });   // playLecture берёт список карты
   playLecture(i, 'plan');
@@ -33453,13 +33494,12 @@ function planStopNext(i){
 function planStopSkip(i){
   const s = planStops[i];
   if (!s) return;
+  if (planVisited.has(s.lec.slug)) return;
   planSkipped.add(s.lec.slug);
-  planSaveMarks();
+  planRefreshMarks();
   const hasNext = i + 1 < planStops.length;
   if (hasNext) openPlanStop(i + 1);
   else closePlanStop();
-  renderPlanScreen();
-  showToast('Убрал из пути');
 }
 
 // Сброс личного плана — для тестирования сборки карты с нуля
@@ -33526,11 +33566,17 @@ function renderPersonalPlanBody(){
 
 
 /* Кнопка у заголовка: ведёт на полную карту либо запускает анкету */
+var planLibraryScroll = null;
+function planReturnToLibrary(){
+  const y = planLibraryScroll;
+  switchView('library');
+  if (y !== null) window.scrollTo(0, y);
+}
+
 function openPlanFull(){
   const link = document.getElementById('plan-open-link');
   if (link && link.dataset.mode === 'make'){ startPlanQuiz(); return; }
   switchView('plan');
-  renderPlanScreen();
 }
 
 function retryPlanAnswers(){planAnswersLoaded=false;planAnswersError=false;renderPlanScreen();}
@@ -37275,6 +37321,8 @@ function openLectureLink(index, platform, src) {
   rememberLastLecture(l,'lecture',platform);
   try { nbEvent('lecture', platform === 'vk' ? 'смотрит занятие в ВК' : 'смотрит занятие в ТГ'); } catch(e){}   // v395: шаг «первая лекция»
   openUrl(platform === 'vk' ? l.link_vk : l.link);
+  // Считаем переход к записи, только когда пройдена проверка канала или группы.
+  if (src === 'plan' && (platform === 'vk' ? l.link_vk : l.link)?.trim()) planMarkOpened(l.slug);
   if (telegramId && l.slug) {
     fetch(`${API_URL}/lectures/viewed`, {
       method: 'POST',
@@ -48508,6 +48556,7 @@ function playLecture(index, src){
     if (tcSec) plPendingSeek = { slug: clicked.slug, sec: tcSec };
   }
 
+  plQueueFromPlan = src === 'plan';
   plQueue = withAudio;
   plIndex = pos < 0 ? 0 : pos;
   plSourceLabel = plSourceTitle(src);
@@ -48521,6 +48570,7 @@ function playLecture(index, src){
 function playAllFrom(src){
   var withAudio = (cardList(src) || []).filter(plHasAudio);
   if (!withAudio.length) { showToast('В этом списке пока нет аудиоверсий'); return; }
+  plQueueFromPlan = src === 'plan';
   plQueue = withAudio;
   plIndex = 0;
   plSourceLabel = plSourceTitle(src);
@@ -48598,6 +48648,7 @@ function plRenderPreviewNote(){
 
 // A selection owns its request, seek and progress until replaced or closed.
 let plTrack = null;
+let plQueueFromPlan = false;
 function plResetTrack(){
   const old=plTrack;
   plTrack=null;
@@ -49063,6 +49114,7 @@ function plInit(){
       const lec=plTrack.lec;
       plTrack.started=true;
       rememberLastLecture(lec,'audio');
+      if (plQueueFromPlan) planMarkOpened(lec.slug);
     }
   });   // v395: звук пошёл — значит «пауза»
   plAudio.addEventListener('pause', function(){
