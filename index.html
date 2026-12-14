@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v876 -->
+<!-- FILE_VERSION: index-v877 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v876';
+window.CLUB_BUILD_ID = 'app-v877';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -18842,15 +18842,17 @@ function createRFParallelTransport(config){
     // Bound the request itself; never cancel it because the probe was blocked.
     const checkout=(options.method||'GET').toUpperCase()==='POST' &&
       (/^\/payments\/checkouts(?:\/[a-f0-9]{24}\/resume)?$/.test(new URL(url).pathname)||new URL(url).pathname==='/nurture/offers/checkout');
+    const cardChange=(options.method||'GET').toUpperCase()==='POST' &&
+      new URL(url).pathname==='/subscription/card-change';
     const check=async()=>{
       if(done)return;
-      if(checkout || healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
+      if(checkout || cardChange || healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
       const alive=await readiness(healthIndex);
       if(done)return;
       if(!alive)return abort();
       timer=setTimeout(check,timeout);
     };
-    timer=setTimeout(check,checkout?(config.checkoutTimeoutMs||60000):timeout);
+    timer=setTimeout(check,checkout?(config.checkoutTimeoutMs||60000):cardChange?30000:timeout);
     try{
       const raw=await fetcher(url,{...options,signal:controller.signal});
       // JSON is consumed by every API caller. Keep cancellation/deadlines alive
@@ -19037,6 +19039,20 @@ function createRFParallelTransport(config){
     const retry=options.rfNoRetry!==true;
     const path=u.pathname+u.search;
     const send=async i=>{if(i===0&&returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));else headers.delete('x-rf-min-timeweb');const r=await timed(endpoints[i]+path,{...options,headers,redirect:'error'},i);remember(r,i);return r;};
+    // The profile/analytics may just have written to Timeweb. Wait for the
+    // billing owner to catch up. Retry only the anonymous readiness check.
+    if(method==='POST' && u.pathname==='/subscription/card-change'){
+      let reason='unreachable';
+      for(const delay of [0,500,1300,2500]){
+        if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
+        const ready=await readiness(0);
+        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
+        if(ready && ready.peer_seq>=returnBarrier)return send(0);
+        reason=ready?'sync':'unreachable';
+      }
+      throw Object.assign(new Error('Card change was not submitted'),{cardNotSent:reason});
+    }
     // Assistant and public quiz sessions are not installed on the pinned reserve runtime.
     // Keep the ordinary route unchanged; never replay their writes on that node.
     if(['/subscription/card-change','/subscription/freeze','/subscription/winback','/nurture/offers/restore'].includes(u.pathname) || /^\/(?:assistant|quiz-public)(?:\/|$)/.test(u.pathname) || (u.pathname==='/settings'&&options.rfPrimaryOnly===true)){
@@ -22126,6 +22142,9 @@ async function startCardChange(owner,promo){
        как неудача) */
     const result = await apiRequest(`${API_URL}/subscription/card-change`, {
       method:'POST', headers:{'Content-Type':'application/json'},
+      rfCardCurrent:()=>attempt===cardChangeSerial && String(telegramId)===owner &&
+        financeProfile?.id===owner && financeProfile.member && !financeProfile.paused &&
+        (promo ? isCardMonthOffer(cardChangeOffer) : !cardChangeOffer),
       body: JSON.stringify({ telegram_id: telegramId, reason: chargeFailInfo.group || '', expected_offer: promo ? 'card30' : '' })
     }, 30000);
     if(String(telegramId)!==owner||attempt!==cardChangeSerial)return;
@@ -22149,8 +22168,24 @@ async function startCardChange(owner,promo){
     if (typeof loadProfile === 'function') loadProfile();
   }catch(e){
     if(String(telegramId)!==owner||attempt!==cardChangeSerial)return;
+    const blocked=e?.cardNotSent==='sync'||e?.cardNotSent==='unreachable'||e?.status===425;
+    const failure=blocked?(e.cardNotSent||'sync'):(e?.status?'http_'+e.status:'unknown');
+    if(typeof window!=='undefined' && typeof window.__reportError==='function'){
+      window.__reportError('Смена карты не подтверждена',
+        'plan='+(promo?'card30':'monthly')+'; phase='+(blocked?'before_change':'request')+'; reason='+failure,'card_change');
+    }
+    if(blocked){
+      showCardMessage('Смена карты не началась. Можно попробовать ещё раз.');
+      const retry=body.querySelector('button');
+      retry.textContent=promo?'Повторить за 1 ₽':'Попробовать ещё раз';
+      retry.onclick=()=>startCardChange(owner,promo);
+      return;
+    }
+    if(e?.status===401 || e?.status===403){
+      showCardMessage('Открой ссылку заново с аккаунта участника клуба, чтобы подтвердить вход.');return;
+    }
     if(promo){
-      showCardMessage('Не удалось подтвердить смену карты за 1 ₽. Проверь сообщения от бота или обратись в поддержку.');return;
+      showCardMessage('Не удалось подтвердить смену карты. Проверь сообщения от бота. Оплачивай только если указана сумма 1 ₽.');return;
     }
     showCardMessage('Не удалось подтвердить смену карты. Проверь сообщения от бота или обратись в поддержку.');
   }finally{ cardChangeBusy = false; }
@@ -24905,7 +24940,7 @@ const APP_TEXTS = {
     t:'Остановим старую подписку и дадим ссылку на новую. Доступ сохранится. Продолжить?' },
   'chargefail.card_wait': {
     c:'Подписка', l:'Ожидание во время смены карты', w:'Окно «не получилось списать»', i:false,
-    t:'Останавливаю старую подписку…' },
+    t:'Готовлю смену карты…' },
   'chargefail.card_done': {
     c:'Подписка', l:'Успех смены карты', w:'Окно «не получилось списать»', i:false,
     t:'Готово. Старая подписка остановлена, доступ остаётся при тебе. Ссылку на оплату новой картой бот прислал в чат — открой его и оплати, дальше всё пойдёт как раньше.' },

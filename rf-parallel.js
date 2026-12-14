@@ -29,15 +29,17 @@ function createRFParallelTransport(config){
     // Bound the request itself; never cancel it because the probe was blocked.
     const checkout=(options.method||'GET').toUpperCase()==='POST' &&
       (/^\/payments\/checkouts(?:\/[a-f0-9]{24}\/resume)?$/.test(new URL(url).pathname)||new URL(url).pathname==='/nurture/offers/checkout');
+    const cardChange=(options.method||'GET').toUpperCase()==='POST' &&
+      new URL(url).pathname==='/subscription/card-change';
     const check=async()=>{
       if(done)return;
-      if(checkout || healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
+      if(checkout || cardChange || healthIndex===null || Date.now()-started>=(config.requestTimeoutMs||120000))return abort();
       const alive=await readiness(healthIndex);
       if(done)return;
       if(!alive)return abort();
       timer=setTimeout(check,timeout);
     };
-    timer=setTimeout(check,checkout?(config.checkoutTimeoutMs||60000):timeout);
+    timer=setTimeout(check,checkout?(config.checkoutTimeoutMs||60000):cardChange?30000:timeout);
     try{
       const raw=await fetcher(url,{...options,signal:controller.signal});
       // JSON is consumed by every API caller. Keep cancellation/deadlines alive
@@ -224,6 +226,20 @@ function createRFParallelTransport(config){
     const retry=options.rfNoRetry!==true;
     const path=u.pathname+u.search;
     const send=async i=>{if(i===0&&returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));else headers.delete('x-rf-min-timeweb');const r=await timed(endpoints[i]+path,{...options,headers,redirect:'error'},i);remember(r,i);return r;};
+    // The profile/analytics may just have written to Timeweb. Wait for the
+    // billing owner to catch up. Retry only the anonymous readiness check.
+    if(method==='POST' && u.pathname==='/subscription/card-change'){
+      let reason='unreachable';
+      for(const delay of [0,500,1300,2500]){
+        if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
+        const ready=await readiness(0);
+        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
+        if(ready && ready.peer_seq>=returnBarrier)return send(0);
+        reason=ready?'sync':'unreachable';
+      }
+      throw Object.assign(new Error('Card change was not submitted'),{cardNotSent:reason});
+    }
     // Assistant and public quiz sessions are not installed on the pinned reserve runtime.
     // Keep the ordinary route unchanged; never replay their writes on that node.
     if(['/subscription/card-change','/subscription/freeze','/subscription/winback','/nurture/offers/restore'].includes(u.pathname) || /^\/(?:assistant|quiz-public)(?:\/|$)/.test(u.pathname) || (u.pathname==='/settings'&&options.rfPrimaryOnly===true)){
