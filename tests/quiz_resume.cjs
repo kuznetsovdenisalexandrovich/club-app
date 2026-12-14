@@ -84,3 +84,39 @@ test('a different answer accepted in another window refreshes this quiz instead 
  ctx.kqOpen=id=>{opened=id};
  ctx.kqSelect(1);await ctx.kqAnswer();assert.equal(opened,'q');
 });
+
+test('late completion updates the matching stream and total in place after two Back actions',async()=>{
+ const {ctx,run,panel}=setup();
+ const bar={},stats={},summary={};
+ const tile={dataset:{streamKey:'messages'},querySelector:s=>s==='.game-edge-progress'?bar:stats};
+ const other={dataset:{streamKey:'other'},querySelector:assert.fail};
+ const options=panel.querySelectorAll();
+ panel.querySelectorAll=s=>s==='.kq-stream-tile'?[other,tile]:options;
+ panel.querySelector=()=>summary;
+ run("kqQuiz.stream_key='messages';kqCatalog={quizzes:[kqQuiz,{stream_key:'other',finished:false,progress_percent:0}]}");
+ let finish;
+ ctx.kqAPI=()=>new Promise(r=>finish=r);
+ ctx.kqSelect(1);
+ const pending=ctx.kqAnswer();
+ ctx.kqLeave();ctx.kqSetScreen('stream');
+ ctx.kqLeave();ctx.kqSetScreen('list');
+ const list=panel.innerHTML;
+ finish({index:2,total:2,finished:true,correct_count:1,feedback:{correct:true,correct_options:[1]}});
+ await pending;
+ assert.equal(run('kqScreen'),'list');assert.equal(panel.innerHTML,list);
+ assert.match(bar.outerHTML,/aria-valuenow="100"/);
+ assert.equal(stats.textContent,'Пройдено 1 из 1\nВерно 50%');
+ assert.equal(summary.textContent,'Пройдено 1 из 2 · Верно 50%');
+});
+test('restoring quiz rows preserves focus and position within Telegram and tab bar bounds',()=>{
+ const {ctx}=setup();
+ ctx.getComputedStyle=()=>({getPropertyValue:()=>'78px'});
+ ctx.document.getElementById=id=>id==='tabbar'?{offsetHeight:98,getBoundingClientRect:()=>({top:500})}:null;
+ let top=1200,focused=0;
+ ctx.window.scrollBy=(_,dy)=>{top-=dy};
+ const row={focus:options=>{assert.equal(options.preventScroll,true);focused++},getBoundingClientRect:()=>({top,height:180})};
+ ctx.kqRestoreRow(row,200);assert.equal(top,200);
+ ctx.kqRestoreRow(row,405);assert.equal(top,308);
+ ctx.kqRestoreRow(row,21);assert.equal(top,90);
+ assert.equal(focused,3);
+});

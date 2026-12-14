@@ -3,16 +3,27 @@ let kqCatalog=null,kqAttempt=null,kqQuiz=null,kqSelected=[],kqBusy=false,kqScree
 let kqViewEpoch=0;
 // State is scoped to an entry of this catalogue, not shared across sessions.
 const kqDrafts=new WeakMap(),kqStarts=new WeakMap();
-let kqAnchor=null;
-function kqLessonPosition(quiz){
- const row=Array.from(kqPanel().querySelectorAll('.kq-lesson')).find(el=>el.dataset.quizId===String(quiz.id));
- return row?.getBoundingClientRect().top;
+let kqAnchor=null,kqStreamAnchor=null;
+function kqLessonRow(quiz){
+ return Array.from(kqPanel().querySelectorAll('.kq-lesson')).find(el=>el.dataset.quizId===String(quiz.id));
+}
+function kqLessonPosition(quiz){return kqLessonRow(quiz)?.getBoundingClientRect().top}
+function kqStreamTile(key){
+ return Array.from(kqPanel().querySelectorAll('.kq-stream-tile')).find(el=>el.dataset.streamKey===key);
+}
+function kqRestoreRow(row,top){
+ if(!row)return;
+ const rect=row.getBoundingClientRect();
+ const safe=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
+ const nav=document.getElementById('tabbar');
+ const bottom=nav?.offsetHeight?nav.getBoundingClientRect().top:innerHeight;
+ // Keep the tapped row in place, moving only as far as needed after a resize.
+ const target=Math.max(safe+12,Math.min(top??innerHeight*.32,bottom-rect.height-12));
+ row.focus({preventScroll:true});
+ window.scrollBy(0,rect.top-target);
 }
 function kqRestoreLesson(quiz){
- const top=kqLessonPosition(quiz);
- if(top==null)return;
- const target=kqAnchor?.quiz===quiz?kqAnchor.top:innerHeight*.32;
- window.scrollBy(0,top-target);
+ kqRestoreRow(kqLessonRow(quiz),kqAnchor?.quiz===quiz?kqAnchor.top:null);
 }
 function kqStreamBack(){
  return '<button type="button" class="kq-breadcrumb kq-local-back" onclick="kqReturnToStream()">← К занятиям</button>';
@@ -41,7 +52,7 @@ async function kqLoad(){
   kqCatalog=catalog;kqDots();return catalog;
  }catch(e){return null}
 }
-async function kqOpen(id){kqLeave();const epoch=kqViewEpoch;if(gameInvite?.kind==='quiz')gameInvite=null;document.documentElement.setAttribute('data-games-category','quizzes');document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display='none';syncTgBackButton('games');kqSetScreen('list');kqStreamKey=null;kqAttempt=null;kqPanel().hidden=false;kqPanel().innerHTML='<p>Загружаю квизы…</p>';try{const catalog=await kqAPI('');if(!kqCurrent(epoch))return;kqCatalog=catalog;kqDots();if(id){const q=kqCatalog.quizzes.find(q=>q.id===id);if(q){kqIntro(q.id);return}}kqList()}catch(e){if(!kqCurrent(epoch))return;kqPanel().innerHTML=e.message==='Нужна действующая подписка клуба'?kqSubscriptionGate():'<div class="kq-load-error"><h2>Квизы пока не загрузились</h2><p>Попробуй ещё раз или вернись к другим играм.</p><button class="lec-link-btn" onclick="kqOpen('+(id?jsArg(id):'')+')">Повторить загрузку</button><button class="lec-link-btn" onclick="kqHome()">Вернуться к играм</button></div>'}}
+async function kqOpen(id){kqLeave();kqStreamAnchor=null;kqAnchor=null;const epoch=kqViewEpoch;if(gameInvite?.kind==='quiz')gameInvite=null;document.documentElement.setAttribute('data-games-category','quizzes');document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display='none';syncTgBackButton('games');kqSetScreen('list');kqStreamKey=null;kqAttempt=null;kqPanel().hidden=false;kqPanel().innerHTML='<p>Загружаю квизы…</p>';try{const catalog=await kqAPI('');if(!kqCurrent(epoch))return;kqCatalog=catalog;kqDots();if(id){const q=kqCatalog.quizzes.find(q=>q.id===id);if(q){kqIntro(q.id);return}}kqList()}catch(e){if(!kqCurrent(epoch))return;kqPanel().innerHTML=e.message==='Нужна действующая подписка клуба'?kqSubscriptionGate():'<div class="kq-load-error"><h2>Квизы пока не загрузились</h2><p>Попробуй ещё раз или вернись к другим играм.</p><button class="lec-link-btn" onclick="kqOpen('+(id?jsArg(id):'')+')">Повторить загрузку</button><button class="lec-link-btn" onclick="kqHome()">Вернуться к играм</button></div>'}}
 function kqSubscriptionGate(){return `<div class="kq-welcome">
   <section class="kq-preview">
     <div class="kq-preview-lead"><div><span class="kq-eyebrow">Квизы по занятиям</span><h2>Закрепи<br>знания</h2></div>${gameCoverMarkup('','quizzes','kq-preview-art')}</div>
@@ -54,11 +65,15 @@ function kqSubscriptionGate(){return `<div class="kq-welcome">
 </div>`}
 
 function kqList(){
+ const key=kqScreen==='stream'?kqStreamKey:null;
  kqLeave();
- document.documentElement.removeAttribute('data-kq-playing');ggToTop(kqViewEpoch);document.querySelector('.kq-categories').hidden=true;kqSetScreen('list');kqStreamKey=null;
+ document.documentElement.removeAttribute('data-kq-playing');document.querySelector('.kq-categories').hidden=true;kqSetScreen('list');kqStreamKey=null;
  const rows=kqCatalog.quizzes,groups=kqGroups();
- kqPanel().innerHTML='<p class="kq-summary">'+gameProgressSummary(rows)+'</p><div class="kq-stream-list">'+groups.map(group=>'<button class="kq-stream kq-stream-tile" onclick="kqStream('+jsArg(group.key)+')"><img src="'+escapeHtml(group.rows[0].stream_cover||GAME_COVER_DEFAULTS.quizzes)+'" alt="" class="game-category-cover" data-game-cover="quizzes" onerror="gameCoverFallback(this)"><span class="kq-stream-name">'+escapeHtml(group.title)+'</span><span class="kq-stream-stats">'+gameProgressSummary(group.rows)+'</span>'+gameProgressBar(gameProgressStats(group.rows).percent)+'</button>').join('')+'</div>'+(!rows.length?'<p class="kq-summary">Опубликованных квизов пока нет.</p>':kqProgressNote());
+ kqPanel().innerHTML='<p class="kq-summary">'+gameProgressSummary(rows)+'</p><div class="kq-stream-list">'+groups.map(group=>'<button class="kq-stream kq-stream-tile" data-stream-key="'+escapeHtml(group.key)+'" onclick="kqStream('+jsArg(group.key)+')"><img src="'+escapeHtml(group.rows[0].stream_cover||GAME_COVER_DEFAULTS.quizzes)+'" alt="" class="game-category-cover" data-game-cover="quizzes" onerror="gameCoverFallback(this)"><span class="kq-stream-name">'+escapeHtml(group.title)+'</span><span class="kq-stream-stats">'+gameProgressSummary(group.rows,'\n')+'</span>'+gameProgressBar(gameProgressStats(group.rows).percent)+'</button>').join('')+'</div>'+(!rows.length?'<p class="kq-summary">Опубликованных квизов пока нет.</p>':kqProgressNote());
  gameProgressSync();
+ const tile=key!==null&&kqStreamTile(key);
+ if(tile)kqRestoreRow(tile,kqStreamAnchor?.key===key?kqStreamAnchor.top:null);
+ else ggToTop(kqViewEpoch);
 }
 async function kqBuy(){if(kqBusy)return;kqBusy=true;try{const access=await kqAPI('/access/buy',{});points=access.points;renderLevelCard();await kqOpen();showToast('Квизы открыты до конца подписки')}catch(e){showToast(e.message||'Не удалось открыть доступ')}finally{kqBusy=false}}
 function kqCountLabel(n){
@@ -149,7 +164,10 @@ async function kqAnswer(){
   else if(kqCatalog?.quizzes.includes(quiz)){
    // Back has already returned to the list. Update only its progress.
    kqRememberAttempt(quiz,next);
-   if(kqScreen==='stream'&&kqCurrent(kqViewEpoch))kqRefreshLesson(quiz);
+   if(kqCurrent(kqViewEpoch)){
+    if(kqScreen==='stream')kqRefreshLesson(quiz);
+    if(kqScreen==='list')kqRefreshStream(quiz);
+   }
   }
  }catch(e){
   draft.request=null;
@@ -219,7 +237,7 @@ function gameProgressStats(rows){
  const questions=finished.reduce((n,q)=>n+q.result_total,0),correct=finished.reduce((n,q)=>n+q.correct_count,0);
  return {total,done,percent:total?rows.reduce((n,q)=>n+gamePercent(q.progress_percent),0)/total:0,accuracy:questions?Math.round(correct/questions*100):null};
 }
-function gameProgressSummary(rows){const s=gameProgressStats(rows);return 'Пройдено '+s.done+' из '+s.total+(s.accuracy===null?'':' · Верно '+s.accuracy+'%')}
+function gameProgressSummary(rows,separator=' · '){const s=gameProgressStats(rows);return 'Пройдено '+s.done+' из '+s.total+(s.accuracy===null?'':separator+'Верно '+s.accuracy+'%')}
 function godProgress(){
  const done=window.clubGodCompleted===true||(!telegramId&&!!savedQuizResult()?.code);
  return done?100:Math.min(99,quizAnswers.filter(x=>x===0||x===1).length/QUIZ_QUESTIONS.length*100);
@@ -251,6 +269,14 @@ function kqLessonMarkup(q,i){
   const p=gamePercent(q.progress_percent),finished=q.finished===true;
   return '<button data-quiz-id="'+escapeHtml(String(q.id))+'" class="kq-lesson '+(q.new?'kq-new':'')+'" onclick="kqIntro('+jsArg(q.id)+')"><span class="kq-lesson-number '+(finished?'is-complete':'')+'">'+(finished?'✓':String(i+1).padStart(2,'0'))+'</span><span class="kq-lesson-copy"><span class="kq-lesson-title">'+escapeHtml(q.title)+'</span><span class="kq-lesson-status">'+(finished?'Пройдено':p?'Начато · '+Math.round(p)+'%':'Не начато')+' · '+kqCountLabel(q.question_count)+'</span></span>'+(finished&&q.accuracy_percent!==null?'<span class="kq-lesson-score">'+Math.round(q.accuracy_percent)+'%<small>правильно</small></span>':'<span class="kq-stream-arrow" aria-hidden="true">'+(!kqCatalog.access.allowed?KQ_LOCK:'›')+'</span>')+gameProgressBar(p)+'</button>';
 }
+function kqRefreshStream(quiz){
+ const key=quiz.stream_key||'',tile=kqStreamTile(key);
+ if(!tile)return;
+ const rows=kqCatalog.quizzes.filter(q=>(q.stream_key||'')===key);
+ tile.querySelector('.kq-stream-stats').textContent=gameProgressSummary(rows,'\n');
+ tile.querySelector('.game-edge-progress').outerHTML=gameProgressBar(gameProgressStats(rows).percent);
+ kqPanel().querySelector('.kq-summary').textContent=gameProgressSummary(kqCatalog.quizzes);
+}
 function kqRefreshLesson(quiz){
  const group=kqGroups().find(g=>g.key===kqStreamKey);
  const i=group?.rows.indexOf(quiz)??-1;
@@ -263,10 +289,14 @@ function kqRefreshLesson(quiz){
  panel.querySelector('.kq-summary').textContent=gameProgressSummary(group.rows);
 }
 function kqStream(key,returnTo){
+ if(kqScreen==='list'){
+  const tile=kqStreamTile(key);
+  kqStreamAnchor=tile?{key,top:tile.getBoundingClientRect().top}:null;
+ }
  kqLeave();
  const group=kqGroups().find(g=>g.key===key);if(!group){kqList();return}
  kqStreamKey=key;kqSetScreen('stream');document.documentElement.removeAttribute('data-kq-playing');if(!returnTo)ggToTop(kqViewEpoch);
- kqPanel().innerHTML='<button class="kq-breadcrumb" onclick="kqList()">← Все потоки</button><h2 class="kq-section-title">'+escapeHtml(group.title)+'</h2><p class="kq-summary">'+gameProgressSummary(group.rows)+'</p>'+kqAccessGate()+'<div class="kq-lessons">'+group.rows.map(kqLessonMarkup).join('')+'</div>'+kqProgressNote();
+ kqPanel().innerHTML='<button class="kq-breadcrumb kq-local-back" onclick="kqList()">← Все потоки</button><h2 class="kq-section-title">'+escapeHtml(group.title)+'</h2><p class="kq-summary">'+gameProgressSummary(group.rows)+'</p>'+kqAccessGate()+'<div class="kq-lessons">'+group.rows.map(kqLessonMarkup).join('')+'</div>'+kqProgressNote();
  syncTgBackButton('games');
  if(returnTo)kqRestoreLesson(returnTo);
 }
