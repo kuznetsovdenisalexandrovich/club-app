@@ -1,0 +1,80 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const source=require('fs').readFileSync(require('path').join(__dirname,'../index.html'),'utf8');
+function slice(start,end){
+  const i=source.indexOf(start),j=source.indexOf(end,i);
+  assert(i>=0&&j>i);
+  return source.slice(i,j);
+}
+function app(){
+  const card={style:{},classList:{add(){}},childElementCount:0};
+  const header={style:{},classList:{add(){}}};
+  const button={disabled:false},reply={remove(){card.innerHTML=''}};
+  const c={URL,API_URL:'https://test',telegramId:123,isMember:true,
+    qaVkId:()=>'',liteRemindDue:()=>false,hasVisibleText:Boolean,t:()=>'',DEEPLINKS:{profile:{}},
+    document:{getElementById:id=>({'news-card':card,'news-header':header,'sup-reply-42':reply})[id],
+      querySelector:()=>button,addEventListener(){}},
+    card,header,button,apiRequest:async path=>path.includes('/support/my')?[{id:42,reply:'Личный ответ',replied_at:'1'}]:{}};
+  vm.createContext(c);
+  vm.runInContext(slice('function escapeHtml(s){','\n}')+'\n}'+slice('let supportReplies =','function notificationSaveMessage'),c);
+  return c;
+}
+test('reply links retain query strings and balanced parentheses and escape markup once',()=>{
+  const c=app();
+  const out=c.supportLinkify('<b>текст</b> (https://example.test/a(1)?v=2&key=3).');
+  assert.match(out,/&lt;b&gt;текст&lt;\/b&gt;/);
+  assert(out.includes('href="https://example.test/a(1)?v=2&amp;key=3"'));
+  assert(out.endsWith('</a>).'));
+  assert(!out.includes('onclick'));
+  assert.equal(c.supportRoute('https://t.me/other_bot/app?startapp=games'),'');
+  assert.equal(c.supportRoute('https://t.me/youselllikeagod_bot/app?x=3&startapp=games'),'games');
+  assert.equal(c.supportRoute('https://t.me/youselllikeagod_bot/app?startapp=profile'),'profile');
+});
+test('failed read can be retried, double click sends once, a late snapshot cannot revive a read reply',async()=>{
+  const c=app();
+  await c.loadNews();
+  await c.markSupportReplySeen(42);
+  assert.match(c.card.innerHTML,/Личный ответ/);
+  assert(!c.button.disabled);
+  let deliver,posts=0;
+  c.apiRequest=async path=>{
+    if(path.includes('/support/my'))return new Promise(resolve=>deliver=resolve);
+    if(path.endsWith('/seen')){posts++;return {status:'ok'}}
+    return {};
+  };
+  const inflight=c.loadNews();
+  await Promise.all([c.markSupportReplySeen(42),c.markSupportReplySeen(42)]);
+  deliver([{id:42,reply:'Личный ответ',replied_at:'1'}]);
+  await inflight;
+  assert.equal(posts,1);
+  assert.equal(c.card.style.display,'none');
+  assert.equal(c.header.style.display,'none');
+  const next=c.loadNews();
+  deliver([{id:42,reply:'Новый ответ',replied_at:'2'}]);
+  await next;
+  assert.match(c.card.innerHTML,/Новый ответ/);
+  c.telegramId=null;
+  await c.loadNews();
+  assert.equal(c.card.innerHTML,'');
+});
+test('restoring web identity during guest portal load fetches personal news without duplicating portal jobs',async()=>{
+  const c=app();
+  c.telegramId=null;
+  let finish,starts=0;
+  const reads=[],request=c.apiRequest;
+  c.apiRequest=async path=>{reads.push(path);return request(path)};
+  c.startLiveWatch=()=>starts++;
+  c.loadContinueWidget=()=>new Promise(resolve=>finish=resolve);
+  for(const name of ['loadWidgetMonth','loadRaffle','loadSavedSlugs','loadCards','loadDigestBlock','loadStories'])c[name]=()=>{};
+  vm.runInContext(slice('let portalDataPending=','// Populate the real app'),c);
+  const first=c.loadPortalData();
+  c.telegramId=123;
+  assert.equal(c.loadPortalData(),first);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(c.card.innerHTML,/Личный ответ/);
+  assert.equal(starts,1);
+  assert.equal(reads.filter(r=>r.endsWith('/news/latest')).length,1);
+  assert.equal(reads.filter(r=>r.endsWith('/news/urgent')).length,1);
+  finish();await first;
+});

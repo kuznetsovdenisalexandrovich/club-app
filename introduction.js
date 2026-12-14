@@ -119,8 +119,9 @@ window.ClubIntroduction = (function(){
       if(elapsed>=60){mark('audio_60',origin,id);ctl.abort();}
     },{signal:ctl.signal});
   }
-  function supportBack(){
+  function supportBack(navigate=false){
     const prev=supportReturn;supportReturn=null;
+    if(navigate)return;
     if(!prev||prev.owner!==viewer||!active()||viewer!==telegramId)return;
     if(prev.sent){draft='';if(fromList)steps();return;}
     const field=document.getElementById('ci-question'), sheet=document.querySelector('.ci-sheet');
