@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: flow-v888-03 -->
+<!-- FILE_VERSION: flow-v889-04 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v888';
+window.CLUB_BUILD_ID = 'app-v889';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13621,9 +13621,10 @@ html[data-theme]:not([data-gg="1"]):not(:has(:where(#view-games).active)) body:h
 
   <div class="gg-overlay" id="gg-m-fail" onclick="if(event.target===this)ggClose('gg-m-fail')">
     <div class="gg-modal">
-      <div class="gg-modal-h" data-text="games.fail_h">Клиент задумался слишком надолго</div>
-      <div class="gg-modal-p" id="gg-fail-p" data-text="games.fail_p">Ход не дошёл. Отправь ещё раз — счёт и история сохранены.</div>
-      <button class="gg-btn gg-btn-primary gg-btn-md" onclick="ggClose('gg-m-fail')" data-text="games.fail_retry">Повторить ход</button>
+      <button type="button" class="gg-modal-close" aria-label="Закрыть" onclick="ggClose('gg-m-fail')">×</button>
+      <div class="gg-modal-h" data-text="games.fail_h">Ответ пока не получен</div>
+      <div class="gg-modal-p" id="gg-fail-p" data-text="games.fail_p">Текст сохранён. Перед повтором проверим, дошёл ли ход.</div>
+      <button class="gg-btn gg-btn-primary gg-btn-md" type="button" onclick="ggRetryTurn()" data-text="games.fail_retry">Повторить ход</button>
     </div>
   </div>
 
@@ -15865,13 +15866,13 @@ body.fo-on #fo-bar{display:block}
              var(--gg-edge-conic-b) border-box}
 #gg-pops .gg-overlay{background:rgba(16,20,40,.55)}
 #gg-m-quit .gg-modal-h,#gg-m-resume .gg-modal-h{padding-right:0}
-#gg-pops :is(#gg-m-resume,#gg-m-quit,#gg-m-rules) .gg-btn-primary{
+#gg-pops :is(#gg-m-resume,#gg-m-quit,#gg-m-rules,#gg-m-fail) .gg-btn-primary{
   color:var(--gg-ink);background:var(--gg-pill);border:1px solid var(--warm);box-shadow:0 4px 16px rgba(245,99,49,.16)}
 #gg-pops #gg-m-resume .gg-btn-primary{margin-bottom:16px!important}
-#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules) button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules,#gg-m-fail) button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 #gg-pops #gg-m-quit .gg-btn-row{gap:16px}
-#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules) .gg-modal{overflow-wrap:anywhere}
-#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules) .gg-btn{height:auto;min-height:44px;white-space:normal}
+#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules,#gg-m-fail) .gg-modal{overflow-wrap:anywhere}
+#gg-pops :is(#gg-m-quit,#gg-m-resume,#gg-m-rules,#gg-m-fail) .gg-btn{height:auto;min-height:44px;white-space:normal}
 
 /* Плашка замка больше не используется в ленте — оставлена для попапов */
 #gg-root .gg-lockednote{align-self:stretch;max-width:none}
@@ -25474,8 +25475,8 @@ const APP_TEXTS = {
   'games.quit_p': { c:'Игры', l:'Текст выхода', w:'Попап', i:false, t:'Сможешь продолжить партию позже с главной.' },
   'games.quit_stay': { c:'Игры', l:'Кнопка «остаться»', w:'Попап', i:false, t:'Играю дальше' },
   'games.quit_go': { c:'Игры', l:'Кнопка «выйти»', w:'Попап', i:false, t:'Выйти' },
-  'games.fail_h': { c:'Игры', l:'Заголовок ошибки хода', w:'Попап', i:false, t:'Клиент задумался слишком надолго' },
-  'games.fail_p': { c:'Игры', l:'Текст ошибки хода', w:'Попап', i:false, t:'Ход не дошёл. Отправь ещё раз — счёт и история сохранены.' },
+  'games.fail_h': { c:'Игры', l:'Заголовок ошибки хода', w:'Попап', i:false, t:'Ответ пока не получен' },
+  'games.fail_p': { c:'Игры', l:'Текст ошибки хода', w:'Попап', i:false, t:'Текст сохранён. Перед повтором проверим, дошёл ли ход.' },
   'games.fail_retry': { c:'Игры', l:'Кнопка повтора хода', w:'Попап', i:false, t:'Повторить ход' },
   'games.win': { c:'Игры', l:'Победа', w:'Финал партии', i:false, t:'Клиент купил' },
   'games.win_perfect': { c:'Игры', l:'Победа на сто', w:'Финал партии', i:false, t:'Безупречно' },
@@ -50575,13 +50576,6 @@ function ggResumeNo(){
 async function ggStart(key){
   if(key==='ignore'){ClubIgnoreGame.open();return;}
   window.ClubIgnoreGame?.dispose();
-  /* Первая партия — один раз объясняем, кто такой арбитр.
-     ⚠️ ЦЕЛИМСЯ В НИЗ ЛЕНТЫ, А НЕ В ПЛАШКУ АРБИТРА. Подсказка встаёт ПОД
-     целью, а под плашкой арбитра сразу же разворачивается карточка «что от
-     тебя нужно» — мелкое окошко наплывало на большое (поймал Denis). Низ
-     ленты — единственное место, где заведомо пусто. Ждём дольше: к этому
-     моменту карточка и первая реплика клиента уже на экране */
-  showOnbTip('onb.tip_arbiter', '#gg-feed > *:last-child', 2600);
   if (ggBusy) return;
   const epoch=ggViewEpoch;
   ggBusy = true;
@@ -50691,7 +50685,11 @@ function ggFirstMoveHint(key){
   const h = document.createElement('div'); h.className = 'gg-hint-h';
   h.textContent = t('games.first_h') || 'Что от тебя нужно';
   const b = document.createElement('div'); b.className = 'gg-hint-t';
-  b.textContent = body;
+  // The old delayed tooltip covered Send after the conversation scrolled.
+  const tipKey='onb.tip_arbiter';
+  const tip=!onbActive&&!onbTipSeen(tipKey) ? t(tipKey) : '';
+  b.textContent = tip ? body+' '+tip : body;
+  if(tip){try{localStorage.setItem('club_app_tip_'+tipKey,'1');}catch(e){}}
   card.appendChild(h); card.appendChild(b);
   if (ex){
     const e = document.createElement('div'); e.className = 'gg-hint-ex';
@@ -50844,23 +50842,60 @@ function ggConfused(d){
    вместе. Поэтому «печатает» гаснет один раз, и всё появляется разом — двух
    моментов появления быть не должно */
 async function ggSend(){
+  return ggSubmitTurn(false);
+}
+
+function ggRetryTurn(){
+  if(!ggS?.failedTurn || ggBusy)return;
+  ggClose('gg-m-fail');
+  return ggSubmitTurn(true);
+}
+
+async function ggSubmitTurn(retry){
   if (!ggS || ggBusy || ggPendingTurnSession===ggS.session_id) return;
   const inp = document.getElementById('gg-input');
-  const text = (inp.value || '').trim();
+  const failed = ggS.failedTurn;
+  const text = retry ? failed.text : (inp.value || '').trim();
   if (!text) return;
 
   const epoch=ggViewEpoch;
+  const session=ggS;
   const sendingSession=ggS.session_id;
+  const current=()=>ggCurrent(epoch)&&ggS===session;
+  const showFailure=(detail)=>{
+    if(!current())return;
+    const p=document.getElementById('gg-fail-p');
+    p.textContent=typeof detail==='string' && detail.trim() ? detail : t('games.fail_p');
+    inp.blur();
+    ggPop('gg-m-fail');
+  };
   ggPendingTurnSession=sendingSession;
   ggBusy = true;
   document.getElementById('gg-send').disabled = true;
-  ggMsg(text, true);
-  inp.value = '';
-  ggInputChanged(inp);
-  ggTyping(true);
-  ggScrollDown();
-
+  let bubble;
   try {
+    if(failed){
+      // A late reply may have reached the server since the failure panel opened.
+      ggTyping(true);
+      const state=await ggRecoverTurn(failed.text,true);
+      if(!current())return;
+      ggTyping(false);
+      if(state===true){
+        session.failedTurn=null;
+        if(inp.value.trim()===failed.text){inp.value='';ggInputChanged(inp);}
+        return;
+      }
+      if(state!=='unplayed'){showFailure();return;}
+      if(!retry && inp.value.trim()!==text)return;
+    }
+    session.failedTurn=null;
+    bubble=ggMsg(text, true);
+    if(!retry || inp.value.trim()===text){
+      inp.value = '';
+      ggInputChanged(inp);
+    }
+    ggTyping(true);
+    ggScrollDown();
     /* ⚠️ ОЖИДАНИЕ ОГРАНИЧЕНО. Сервер ждёт модель до 45 с (GAMES_LLM_TIMEOUT);
        без своего предела «думаю» висело бы, пока не оборвёт браузер */
     const r = await ggFetch(API_URL + '/games/session/turn', {
@@ -50868,18 +50903,10 @@ async function ggSend(){
       body: JSON.stringify({ session_id: ggS.session_id, text: text })
     }, 60000);
     const d = await r.json().catch(function(){ return {}; });
-    if(!ggCurrent(epoch))return;
+    if(!current())return;
     ggTyping(false);
-    if (!r.ok){
-      /* 404 «партия не найдена» посреди игры почти всегда значит, что она
-         УЖЕ закончилась (прошлый ход дошёл, ответ — нет). Спрашиваем сервер,
-         а не показываем поломку */
-      if (r.status === 404 && await ggRecoverTurn(text)) return;
-      if(!ggCurrent(epoch))return;
-      const p = document.getElementById('gg-fail-p');
-      if (p && d.detail) p.textContent = d.detail;
-      ggPop('gg-m-fail');
-      return;
+    if(!r.ok || !d || (d.kind!=='garbage' && (d.kind!=='turn'||d.turn_no!==session.turn_no+1))){
+      throw Object.assign(new Error('Unconfirmed game turn'),{detail:r.status===429?d?.detail:null});
     }
     /* ⚠️ МУСОР СЕРВЕР ОТБИВАЕТ БЕЗ ВЫЗОВА МОДЕЛИ: ход не засчитан, шкала
        стоит, номер хода не растёт. Проверено по коду движка — поле там
@@ -50917,14 +50944,13 @@ async function ggSend(){
       ggRescueFinal();
     }
   } catch(e){
-    if(!ggCurrent(epoch))return;
+    if(!current())return;
     ggTyping(false);
-    /* ⚠️ ОБРЫВ СВЯЗИ ≠ ПОЛОМКА (02.09.2026). Ход мог дойти до сервера, а ответ
-       — нет. Раньше здесь сразу показывался попап неудачи; человек жал ещё
-       раз, сервер отвечал «партия не найдена», и это выглядело как «ходы
-       кончились, финала нет». Теперь сперва спрашиваем, что сервер знает о
-       партии, и достаём оттуда ответ на этот самый ход */
-    if (!(await ggRecoverTurn(text))&&ggCurrent(epoch)) ggPop('gg-m-fail');
+    if(await ggRecoverTurn(text)===true || !current())return;
+    bubble?.remove();
+    session.failedTurn={text};
+    if(!inp.value.trim()){inp.value=text;ggInputChanged(inp);}
+    showFailure(e.detail);
   } finally {
     if(ggPendingTurnSession===sendingSession)ggPendingTurnSession=null;
     if(epoch===ggViewEpoch){
@@ -50953,29 +50979,38 @@ async function ggFetch(url, options, timeoutMs){
 
 /* После сбоя: спрашиваем сервер о партии. Партия закрыта — показываем финал.
    Наш ход там есть — дорисовываем ответ клиента, как будто сбоя не было.
-   Ничего из этого — возвращаем false, и вызывающий покажет обычную неудачу */
-async function ggRecoverTurn(sentText){
+   Повтор разрешён только при подтверждённом прежнем номере хода. */
+async function ggRecoverTurn(sentText,restoreBubble=false){
   if (!ggS || !ggS.session_id) return false;
-  const epoch=ggViewEpoch;
+  const epoch=ggViewEpoch,session=ggS;
   try {
-    const r = await ggFetch(API_URL + '/games/session/' + encodeURIComponent(ggS.session_id), {}, 15000);
+    const r = await ggFetch(API_URL + '/games/session/' + encodeURIComponent(session.session_id), {}, 15000);
     if (!r.ok) return false;
-    const d = await r.json().catch(function(){ return {}; });
-    if(!ggCurrent(epoch))return;
-    if (!d) return false;
+    const d = await r.json();
+    if(!ggCurrent(epoch)||ggS!==session||d?.session_id!==session.session_id)return false;
     if (d.final){
       ggTyping(false);
-      setTimeout(function(){ if(ggCurrent(epoch))ggFinal(d.final); }, 1200);
+      setTimeout(function(){ if(ggCurrent(epoch)&&ggS===session)ggFinal(d.final); }, 1200);
       return true;
     }
-    const turns = Array.isArray(d.turns) ? d.turns : [];
-    const last = turns.length ? turns[turns.length - 1] : null;
-    if (last && String(last.player || '').trim() === String(sentText || '').trim()){
+    if(d.status!=='live'||!Array.isArray(d.turns))return false;
+    if(d.turn_no!==d.turns.length)return false;
+    if(d.turn_no===session.turn_no)return 'unplayed';
+    const last=d.turns[d.turns.length-1];
+    if(d.turn_no===session.turn_no+1 && last && String(last.player||'').trim()===Array.from(sentText).slice(0,600).join('').trim()){
+      if(restoreBubble)ggMsg(sentText,true);
       if (last.client) ggMsg(last.client, false);
       if (typeof d.score === 'number'){ ggS.score = d.score; ggScale(d.score); }
-      ggS.turn_no = d.turn_no || ggS.turn_no;
+      ggS.turn_no = d.turn_no;
       ggTurnLabel();
       ggScrollDown();
+      return true;
+    }
+    if(d.turn_no>session.turn_no){
+      // Another device advanced the conversation. Restore it without sending a stale reply.
+      const input=document.getElementById('gg-input');
+      if(!input.value.trim())input.value=sentText;
+      ggResume(session,d);
       return true;
     }
   } catch(e){
@@ -55096,10 +55131,12 @@ html[data-gg-keyboard] #gg-root #gg-play-title{display:none}
 html[data-gg-keyboard] #gg-root #gg-play-turn{grid-column:-2}
 html[data-gg-keyboard] #gg-root #gg-play-wrap .gg-topbar{padding-block:0}
 html[data-gg-play] #gg-root .gg-composer{gap:14px}
-#gg-pops :is(#gg-m-rules,#gg-m-quit,#gg-m-resume){
+#gg-pops :is(#gg-m-rules,#gg-m-quit,#gg-m-resume,#gg-m-fail){
   padding-top:max(18px,calc(var(--safe-top,0px) + 10px));
   padding-bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)))}
-#gg-pops :is(#gg-m-rules,#gg-m-quit,#gg-m-resume) .gg-modal{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+#gg-pops :is(#gg-m-rules,#gg-m-quit,#gg-m-resume,#gg-m-fail) .gg-modal{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+#gg-pops #gg-m-fail .gg-modal-h{margin:2px 46px 16px;padding:0;min-height:36px;display:grid;align-items:center}
+html[data-tg-native-back] #gg-pops #gg-m-fail .gg-modal-h{margin-inline:0;min-height:0}
 #gg-pops #gg-m-rules .gg-modal-h{padding-right:46px}
 html[data-tg-native-back] #gg-pops #gg-m-rules .gg-modal-h{padding-right:0}
 html[data-gg-play][data-theme=light] body::before,html[data-gg-play][data-theme=light] body::after{display:none}
