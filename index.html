@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v901 -->
+<!-- FILE_VERSION: index-v902 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v901';
+window.CLUB_BUILD_ID = 'app-v902';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -9061,10 +9061,21 @@ html[data-tg-native-back] #quiz-overlay .quiz-question-footer button{display:non
    тексту, а сжимается полоса — ей есть куда, она декоративная.
    ⚠️ Полосе оставлен минимум 34px: без него на длинных парах она схлопнулась
    бы в точку и ось перестала бы читаться как шкала. */
-.quiz-axes{gap:9px;margin:16px 0 18px}
+.quiz-axes{gap:14px;margin:22px 0 26px}
+.quiz-axes .quiz-axis .quiz-axis-side.on,.quiz-axes .quiz-axis .qr-axis-pct{color:#ffb47c}
+html[data-theme="light"] #quiz-overlay:not([data-look]) .quiz-axes .quiz-axis :is(.quiz-axis-side.on,.qr-axis-pct),
+#quiz-overlay[data-look="light"] .quiz-axes .quiz-axis :is(.quiz-axis-side.on,.qr-axis-pct){color:#953d12}
+@supports (grid-template-columns: subgrid){
+ #quiz-inner>.quiz-axes{display:grid;grid-template-columns:max-content minmax(34px,1fr) max-content;column-gap:15px}
+ #quiz-inner>.quiz-axes>.quiz-axis{grid-column:1/-1;grid-template-columns:subgrid}
+}
+.quiz-axes .quiz-axis .qr-axis-pct{font-size:12px;margin-left:10px}
+.quiz-axis[data-winner=left] .direction-only{background:linear-gradient(90deg,#ff953b,transparent)}
+.quiz-axis[data-winner=right] .direction-only{background:linear-gradient(270deg,#ff953b,transparent)}
+.quiz-axes .direction-only::before{display:none}
 .quiz-axes .quiz-axis{display:grid;
   grid-template-columns:max-content minmax(34px,1fr) max-content;
-  align-items:center;gap:8px;font-size:11px}
+  align-items:center;gap:15px;font-size:13px}
 .quiz-axes .quiz-axis-side{width:auto;white-space:nowrap}
 /* ⚠️⚠️ ШКАЛА С БЕГУНКОМ, А НЕ ЗАЛИВКА ([stated] Denis: «стата ведёт себя
    неправильно»). Полоса во всю ширину читается как «выполнено на 100%», и при
@@ -22570,14 +22581,7 @@ async function loadProfileData() {
     // Результат теста архетипов пришёл с другого устройства/браузера, а тут его
     // ещё нет локально — подтягиваем, чтобы "Кто ты из боженек продаж" открывался
     // сразу с результатом, а не заново с первого вопроса
-    if (u.quiz_code && QUIZ_RESULTS[u.quiz_code] && !savedQuizResult()){
-      try {
-        localStorage.setItem(quizStorageKey(), JSON.stringify({
-          code: u.quiz_code, secondCode: u.quiz_second_code || '',
-          axes: [], at: u.quiz_completed_at ? Date.parse(u.quiz_completed_at) : Date.now(),
-        }));
-      } catch(e){}
-    }
+    restoreQuizProfile(u);
     try { applyGodSign(); } catch(e){}
     const prevRewardLevel = rewardLevel;
     rewardLevel = u.reward_level || 3;
@@ -48495,7 +48499,10 @@ function applyGodSign(){
 }
 
 function savedQuizResult(){
-  try { return JSON.parse(localStorage.getItem(quizStorageKey()) || 'null'); }
+  try {
+    const saved=JSON.parse(localStorage.getItem(quizStorageKey()) || 'null');
+    return saved?.owner&&String(saved.owner)!==String(telegramId)?null:saved;
+  }
   catch(e){ return null; }
 }
 
@@ -48627,7 +48634,7 @@ function finishQuiz(){
   window.quizSavePending=Promise.resolve();
   const score = quizScore(quizAnswers);
   quizResult = { code: score.code, secondCode: score.secondCode,
-                 axes: score.axes, at: Date.now() };
+                 axes: score.axes, owner:telegramId||null, at: Date.now() };
   try { localStorage.setItem(quizStorageKey(), JSON.stringify(quizResult)); } catch(e){}
   try { applyGodSign(); } catch(e){}
   track('quiz_done', score.code);
@@ -48639,7 +48646,7 @@ function finishQuiz(){
     window.quizSavePending=fetch(`${API_URL}/users/quiz-result`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: telegramId, code: score.code, second_code: score.secondCode })
+      body: JSON.stringify({ telegram_id: telegramId, code: score.code, second_code: score.secondCode, axis_votes: score.axes.map(a=>Math.round(a.share*3)) })
     }).then(r=>{if(!r.ok)throw Error('quiz_save');});
     window.quizSavePending.catch(()=>{});
   }
@@ -48845,6 +48852,40 @@ function quizHasCloseAxis(r){
   return axes.some(function(a){ return (a.share || 0) < 0.99; });
 }
 
+function quizVotesAxes(code,votes){
+  if(!Array.isArray(votes)||votes.length!==QUIZ_AXES.length||!votes.every(n=>n===2||n===3))return [];
+  return QUIZ_AXES.map((a,i)=>({key:a.key,leftName:a.leftName,rightName:a.rightName,leftWins:code[i]===a.left,share:votes[i]/3}));
+}
+function restoreQuizProfile(u){
+  if(!QUIZ_RESULTS[u.quiz_code])return;
+  const code=u.quiz_code,second=u.quiz_second_code||'',stored=u.ui_prefs?.quiz_axes_v1;
+  const saved=savedQuizResult();
+  const same=saved?.code===code&&saved.secondCode===second;
+  const axes=stored?.code===code&&stored.second===second?quizVotesAxes(code,stored.votes):[];
+  // A legacy profile has no counts. Keep an existing local breakdown.
+  if(same&&!axes.length)return;
+  if(saved&&saved.at===quizResult?.at&&saved.axes?.length===4)return;
+  if(same&&Array.isArray(saved.axes)&&saved.axes.length===4&&saved.axes.every((a,i)=>a?.share===axes[i].share))return;
+  const data={code,secondCode:second,axes,owner:telegramId||null,at:u.quiz_completed_at?Date.parse(u.quiz_completed_at):Date.now()};
+  try{localStorage.setItem(quizStorageKey(),JSON.stringify(data))}catch(e){}
+}
+function quizAxesHtml(result){
+  const axes=QUIZ_AXES.map((a,i)=>{
+    const left=result.code[i]===a.left;
+    const value=result.axes?.find?.(item=>item?.key===a.key&&item.leftWins===left)?.share;
+    const exact=Number.isFinite(value)&&value>=.5&&value<=1;
+    const num=exact?'<span class="qr-axis-pct">'+Math.round(value*100)+'%</span>':'';
+    const side=left?'left':'right';
+    // The marker travels from the middle towards the winning trait.
+    const marker=exact?'<span class="quiz-axis-fill" style="'+(left?'right':'left')+':50%;width:'+((value-.5)*100)+'%"></span>':'';
+    return '<div class="quiz-axis" data-winner="'+side+'">'
+      +'<span class="quiz-axis-side'+(left?' on':'')+'">'+escapeHtml(a.leftName)+(left?num:'')+'</span>'
+      +'<span class="quiz-axis-bar'+(exact?'':' direction-only')+'" aria-hidden="true">'+marker+'</span>'
+      +'<span class="quiz-axis-side right'+(left?'':' on')+'">'+escapeHtml(a.rightName)+(left?'':num)+'</span></div>';
+  }).join('');
+  return '<div class="quiz-axes">'+axes+'</div>';
+}
+
 function renderQuizResult(){
   if(window.QuizRecommendations?.isOpen())return;
   quizPauseFilm();
@@ -48863,23 +48904,7 @@ function renderQuizResult(){
   const gift = quizGiftOf(r.code);
   qzSetLook(gift);
 
-  // Полосы по осям: человек видит, ИЗ ЧЕГО получился его результат.
-  // Именно это отличает объяснимый тест от жребия. Процент печатаем у той
-  // стороны, что победила, — он и есть ответ на «насколько во мне этого»
-  const axesHtml = (r.axes || []).map(function(a){
-    const pct = Math.round((a.share || 0) * 100);
-    const fill = a.leftWins
-      ? '<div class="quiz-axis-fill" style="left:0;width:' + pct + '%"></div>'
-      : '<div class="quiz-axis-fill" style="right:0;width:' + pct + '%"></div>';
-    const num = '<span class="qr-axis-pct">' + pct + '%</span>';
-    return '<div class="quiz-axis">'
-      + '<span class="quiz-axis-side' + (a.leftWins ? ' on' : '') + '">'
-        + escapeHtml(a.leftName) + (a.leftWins ? num : '') + '</span>'
-      + '<span class="quiz-axis-bar">' + fill + '</span>'
-      + '<span class="quiz-axis-side right' + (a.leftWins ? '' : ' on') + '">'
-        + escapeHtml(a.rightName) + (a.leftWins ? '' : num) + '</span>'
-      + '</div>';
-  }).join('');
+  const axesHtml=quizAxesHtml(r);
 
   // Теневая карточка второй натуры. Без арта показываем имя — два одинаковых
   // ромба-заглушки читались бы как ошибка вёрстки
@@ -48924,12 +48949,11 @@ function renderQuizResult(){
       + '</div>'
     + '<div class="quiz-text">' + escapeHtml(me.text) + '</div>'
     + '<div class="quiz-quote">' + escapeHtml(me.quote) + '</div>'
+    + (withLesson ? axesHtml : '')
     + (withLesson ? '<button class="learning-primary" data-quiz-shadow onclick="openQuizShadow()">Узнать теневую сторону</button>' : quizAdviceHtml(r.code))
-    + (withLesson ? '<button class="learning-quiet" id="quiz-img-btn" onclick="shareQuizImage()">' + escapeHtml(t('share.quiz')) + '</button><details class="quiz-details"><summary>Подробнее о результате</summary>' : '')
-    + '<div class="quiz-axes">' + axesHtml + '</div>'
-    + (withLesson ? '' : allyHtml)
+    + (withLesson ? '<button class="learning-quiet" id="quiz-img-btn" onclick="shareQuizImage()">' + escapeHtml(t('share.quiz')) + '</button>' : '')
+    + (withLesson ? '' : axesHtml + allyHtml)
     + godLink
-    + (withLesson ? '</details>' : '')
     + '<div class="qr-actions">'
       + (isMember || withLesson ? '' : '<button class="learning-primary" onclick="openQuizFullAccess()">Получить полный доступ</button>')
       + '<div class="qr-tertiary">'
