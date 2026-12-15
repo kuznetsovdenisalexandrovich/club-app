@@ -46,6 +46,8 @@ test('failed read leaves no old source or bogus progress and retry uses saved ti
  assert.equal(audio.src,'');assert(audio.paused);assert.equal(c.plEl('mp-sub').textContent,'Повторить загрузку');
  c.plLoadCurrent(true);pending[1]('new');await Promise.resolve();events[0]();
  assert.equal(audio.currentTime,4);assert.deepEqual(saved,[]);
+ assert.equal(c.plEl('mp-sub').textContent,'');
+ assert.equal(c.plEl('fp-sub').textContent,'Test · 1/1');
 });
 test('a late access gate after closing the player cannot open checkout',async()=>{
  const {c,audio,pending}=player();let opened=false;c.plClose=()=>{};c.openPaywall=()=>{opened=true};
