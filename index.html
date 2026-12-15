@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v922 -->
+<!-- FILE_VERSION: index-v923 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v922';
+window.CLUB_BUILD_ID = 'app-v923';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -15016,11 +15016,15 @@ html:not([data-gg],[data-audio-dock]) #mini-player .mp-btn.big{width:46px;height
 #fp-sub:has(.pl-retry){margin-top:8px;white-space:normal;overflow:visible}
 html:not([data-gg]) #mini-player button:focus-visible{outline-offset:-2px}
 html:not([data-gg],[data-audio-dock]) #mini-player #mp-title:focus-visible{outline-offset:0;border-radius:4px}
+#player-video-overlay{padding:max(16px,calc(var(--safe-top,0px) + 10px),env(safe-area-inset-top)) 16px max(16px,calc(env(safe-area-inset-bottom) + 10px))}
+#player-video-overlay .center-modal{max-height:100%;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:18px}
 #player-video-links{display:grid;gap:14px}
+#player-video-overlay #player-video-links .lec-link-btn{color:var(--text);line-height:1.35;white-space:normal}
+#player-video-overlay button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 #player-video-links .lec-link-btn{margin:0;min-height:44px;font-size:14px}
 #player-video-overlay .center-modal-header .icon-btn{flex:none}
-:is(#player-video-links .lec-link-btn,#mp-sub .pl-retry,#fp-sub .pl-retry,#mini-player .pl-preview-note,#fp-sheet .pl-preview-note){color:#963e13}
-[data-theme="dark"] :is(#player-video-links .lec-link-btn,#mp-sub .pl-retry,#fp-sub .pl-retry,#mini-player .pl-preview-note,#fp-sheet .pl-preview-note){color:#ffb47c}
+:is(#mp-sub .pl-retry,#fp-sub .pl-retry,#mini-player .pl-preview-note,#fp-sheet .pl-preview-note){color:#963e13}
+[data-theme="dark"] :is(#mp-sub .pl-retry,#fp-sub .pl-retry,#mini-player .pl-preview-note,#fp-sheet .pl-preview-note){color:#ffb47c}
 #mp-preview-note,#fp-preview-note{background:none;border:0;font-family:inherit;width:100%;padding:0 6px}
 #fp-preview-note{margin-top:10px}
 #fp-sheet .fp-head .icon-btn{min-width:40px;min-height:40px}
@@ -20822,6 +20826,8 @@ function switchView(name, preserveGame) {
   const tabEl = document.getElementById('tab-' + (MAG_VIEWS[name] || name));
   if (tabEl) tabEl.classList.add('active');
   if (name === 'library' && !allLectures.length) openLibraryFirstTime();
+  // A pre-login button can survive the transition to a signed-in web session.
+  if (name === 'library' && telegramId && planRouteOwner !== telegramId) renderPersonalPlanBody();
   if (name === 'library') { renderFreeDemo(); if (!document.getElementById('streams-row')?.dataset.loadedOnce) loadStreams(); }   // v388: участником мог стать между заходами
   if (name === 'portal') { if(filmBrowseDeferred())loadFilmBrowseData();else loadPortalData(); }
   if (name === 'cards') {
@@ -24477,11 +24483,7 @@ async function homeLoadMovedData(tries){
     // loadLibrary сама тянет справочник проблем и ответы анкеты и сама
     // дорисовывает блок. Если библиотека уже загружена — тянем только план
     if (typeof allLectures !== 'undefined' && !allLectures.length) jobs.push(loadLibrary());
-    else jobs.push(loadPlanProblems(), loadPlanAnswers().then(function(){
-      // ⚠️ ТОЛЬКО ПОСЛЕ ОТВЕТОВ: серверу нужны уровень, глубина и темы, иначе
-      // он не поймёт, какой плейлист подходит
-      return Promise.all([loadPlaylistHead(planAnswers), loadPlanSeed()]);
-    }));
+    else jobs.push(loadPlanRoute());
     await Promise.all(jobs);
     renderPersonalPlanBody();
     renderPersonalPlanSection();
@@ -33933,6 +33935,32 @@ function lectureListSignature(arr){
 }
 let libSignature = '';
 
+// A web session can render guest lectures before the member's route arrives.
+// Share the member request between the home and library, without delaying lectures.
+let planRouteFlight = null;
+let planRouteOwner;
+function loadPlanRoute(){
+  const owner = telegramId;
+  if (planRouteFlight && planRouteFlight.owner === owner) return planRouteFlight.promise;
+  if (planRouteOwner !== owner) {
+    planSeedStops = [];
+    planPlaylistHead = [];
+  }
+  const flight = {owner};
+  planRouteFlight = flight;
+  flight.promise = Promise.allSettled([loadPlanProblems(), loadPlanAnswers().then(()=>{
+    if (owner === telegramId) return Promise.all([loadPlaylistHead(planAnswers), loadPlanSeed()]);
+  })]).finally(()=>{
+    if (planRouteFlight !== flight) return;
+    planRouteFlight = null;
+    if (owner === telegramId) planRouteOwner = owner;
+  });
+  return flight.promise;
+}
+function planRoutePending(){
+  return !!telegramId && (planRouteOwner !== telegramId || !!planRouteFlight);
+}
+
 let libraryLoading = null;
 let libraryLoadFailed = false;
 function loadLibrary(){
@@ -33957,10 +33985,7 @@ async function fetchLibrary() {
        Denis: «карта медленно подтягивалась» — вот прямая причина. */
     /* v415: `lite=1` — без расшифровок: приложение их не читает, а весили они мегабайты */
     const lecturesPromise = libraryRequest(`${API_URL}/lectures?limit=1000&lite=1`);
-    const planPromise = Promise.allSettled([loadPlanProblems(),
-      loadPlanAnswers().then(function(){
-        return Promise.all([loadPlaylistHead(planAnswers), loadPlanSeed()]);
-      })]);
+    const planPromise = loadPlanRoute();
 
     const data = await lecturesPromise;
     if(!Array.isArray(data)) throw Error('Invalid lecture list');
@@ -34089,7 +34114,7 @@ function planGuestSave(answers){
 }
 
 async function loadPlanAnswers(){
-  const revision = planAnswerRevision;
+  const revision = planAnswerRevision, owner = telegramId;
   planAnswersError = false;
   /* ⚠️⚠️ ОТМЕТКУ СТАВИМ ВО ВСЕХ ИСХОДАХ, ВКЛЮЧАЯ НЕУДАЧНЫЕ. Она значит
      «СПРАШИВАТЬ БОЛЬШЕ НЕ НАДО», а не «ответ получен». Раньше выход по
@@ -34105,11 +34130,11 @@ async function loadPlanAnswers(){
        на сервер — точка переноса `planGuestAnswers()` */
     if (!telegramId){ planAnswers = planGuestAnswers(); return; }
     const d = await apiRequest(`${API_URL}/plan-answers/${telegramId}`);
-    if (revision !== planAnswerRevision) return;
+    if (revision !== planAnswerRevision || owner !== telegramId) return;
     planAnswers = d.exists ? { problems: d.problems || [], level: d.level || '',
                                depth: d.depth || '', note: d.note || '' } : null;
   } catch(e){
-    if (revision === planAnswerRevision) planAnswersError = true;
+    if (revision === planAnswerRevision && owner === telegramId) planAnswersError = true;
     console.warn('[личный план] ответы не приехали:', e && e.message || e);
   } finally {
     planAnswersLoaded = true;
@@ -34226,33 +34251,39 @@ let planPlaylistHead = [];
    не нужен. */
 let planSeedStops = [];
 
+// Keep the last valid route during refresh, never across identities or topic changes.
+let planSeedKey = '', planPlaylistKey = '';
 async function loadPlanSeed(){
   const learning=window.QuizRecommendations?.loadPersonal()||Promise.resolve();
-  planSeedStops = [];
+  const owner=telegramId;
   let code = '';
   try { const q = savedQuizResult(); code = (q && q.code) || ''; } catch(e){}
-  if (!telegramId && !code) return;
+  const qs = owner ? ('telegram_id=' + owner) : (code ? 'code=' + encodeURIComponent(code) : '');
+  if (qs !== planSeedKey) { planSeedKey = qs; planSeedStops = []; }
+  if (!qs) return;
   try {
-    const qs = telegramId ? ('telegram_id=' + telegramId) : ('code=' + encodeURIComponent(code));
     const r = await fetch(`${API_URL}/plan/seed?${qs}`);
-    const d = await r.json();
-    planSeedStops = (d && d.seed) || [];
-  } catch(e){ planSeedStops = []; }   // молча: путь и без засева рабочий
-  learning.then(()=>renderPersonalPlanBody()).catch(()=>{});
+    const data = await r.json();
+    if (r.ok && owner === telegramId && planSeedKey === qs && Array.isArray(data?.seed)) planSeedStops = data.seed;
+  } catch(e){} // The last good result is still usable.
+  learning.then(()=>{if(owner===telegramId)renderPersonalPlanBody();}).catch(()=>{});
 }
 
 async function loadPlaylistHead(answers){
-  planPlaylistHead = [];
-  if (!answers || !(answers.problems || []).length) return;
+  const owner=telegramId;
+  const body=answers?.problems?.length ? JSON.stringify({
+    level:answers.level || '', depth:answers.depth || '', problems:answers.problems
+  }) : '';
+  const key=JSON.stringify([owner,body]);
+  if (key !== planPlaylistKey) { planPlaylistKey = key; planPlaylistHead = []; }
+  if (!body) return;
   try {
     const r = await fetch(`${API_URL}/playlists/resolve`, {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ level: answers.level || '', depth: answers.depth || '',
-                             problems: answers.problems || [] })
+      method:'POST', headers:{'Content-Type':'application/json'}, body
     });
-    const d = await r.json();
-    planPlaylistHead = (d && d.items) || [];
-  } catch(e){ planPlaylistHead = []; }   // молча: путь и без плейлиста рабочий
+    const data = await r.json();
+    if (r.ok && owner === telegramId && planPlaylistKey === key && Array.isArray(data?.items)) planPlaylistHead = data.items;
+  } catch(e){}
 }
 
 function buildPlan(answers, used){
@@ -34617,8 +34648,8 @@ function planLandscape(){
   const start = planMapStart();
   // The trail samples have equal vertical spacing except the final short tail.
   // Place rows at regular heights so labels stay separate even on sharp bends.
-  const path = PLAN_PATH[planTheme()];
-  let html = '<div class="path-land" data-start="'+start+'"><div class="pmap fade-rise">'
+  const theme = planTheme(), path = PLAN_PATH[theme];
+  let html = '<div class="path-land" data-map-theme="'+theme+'" data-start="'+start+'"><div class="pmap fade-rise">'
     + '<div class="pmap-fade"><div class="pmap-art"></div></div>';
   for (let j=0; j<n; j++){
     const i=start+j, s=planStops[i], slug=s.lec.slug;
@@ -34864,8 +34895,9 @@ function renderPersonalPlanBody(){
   const el = document.getElementById('personal-plan-body');
   if (!el) return;
 
-  if(!planHasAnything()){
-    el.innerHTML='<button type="button" class="plan-compact" onclick="startPlanQuiz()"><span class="plan-summary"><strong>Составить план</strong></span><span aria-hidden="true">→</span></button>';
+  if(!planHasAnything() || (telegramId && planRouteOwner !== telegramId)){
+    const label=planRoutePending() || planAnswersError ? 'Личный план' : 'Составить план';
+    el.innerHTML='<button type="button" class="plan-compact" onclick="openPlanFull()"><span class="plan-summary"><strong>'+label+'</strong></span><span aria-hidden="true">→</span></button>';
     return;
   }
   el.innerHTML = planRailHtml(planAnswersSafe());
@@ -34880,7 +34912,18 @@ function planReturnToLibrary(){
   if (y !== null) window.scrollTo(0, y);
 }
 
+// The two landscapes follow different trails. Keep the playlist, popup and scroll in place.
+window.addEventListener('clubthemechange', function syncPlanTheme(){
+  const land=document.querySelector('#view-plan.active .path-land');
+  if(!land || land.dataset.mapTheme===planTheme())return;
+  const focused=land.contains(document.activeElement) && document.activeElement.dataset.planSlug;
+  const parent=land.parentElement;
+  land.outerHTML=planLandscape();
+  if(focused)Array.from(parent.querySelectorAll('.pmap-stop')).find(b=>b.dataset.planSlug===focused)?.focus({preventScroll:true});
+});
+
 function openPlanFull(){
+  if(!planHasAnything() && !planRoutePending() && !planAnswersError) return startPlanQuiz();
   switchView('plan');
 }
 
@@ -34889,6 +34932,18 @@ function renderPlanScreen(){
   if (!document.getElementById('view-plan')?.classList.contains('active')) return;
   const el = document.getElementById('plan-inner');
   if (!el) return;
+  if(!planQuizOpen && planRoutePending() && (!planHasAnything() || planRouteOwner !== telegramId)){
+    el.innerHTML='<div class="loading">Загрузка...</div>';
+    const pending=el.firstElementChild, owner=telegramId;
+    loadPlanRoute().then(()=>{
+      if(owner!==telegramId || !pending.isConnected || planQuizOpen ||
+         !document.getElementById('view-plan')?.classList.contains('active')) return;
+      renderPersonalPlanBody();
+      if(!planHasAnything() && !planAnswersError && !onbActive) return startPlanQuiz();
+      renderPlanScreen();
+    });
+    return;
+  }
   // Ответы ещё не спрашивали — сначала спросим, потом решим, что показывать
   if (!planAnswersLoaded){
     /* ⚠️ ВТОРОЙ ЗАМОК ОТ ТОЙ ЖЕ ПЕТЛИ: даже если отметка почему-то снова не
@@ -50647,6 +50702,8 @@ function plOpenVideoOptions(){
   if (!lec) return;
   var box = plEl('player-video-links');
   if (!box) return;
+  // Playback can advance while the viewer is deciding which material to open.
+  playerCardItems = [lec];
   var h = '';
   if (lec.link)    h += '<button class="lec-link-btn access-btn" onclick="plGoVideo(\'tg\')">Смотреть в ТГ</button>';
   if (lec.link_vk) h += '<button class="lec-link-btn access-btn" onclick="plGoVideo(\'vk\')">Смотреть в VK</button>';
@@ -50661,22 +50718,17 @@ function plCloseVideoOptions(){
 }
 
 /* Ссылки открываем ТЕМ ЖЕ путём, что карточки лекций — через openLectureLink:
-   он и просмотр засчитает, и ворота доступа в ВК покажет. Для этого лекция
-   должна лежать в списке, который видит cardList — кладём очередь в свой */
+   он и просмотр засчитает, и ворота доступа в ВК покажет. Сохраняем занятие на момент открытия меню. */
 var playerCardItems = [];
 function plGoVideo(platform){
-  var lec = plQueue[plIndex];
-  if (!lec) return;
-  playerCardItems = plQueue;
+  if (!playerCardItems[0]) return;
   plCloseVideoOptions();
-  openLectureLink(plIndex, platform, 'player');
+  openLectureLink(0, platform, 'player');
 }
 function plGoInsights(){
-  if (!plQueue[plIndex]) return;
-  playerCardItems = plQueue;
-  plCloseVideoOptions();
-  plCloseFull();
-  openInsightsModal(plIndex, 'player');
+  if (!playerCardItems[0]) return;
+  // Back dismisses the notes first, then the material chooser, then the player.
+  openInsightsModal(0, 'player');
 }
 
 /* ── Подключение обработчиков ───────────────────────────────────────────── */

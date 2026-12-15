@@ -8,3 +8,49 @@ test('old hide timer cannot hide a reopened field',()=>{let callback,shown=true;
 test('late account read cannot replace newly built route',async()=>{const d=deferred();const c={telegramId:7,API_URL:'https://test',apiRequest:()=>d.promise,console};vm.createContext(c);vm.runInContext('let planAnswerRevision=0,planAnswers=null,planAnswersLoaded=false;'+slice('async function loadPlanAnswers(){','// Проблема, под которой'),c);const p=c.loadPlanAnswers();vm.runInContext("planAnswerRevision++;planAnswers={problems:['new']}",c);d.resolve({exists:true,problems:['old']});await p;assert.equal(vm.runInContext('planAnswers.problems[0]',c),'new')});
 test('account load failure is distinct from an absent route',async()=>{const c={telegramId:7,API_URL:'https://test',apiRequest:async()=>{throw Error('offline')},console:{warn(){}}};vm.createContext(c);vm.runInContext('let planAnswerRevision=0,planAnswers=null,planAnswersLoaded=false,planAnswersError=false;'+slice('async function loadPlanAnswers(){','// Проблема, под которой'),c);await c.loadPlanAnswers();assert.equal(vm.runInContext('planAnswersError&&planAnswersLoaded',c),true);c.apiRequest=async()=>({exists:false});await c.loadPlanAnswers();assert.equal(vm.runInContext('planAnswersError',c),false)});
 test('camera fits parent and selected topic inside measured free height',()=>{const c={innerWidth:390,innerHeight:844,pfFocus:'leaf',pfPos:{root:{x:900,y:700},leaf:{x:900,y:1100}},pfSizes:{root:{w:100,h:50},leaf:{w:250,h:70}},PF_ZOOM_MIN:.5};vm.createContext(c);vm.runInContext(slice('let pfViewport =','/* Фоновый блоб направления:'),c);vm.runInContext('pfViewport={top:300,bottom:690,center:495}',c);const v={cluster:{root:'group',leaf:'group'}},list=['root','leaf'];const z=c.pfFitZoom(list,v),target=c.pfCamTarget(list,v);assert(z<1);for(const k of list){const top=495+(c.pfPos[k].y-target.y)*z;assert(top>=300-1);assert(top+c.pfSizes[k].h*z<=690+1)}});
+
+test('home, library and early route click share the pending route for this account',async()=>{
+  const d=deferred();
+  let requests=0;
+  const c={telegramId:7,planSeedStops:[],planPlaylistHead:[],planAnswers:null,
+    loadPlanProblems:async()=>{},loadPlanAnswers:()=>{requests++;return d.promise},
+    loadPlaylistHead:async()=>{},loadPlanSeed:async()=>{}};
+  vm.runInNewContext(slice('let planRouteFlight =','let libraryLoading ='),c);
+  assert(c.planRoutePending());
+  const first=c.loadPlanRoute();
+  assert.equal(first,c.loadPlanRoute());
+  assert.equal(requests,1);
+  d.resolve();
+  await first;
+  assert(!c.planRoutePending());
+  c.telegramId=8;
+  assert(c.planRoutePending());
+});
+
+test('same route survives slow or failed refresh but an empty result, new topics or account replaces it',async()=>{
+  let reply=async()=>({ok:true,json:async()=>({seed:['one'],items:['two']})});
+  const c={telegramId:7,window:{},API_URL:'https://test',fetch:()=>reply(),renderPersonalPlanBody(){}};
+  vm.createContext(c);
+  vm.runInContext(slice('let planPlaylistHead = [];','function buildPlan(answers'),c);
+  const read=()=>vm.runInContext('JSON.stringify([planSeedStops,planPlaylistHead])',c);
+  const load=(key='one')=>Promise.all([c.loadPlanSeed(),c.loadPlaylistHead({problems:[key]})]);
+  await load();
+  const d=deferred();
+  reply=()=>d.promise;
+  const pending=load();
+  assert.equal(read(),'[["one"],["two"]]');
+  d.reject(Error('offline'));
+  await pending;
+  assert.equal(read(),'[["one"],["two"]]');
+  await load('new');
+  assert.equal(read(),'[["one"],[]]');
+  c.telegramId=8;
+  await load();
+  assert.equal(read(),'[[],[]]');
+  reply=async()=>({ok:true,json:async()=>({seed:['three'],items:['four']})});
+  await load();
+  assert.equal(read(),'[["three"],["four"]]');
+  reply=async()=>({ok:true,json:async()=>({seed:[],items:[]})});
+  await load();
+  assert.equal(read(),'[[],[]]');
+});

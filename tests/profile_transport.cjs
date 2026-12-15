@@ -4,11 +4,37 @@ const core=html.slice(html.lastIndexOf('(function(root){',html.indexOf('function
 const json=d=>new Response(JSON.stringify(d),{headers:{'content-type':'application/json'}});
 const pending=signal=>new Promise((res,rej)=>signal.addEventListener('abort',()=>rej(new DOMException('Aborted','AbortError')),{once:true}));
 function env(fetch,extra={}){const c={module:{exports:{}},URL,Request,Response,Headers,AbortController,DOMException,Date,setTimeout:(fn,ms)=>setTimeout(fn,ms/100),clearTimeout};vm.createContext(c);vm.runInContext(core,c);return c.module.exports.createRFParallelTransport({endpoints:['https://primary.test','https://reserve.test'],fetch,...extra});}
-test('bootstrap allows ready reserve enough time after a slow readiness check',async()=>{let primaryCancelled=false;const t=env(async(url,o)=>{
- if(url.endsWith('/rf/readiness')){await new Promise(r=>setTimeout(r,25));return json({protocol:2,ready:true,node:'timeweb',own_seq:1,peer_seq:1});}
- if(url.includes('primary')){o.signal.addEventListener('abort',()=>primaryCancelled=true);return pending(o.signal);}
- await new Promise(r=>setTimeout(r,55));if(o.signal.aborted)throw new DOMException('Aborted','AbortError');return json({found:true});
- });assert.equal((await(await t.request('https://primary.test/users/me?bootstrap=1')).json()).found,true);assert(primaryCancelled);assert.equal(t.state().active,'timeweb');});
+test('bootstrap allows ready reserve enough time after a slow readiness check',async(ctx)=>{
+  // Drive the same scaled timers without competing with browser or CI work.
+  ctx.mock.timers.enable({apis:['setTimeout']});
+  let primaryCancelled=false;
+  const t=env(async(url,o)=>{
+    if(url.endsWith('/rf/readiness')){
+      await new Promise(r=>setTimeout(r,25));
+      return json({protocol:2,ready:true,node:'timeweb',own_seq:1,peer_seq:1});
+    }
+    if(url.includes('primary')){
+      o.signal.addEventListener('abort',()=>primaryCancelled=true);
+      return pending(o.signal);
+    }
+    await new Promise(r=>setTimeout(r,55));
+    if(o.signal.aborted)throw new DOMException('Aborted','AbortError');
+    return json({found:true});
+  });
+  const result=t.request('https://primary.test/users/me?bootstrap=1').then(r=>r.json());
+  const outcome=result.catch(error=>error);
+  // Flush fetch and response body promises between ticks. A 7s deadline
+  // would abort at tick 70, before the reserve can return at tick 89.
+  for(let i=0;i<120;i++){
+    await new Promise(resolve=>setImmediate(resolve));
+    ctx.mock.timers.tick(1);
+  }
+  const value=await outcome;
+  if(value instanceof Error)throw value;
+  assert.equal(value.found,true);
+  assert(primaryCancelled);
+  assert.equal(t.state().active,'timeweb');
+});
 test('failed bootstrap retains bounded node and phase evidence, never identity or query',async()=>{const t=env(async(url,o)=>{if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:false,node:'timeweb',own_seq:1,peer_seq:1});return pending(o.signal);});
  await assert.rejects(t.request('https://primary.test/users/me?bootstrap=1&telegram_id=PRIVATE&_cp=SECRET'),e=>{assert.equal(e.name,'AbortError');assert(e.rfTrace.some(f=>f.node==='timeweb'&&f.phase==='readiness_failed'));assert(e.rfTrace.some(f=>f.phase==='deadline'));assert(e.rfTrace.length<=12);assert(!JSON.stringify(e.rfTrace).includes('SECRET'));assert(!JSON.stringify(e.rfTrace).includes('PRIVATE'));return true;});});
 test('stalled response body is distinguished from missing response headers',async()=>{const t=env(async(url,o)=>{if(url.endsWith('/rf/readiness'))return json({protocol:2,ready:false,node:'timeweb',own_seq:1,peer_seq:1});return new Response(new ReadableStream({start(c){o.signal.addEventListener('abort',()=>c.error(new DOMException('Aborted','AbortError')));}}));});

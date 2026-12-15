@@ -24,3 +24,24 @@ test('opening a long queue restores controls and keeps the selected track',()=>{
 test('queue and timecodes use keyboard controls and expose selection',()=>{
  for(const id of ['marks','queue'])assert.match(html,new RegExp('<button [^>]*id="fp-tab-'+id+'"[^>]*aria-pressed='));
 });
+
+test('open material menu stays with its lesson when audio advances, Back can return one layer',()=>{
+  const visible=new Set(), actions=[];
+  const nodes={'player-video-links':{},'player-video-overlay':{classList:{
+    add:k=>visible.add(k), remove:k=>visible.delete(k)
+  }}};
+  const c={plEl:id=>nodes[id],plIndex:0,plQueue:[{slug:'a',link:'a',key_insights:[{}]},{slug:'b',link:'b'}],
+    openInsightsModal:(i,src)=>actions.push([src,c.playerCardItems[i].slug]),
+    openLectureLink:(i,platform,src)=>actions.push([src,platform,c.playerCardItems[i].slug])};
+  const i=html.indexOf('function plOpenVideoOptions()');
+  vm.runInNewContext(html.slice(i,html.indexOf('/* ── Подключение обработчиков',i)),c);
+  c.plOpenVideoOptions();
+  c.plIndex=1;
+  c.plGoInsights();
+  assert(visible.has('open'));
+  c.plGoVideo('tg');
+  assert(!visible.has('open'));
+  c.plOpenVideoOptions();
+  c.plGoVideo('tg');
+  assert.deepEqual(actions,[['player','a'],['player','tg','a'],['player','tg','b']]);
+});
