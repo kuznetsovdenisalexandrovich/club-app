@@ -15,7 +15,7 @@ function setup(){
  const c=vm.createContext({document:doc,isMember:true,isPaused:false,API_URL:'/api',allLectures:[],
   apiRequest:async()=>({state:'library',title:'Встреча',lectures:[{title:'Первая',slug:'one'}]}),
   appSyncNavigation:()=>hits.push(nodes.has('meeting-recording')?'shown':'hidden'),
-  showSingleLecture:l=>hits.push(l.slug),closeSchedPopup:()=>hits.push('calendar'),openPaywall:()=>hits.push('gate')});
+  openArchiveLecture:(key,l)=>{assert.equal(key,l.slug);hits.push('popup',l.slug)},closeSchedPopup:()=>hits.push('calendar'),openPaywall:()=>hits.push('gate')});
  c.window=c;
  vm.runInContext(read('meeting-recordings.js')+'\n'+layer,c);
  return {c,hits,body:()=>nodes.get('meeting-recording').children[0].children[1]};
@@ -60,14 +60,14 @@ test('missing or mismatched item keeps the picker, retry opens only the selected
  await btn.onclick();assert.equal(btn.next.hidden,false);
  await btn.onclick();assert.equal(btn.textContent,'Первая');
  assert.deepEqual(hits,['shown']);
- await btn.onclick();assert.deepEqual(hits,['shown','hidden','calendar','one']);
+ await btn.onclick();assert.deepEqual(hits,['shown','hidden','popup','one']);
 });
 test('cached lessons require no extra request and a guest cannot open a recording',async()=>{
  const {c,hits,body}=setup();
  await c.openMeetingRecording(1);
  c.apiRequest=()=>assert.fail('unnecessary request');
  c.allLectures=[{slug:'one',title:'Занятие',link:'video'}];
- await body().children[0].onclick();assert.deepEqual(hits,['shown','hidden','calendar','one']);
+ await body().children[0].onclick();assert.deepEqual(hits,['shown','hidden','popup','one']);
  c.isMember=false;await c.openMeetingRecording(1);assert.equal(hits.at(-1),'gate');
 });
 test('when only a related lecture is cached the requested practice stays visible',()=>{

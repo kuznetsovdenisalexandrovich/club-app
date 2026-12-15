@@ -69,3 +69,18 @@ test('mobile pictographs cannot return in the app markup, styles or embedded han
  const offending=html.split('\n').filter(line=>!/^\s*(?:\/\/|<!--|\/\*|\*)/.test(line)&&/[\p{Emoji_Presentation}\u2196-\u2199\u23f8\u2600\u25b6\u25c0\u{1f441}]/u.test(line)&&!line.includes('не символом'));
  assert.deepEqual(offending.map(s=>s.slice(0,55)),[]);
 });
+test('publication replaces both sources once, including before archive arrives',()=>{
+  const {c}=setup(),lesson={slug:'full',title:'Монтаж'};
+  const e={id:45,live_record_id:27,replay_state:'library',lectures:[lesson]};
+  for(const archive of [[],[lesson]]){
+    const choices=c.scheduleReplays([e],archive);
+    assert.deepEqual(Array.from(choices,r=>r.slug),['full']);
+  }
+  const d='2025-12-29';c.widgetDaysData={[d]:[e]};
+  c.widgetOpen(d,true);assert.equal(c.opened,'full');
+});
+test('a different lesson on the same day does not suppress either recording',()=>{
+  const {c}=setup();
+  const choices=c.scheduleReplays([{id:45,replay_state:'recording',live_record_id:27}],[{slug:'different'}]);
+  assert.deepEqual(Array.from(choices,r=>r.slug||r.live||r.meeting),['different',27,45]);
+});

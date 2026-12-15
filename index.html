@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v923 -->
+<!-- FILE_VERSION: index-v924 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v923';
+window.CLUB_BUILD_ID = 'app-v924';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10914,30 +10914,6 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
 </script>
 <script data-club-bundle="meeting-recordings.js">/* Private Telemost replay. The permanent target is meeting_<calendar event ID>. */
 let meetingPlayer=null, meetingGeneration=0, meetingPreviousFocus=null, meetingPreviousOverflow=null;
-// Streams and the personal plan above the library can arrive after the card.
-// Stop aligning immediately when the reader takes over.
-function showMeetingLecture(lesson){
- showSingleLecture(lesson);
- const view=document.getElementById('view-library'),list=document.getElementById('lib-list');
- if(!view||!list)return;
- const inputs=['pointerdown','touchstart','wheel','keydown'];
- let observer,timer;
- function stopMeetingAlignment(){
-  observer?.disconnect();clearTimeout(timer);
-  for(const name of inputs)window.removeEventListener(name,stopMeetingAlignment,true);
- }
- function alignMeetingLesson(){
-  if(libraryTargetLecture!==lesson||!view.classList.contains('active'))return stopMeetingAlignment();
-  const marker=Array.from(list.querySelectorAll('.save-btn[data-slug]')).find(el=>el.dataset.slug===lesson.slug);
-  marker?.closest('.lec-card')?.scrollIntoView({block:'center',behavior:'instant'});
- }
- alignMeetingLesson();
- if(typeof ResizeObserver==='undefined')return;
- observer=new ResizeObserver(alignMeetingLesson);
- observer.observe(view);observer.observe(list);
- for(const name of inputs)window.addEventListener(name,stopMeetingAlignment,{capture:true,passive:true});
- timer=setTimeout(stopMeetingAlignment,12000);
-}
 function meetingBack(){
  const surface=meetingPlayer?.wrapper;
  if(surface&&(surface.classList.contains('club-video-expanded')||document.fullscreenElement===surface||surface.contains(document.fullscreenElement))){
@@ -10970,7 +10946,7 @@ function meetingLessons(body,items,gen){
     if(gen!==meetingGeneration)return;
     if(!isMember){closeMeetingRecording();openPaywall();return;}
     if(!lesson?.title||lesson.slug!==item.slug||lesson.recording_access===false)throw Error('Missing meeting lesson');
-    closeMeetingRecording();closeSchedPopup();showMeetingLecture(lesson);
+    closeMeetingRecording();openArchiveLecture(item.slug,lesson);
    }catch(e){
     if(gen!==meetingGeneration)return;
     note.textContent='Занятие пока не открылось. Нажми на него ещё раз.';
@@ -11001,6 +10977,7 @@ function closeMeetingRecording(){
  if(d)window.appSyncNavigation?.();
 }
 async function openMeetingRecording(id){
+ if(typeof cancelScheduleLive==='function')cancelScheduleLive();
  if(typeof isMember!=='undefined'&&!isMember&&!(typeof isPaused!=='undefined'&&isPaused)){openPaywall();return;}
  closeMeetingRecording();const gen=meetingGeneration;
  id=Number(id);if(!Number.isSafeInteger(id)||id<=0)return;
@@ -13846,12 +13823,21 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
   </div>
 </div>
 
+<div class="center-modal-overlay" id="schedule-lesson-overlay" onclick="if(event.target===this) closeScheduleLesson()">
+  <div class="center-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-lesson-heading" tabindex="-1">
+    <div class="center-modal-header">
+      <div id="schedule-lesson-heading">Запись занятия</div>
+      <button type="button" class="icon-btn" aria-label="Закрыть" onclick="closeScheduleLesson()"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div id="schedule-lesson-body" aria-live="polite"></div>
+  </div>
+</div>
 <div class="sched-popup-overlay" id="sched-popup-overlay" onclick="if(event.target===this) closeSchedPopup()">
   <div class="sched-popup" id="sched-popup">
     <div class="sched-popup-handle"></div>
     <div class="sched-popup-header">
       <div class="sched-popup-title" id="sched-popup-date">—</div>
-      <button class="icon-btn" onclick="closeSchedPopup()">✕</button>
+      <button class="icon-btn" aria-label="Закрыть" onclick="closeSchedPopup()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
     </div>
     <div id="sched-popup-events"></div>
       <div id="sched-popup-recs"></div>
@@ -15016,6 +15002,25 @@ html:not([data-gg],[data-audio-dock]) #mini-player .mp-btn.big{width:46px;height
 #fp-sub:has(.pl-retry){margin-top:8px;white-space:normal;overflow:visible}
 html:not([data-gg]) #mini-player button:focus-visible{outline-offset:-2px}
 html:not([data-gg],[data-audio-dock]) #mini-player #mp-title:focus-visible{outline-offset:0;border-radius:4px}
+#schedule-lesson-overlay{z-index:330;padding:max(14px,calc(var(--safe-top,0px) + 10px),env(safe-area-inset-top)) 14px max(14px,calc(env(safe-area-inset-bottom) + 10px))}
+#schedule-lesson-overlay .center-modal{display:flex;flex-direction:column;max-width:480px;max-height:100%;padding:16px;gap:14px;min-width:0;overflow-wrap:anywhere;outline:none}
+#schedule-lesson-overlay .center-modal-header{margin:0;flex:none;gap:14px;font-size:14px;color:var(--text-dim)}
+#schedule-lesson-body{overflow:auto;overscroll-behavior:contain;padding:4px;margin:-4px}
+#schedule-lesson-overlay .lec-card{background:none;box-shadow:none;padding:0;border:none;margin:0}
+#schedule-lesson-overlay .lec-card-top{gap:14px}
+#schedule-lesson-overlay .lec-desc:empty,#schedule-lesson-overlay .lec-tags:empty{display:none}
+#schedule-lesson-overlay .lec-links,#sched-popup .sched-replays{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#schedule-lesson-overlay .lec-link-btn,#sched-popup .sched-replays .lec-link-btn{color:var(--text);min-height:44px;min-width:0;white-space:normal;margin:0;line-height:1.35}
+#schedule-lesson-overlay .lec-link-btn:only-child,#sched-popup .sched-replays .lec-link-btn:only-child{grid-column:1/-1}
+#schedule-lesson-overlay .lec-side-btns{gap:14px}
+#schedule-lesson-overlay .listen-btn{gap:10px;padding-inline:5px}
+#sched-popup .sched-replays .lec-link-btn{padding:10px 5px;text-wrap:balance}
+#schedule-lesson-overlay .lec-title{overflow-wrap:anywhere}
+#schedule-lesson-body>p{margin:0 0 14px}
+#schedule-lesson-body>.lec-link-btn{width:100%}
+#schedule-lesson-overlay button:focus-visible,#sched-popup button:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+#sched-popup .sched-record-choice{display:block;width:100%;font:inherit;text-align:left;color:var(--text)}
+#sched-popup .sched-event-title{overflow-wrap:anywhere}
 #player-video-overlay{padding:max(16px,calc(var(--safe-top,0px) + 10px),env(safe-area-inset-top)) 16px max(16px,calc(env(safe-area-inset-bottom) + 10px))}
 #player-video-overlay .center-modal{max-height:100%;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:18px}
 #player-video-links{display:grid;gap:14px}
@@ -33567,6 +33572,7 @@ function playOneLecture(lec){ if (!lec) return; oneCardItems = [lec]; playLectur
 function cardList(src){
   if (src === 'assistant') return aiChat.items;
   if (src === 'quiz-lesson') return kqLectureItems;
+  if (src === 'schedule') return scheduleLessonItems;
   if (src === 'one') return oneCardItems;
   if (src === 'stream') return streamCardItems;
   if (src === 'library') return libraryCardItems;
@@ -36546,7 +36552,7 @@ function lecKickerHtml(l, o){
   if (l.family_kind === 'practice'){
     let h = escapeHtml(t('lib.kind_practice').replace('{n}', l.part_no || ''));
     if (!o.nested && l.parent_slug){
-      h += ' · <span class="lec-parent-link" onclick="event.stopPropagation();openLectureFamily(' + jsArg(l.parent_slug) + ')">'
+      h += ' · <span class="lec-parent-link" onclick="event.stopPropagation();' + (o.inCalendar?'openArchiveLecture':'openLectureFamily') + '(' + jsArg(l.parent_slug) + ')">'
          + escapeHtml(t('lib.practice_of').replace('{название}', l.parent_title || '')) + '</span>';
     }
     return '<div class="lec-kicker">' + h + '</div>';
@@ -38816,7 +38822,7 @@ function renderRecentRecordings(){
   if (label) label.style.display = '';
   listEl.innerHTML = archiveRecent.map(r => {
     const [y,m,d] = r.date.split('-').map(Number);
-    return `<div class="list-item" style="cursor:pointer" onclick="openArchiveLecture('${safeContentKey(r.slug)}')">
+    return `<div class="list-item" style="cursor:pointer" onclick="openArchiveLecture(${jsArg(r.slug)})">
       <div style="flex:1;min-width:0">
         ${r.family_kind ? `<div class="lec-kicker" style="margin-bottom:2px">${escapeHtml(r.family_kind === 'practice' ? t('lib.kind_practice').replace('{n}', r.part_no || '') : t('lib.kind_theory'))}</div>` : ''}
         <div style="font-size:14px;line-height:1.35">${r.title}</div>
@@ -38828,15 +38834,45 @@ function renderRecentRecordings(){
   }).join('');
 }
 
-/* Открыть занятие из фонотеки. Библиотека могла ещё не грузиться — по вкладке
-   расписания человек мог зайти сразу, минуя «Что посмотреть» */
-async function openArchiveLecture(key){
-  if (!isMember) { openPaywall(); return; }
-  if (typeof ensureLibrary === 'function') await ensureLibrary();
-  const lec = lectureBySafeKey(key);
-  if (!lec) { showToast('Не удалось открыть запись. Нажми на неё ещё раз.'); return; }
-  closeSchedPopup();
-  showSingleLecture(lec);
+// Keep the calendar and its selected day mounted under the library card.
+let scheduleLessonItems=[], scheduleLessonRequest=null, scheduleLessonTrigger=null;
+function closeScheduleLesson(){
+  scheduleLessonRequest?.abort();
+  scheduleLessonRequest=null;
+  document.getElementById('schedule-lesson-overlay').classList.remove('open');
+  scheduleLessonTrigger?.focus({preventScroll:true});
+  scheduleLessonTrigger=null;
+}
+async function openArchiveLecture(key, supplied){
+  if (!isMember) return openPaywall();
+  cancelScheduleLive();
+  const overlay=document.getElementById('schedule-lesson-overlay'),body=document.getElementById('schedule-lesson-body');
+  if(!overlay.classList.contains('open'))scheduleLessonTrigger=document.activeElement;
+  scheduleLessonRequest?.abort();
+  const request=new AbortController();
+  scheduleLessonRequest=request;
+  overlay.classList.add('open');
+  body.textContent='Открываю занятие…';
+  overlay.querySelector('[role=dialog]').focus({preventScroll:true});
+  const owner=telegramId;
+  try{
+    let lesson=supplied || allLectures.find(l=>l.slug===key);
+    if(!lesson?.title || lesson.recording_access===false || !(lesson.link||lesson.link_vk||lesson.has_audio||lesson.audio_url)){
+      lesson=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(key),{signal:request.signal},10000);
+    }
+    if(request.signal.aborted)return;
+    if(!isMember || owner!==telegramId)return closeScheduleLesson();
+    if(!lesson?.title || lesson.slug!==key || lesson.recording_access===false)throw Error('Missing lesson');
+    scheduleLessonItems=[lesson];
+    body.innerHTML=lecCardHtml(lesson,0,'schedule',{inCalendar:true});
+    const quiz=body.querySelector('[onclick*="openKnowledgeQuiz"]');
+    if(quiz)quiz.addEventListener('click',()=>{closeScheduleLesson();closeSchedPopup();},{capture:true});
+    body.scrollTop=0;
+  }catch(e){
+    if(request.signal.aborted)return;
+    body.innerHTML='<p>Занятие пока не загрузилось.</p><button class="lec-link-btn">Попробовать ещё раз</button>';
+    body.querySelector('button').onclick=()=>openArchiveLecture(key);
+  }
 }
 let activeCategories = null; // Set — какие категории сейчас показываются в полном виде расписания (null = ещё не инициализировано)
 let knownCategories = new Set(); // все когда-либо увиденные категории, чтобы новые сразу были включены в фильтр
@@ -38933,9 +38969,11 @@ function widgetLabel(d,short=false){
   return Number(d.slice(8))+' '+(short?['янв.','февр.','мар.','апр.','мая','июня','июля','авг.','сент.','окт.','нояб.','дек.']:MONTHS_GEN)[Number(d.slice(5,7))-1];
 }
 function scheduleReplays(events,archive){
-  const records=archive.filter(r=>safeContentKey(r.slug));
+  const records=Array.from(new Map([...archive,...events.flatMap(e=>e.lectures||[])]
+    .filter(r=>safeContentKey(r?.slug)).map(r=>[r.slug,r])).values());
   const result=records.slice();
   for(const e of events){
+    if(e.lectures?.length || (e.replay_state==='library' && records.length))continue;
     if(Number(e.live_record_id)>0)result.push({title:e.title,live:Number(e.live_record_id)});
     if((e.replay_state==='recording'||(e.replay_state==='library'&&!records.length))&&Number(e.id)>0)
       result.push({title:e.title,meeting:Number(e.id)});
@@ -38944,11 +38982,12 @@ function scheduleReplays(events,archive){
 }
 function widgetRecords(d){return scheduleReplays(widgetDaysData[d]||[],archiveDays[d]||[]);}
 function widgetOpen(d,replay=false){
+  if(typeof cancelScheduleLive==='function')cancelScheduleLive();
   const records=widgetRecords(d);
   if(records.length===1 && (replay || (widgetDaysData[d]?.length||0)<=1 && (d<widgetRange(0).today || !widgetDaysData[d]?.length || records[0].meeting || records[0].live))){
     if(records[0].meeting)return openMeetingRecording(records[0].meeting);
     if(records[0].live)return openScheduleLiveRecording(records[0].live);
-    return openArchiveLecture(safeContentKey(records[0].slug));
+    return openArchiveLecture(records[0].slug);
   }
   openDayPopup(d,widgetDaysData[d]);
 }
@@ -38986,12 +39025,12 @@ function renderWidgetDays(){
   }
   delete line.dataset.next;
   const event=upcoming(selected)||widgetDaysData[selected]?.[0];
-  const rec=widgetRecords(selected)[0];
+  const choices=widgetRecords(selected),rec=choices[0];
   const replay=rec && !upcoming(selected);
   const title=replay?rec.title:event?.title;
   const when=selected===today?'Сегодня':widgetLabel(selected);
   line.innerHTML=(event?.time?'<strong>'+escapeHtml(event.time)+'</strong>':'')+
-    '<span>'+escapeHtml(title||'Занятие')+'<small>'+(replay?'Смотреть запись':when+' · МСК')+'</small></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg>';
+    '<span>'+escapeHtml(title||'Занятие')+'<small>'+(replay?(choices.length>1?'Выбрать запись':'Смотреть запись'):when+' · МСК')+'</small></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg>';
   line.onclick=()=>widgetOpen(selected,!!replay);
 }
 function bindWidgetSwipe(card){
@@ -39161,20 +39200,30 @@ function renderTeasers(teasers){
 
 function openDayPopup(dateStr,events){
   popupDayEvents = events || calDaysData[dateStr] || widgetDaysData[dateStr] || [];
+  cancelScheduleLive();
+  const choices=scheduleReplays(popupDayEvents,archiveDays[dateStr]||[]);
+  const published=choices.filter(r=>r.slug);
+  popupDayEvents=popupDayEvents.filter(e=>!e.lectures?.length && !(e.replay_state==='library' && published.length));
+  if(!popupDayEvents.length && published.length===1)return openArchiveLecture(published[0].slug);
   const [y, m, d] = dateStr.split('-').map(Number);
   document.getElementById('sched-popup-date').textContent = `${d} ${MONTHS_GEN[m-1]}`;
-  document.getElementById('sched-popup-events').innerHTML = popupDayEvents.map((e, i) => `
+  document.getElementById('sched-popup-events').innerHTML = popupDayEvents.map((e, i) => {
+    // Recurring sales announcements describe the planned format, even on practice-only days.
+    const replay=e.replay_state||e.live_record_id;
+    const repeated=replay && e.category && e.category.trim()===e.title?.trim();
+    return `
     <div class="sched-event-item" style="border-left:3px solid ${categoryColor(e.category)}">
-      ${e.category ? `<div class="sched-event-time" style="color:${categoryColor(e.category)}">${e.category}${e.time ? ' · '+e.time : ''}</div>` : (e.time ? `<div class="sched-event-time">${e.time}</div>` : '')}
+      ${e.category && !repeated ? `<div class="sched-event-time" style="color:${categoryColor(e.category)}">${e.category}${e.time ? ' · '+e.time : ''}</div>` : (e.time ? `<div class="sched-event-time">${e.time}</div>` : '')}
       <div class="sched-event-title">${e.title}</div>
-      ${e.description ? `<div class="sched-event-desc">${e.description}</div>` : ''}
+      ${e.description && !repeated ? `<div class="sched-event-desc">${e.description}</div>` : ''}
       ${schedEventActionsHtml(e, i, dateStr)}
-    </div>`).join('');
+    </div>`;
+  }).join('');
   /* Записи с этого дня — отдельным блоком под встречами. Их может не быть
      вовсе (будущий день), могут быть без встречи в списке (категория
      отфильтрована), и обе ситуации нормальны */
   /* v450: теория первой, практики за ней по номеру; у каждой — подпись */
-  const recs = (archiveDays[dateStr] || []).slice().sort(function(a, b){
+  const recs = published.slice().sort(function(a, b){
     const ka = a.family_kind === 'practice' ? 1 : 0, kb = b.family_kind === 'practice' ? 1 : 0;
     return ka !== kb ? ka - kb : (a.part_no || 0) - (b.part_no || 0);
   });
@@ -39185,7 +39234,7 @@ function openDayPopup(dateStr,events){
     if (r.family_kind === 'practice'){
       let h = escapeHtml(t('lib.kind_practice').replace('{n}', r.part_no || ''));
       if (r.parent_slug && !sameDay[r.parent_slug])
-        h += ' · <span class="lec-parent-link" onclick="event.stopPropagation();openArchiveLecture(' + jsArg(safeContentKey(r.parent_slug)) + ')">'
+        h += ' · <span class="lec-parent-link" onclick="event.stopPropagation();openArchiveLecture(' + jsArg(r.parent_slug) + ')">'
            + escapeHtml(t('lib.practice_of').replace('{название}', r.parent_title || '')) + '</span>';
       return '<div class="lec-kicker" style="margin-bottom:3px">' + h + '</div>';
     }
@@ -39194,13 +39243,14 @@ function openDayPopup(dateStr,events){
   if (recEl){
     recEl.innerHTML = !recs.length ? '' : (
       `<div class="section-label" style="margin:14px 0 8px">${recs.length === 1 ? 'Запись занятия' : 'Записи занятия'}</div>` +
-      recs.map(r => `<div class="sched-event-item" style="border-left:3px solid var(--warm);cursor:pointer${r.family_kind === 'practice' && sameDay[r.parent_slug] ? ';margin-left:14px' : ''}" onclick="openArchiveLecture('${safeContentKey(r.slug)}')">
+      recs.map(r => `<div class="sched-event-item sched-record-choice" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" style="border-left:3px solid var(--warm);cursor:pointer${r.family_kind === 'practice' && sameDay[r.parent_slug] ? ';margin-left:14px' : ''}" onclick="openArchiveLecture(${jsArg(r.slug)})">
         ${recKicker(r)}
         <div class="sched-event-title">${r.title}</div>
         <div class="sched-event-desc">${[r.duration_minutes ? r.duration_minutes + ' мин' : '', r.has_audio ? 'есть аудио' : '', r.has_insights ? 'есть главные идеи' : ''].filter(Boolean).join(' · ') || 'открыть карточку'}</div>
       </div>`).join('')
     );
   }
+  document.getElementById('sched-popup').scrollTop=0;
   document.getElementById('sched-popup-overlay').classList.add('open');
 }
 
@@ -39225,11 +39275,11 @@ function schedEventKey(e){
 }
 function schedEventActionsHtml(e, i, dateStr){
   if (!e) return '';
-  if (!isMember && !(e.replay_state && typeof isPaused!=='undefined' && isPaused)) return `<div class="lec-links" style="margin-top:10px"><button class="lec-link-btn locked" onclick="openPaywall()">${e.replay_state ? 'Смотреть запись' : 'Попасть на занятие'}</button></div>`;
+  if (!isMember && !((e.replay_state||e.live_record_id) && typeof isPaused!=='undefined' && isPaused)) return `<div class="lec-links" style="margin-top:10px"><button class="lec-link-btn locked" onclick="openPaywall()">${e.replay_state||e.live_record_id ? 'Смотреть запись' : 'Попасть на занятие'}</button></div>`;
   if(e.replay_state||e.live_record_id){
-    const live=e.live_record_id?`<button class="lec-link-btn" onclick="openScheduleLiveRecording(${Number(e.live_record_id)})">Запись эфира · Kinescope</button>`:'';
-    const meet=e.replay_state?`<button class="lec-link-btn" onclick="openMeetingRecording(${Number(e.id)})">${e.live_record_id?'Запись телемоста':'Смотреть запись'}</button>`:'';
-    return `<div class="lec-links" style="margin-top:12px;display:flex;gap:12px;flex-wrap:wrap">${live}${meet}</div>`;
+    const live=e.live_record_id?`<button class="lec-link-btn" onclick="openScheduleLiveRecording(${Number(e.live_record_id)})">Запись эфира</button>`:'';
+    const meet=e.replay_state?`<button class="lec-link-btn" onclick="openMeetingRecording(${Number(e.id)})">${e.live_record_id?'Запись практики':'Смотреть запись'}</button>`:'';
+    return `<div class="lec-links sched-replays" style="margin-top:14px">${live}${meet}</div>`;
   }
   if(e.meeting_finished)return '';
   var w = schedEventWindow(e, dateStr), key = schedEventKey(e), now = Date.now();
@@ -39244,9 +39294,19 @@ function schedEventActionsHtml(e, i, dateStr){
     + (e.link ? `<div class="sched-not-yet">${esc2(nbT('live.not_yet') || '')}</div>` : '');
 }
 async function openScheduleLiveRecording(id){
-  try{const data=await apiRequest(API_URL+'/meetings/live-recordings/'+Number(id));openUrl(data.url);}
-  catch(e){if(typeof showToast==='function')showToast('Не удалось открыть запись. Попробуй ещё раз.');}
+  if(!isMember && !isPaused)return openPaywall();
+  cancelScheduleLive();
+  const request=new AbortController();
+  openScheduleLiveRecording.pending=request;
+  const view=document.querySelector('.view.active'),owner=telegramId;
+  const active=()=>!request.signal.aborted && view?.classList.contains('active') && owner===telegramId;
+  try{
+    const data=await apiRequest(API_URL+'/meetings/live-recordings/'+Number(id),{signal:request.signal});
+    if(active() && data.url)openUrl(data.url);
+  }catch(e){if(active())showToast('Не удалось открыть запись. Попробуй ещё раз.');}
+  finally{if(openScheduleLiveRecording.pending===request)openScheduleLiveRecording.pending=null;}
 }
+function cancelScheduleLive(){openScheduleLiveRecording.pending?.abort();}
 function schedRemind(i, dateStr){
   var e = popupDayEvents[i]; if (!e) return;
   var key = schedEventKey(e); if (!key) return;
@@ -39259,6 +39319,7 @@ function schedJoin(i){
 }
 
 function closeSchedPopup(){
+  cancelScheduleLive();
   document.getElementById('sched-popup-overlay').classList.remove('open');
 }
 
@@ -50238,6 +50299,7 @@ function plHasAudio(lec){ return !!(lec && (lec.has_audio || (lec.audio_url || '
 /* Главная точка входа: жмут «Слушать» на карточке. Очередь — весь список, где
    человек нажал, но только те занятия, у которых аудио есть */
 function playLecture(index, src){
+  if(src==='schedule'){closeScheduleLesson();closeSchedPopup();}
   if(!lectureRecordingAccess((cardList(src)||[])[index]) && audioPreviewMin()<=0){openPaywall();return;}
   /* v381: заслон `!isMember → пейвол` снят. Сервер сам отдаёт гостю урезанное
      превью (настройка «минут превью»), а при нуле отвечает 402 — и тогда

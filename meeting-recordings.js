@@ -1,29 +1,5 @@
 /* Private Telemost replay. The permanent target is meeting_<calendar event ID>. */
 let meetingPlayer=null, meetingGeneration=0, meetingPreviousFocus=null, meetingPreviousOverflow=null;
-// Streams and the personal plan above the library can arrive after the card.
-// Stop aligning immediately when the reader takes over.
-function showMeetingLecture(lesson){
- showSingleLecture(lesson);
- const view=document.getElementById('view-library'),list=document.getElementById('lib-list');
- if(!view||!list)return;
- const inputs=['pointerdown','touchstart','wheel','keydown'];
- let observer,timer;
- function stopMeetingAlignment(){
-  observer?.disconnect();clearTimeout(timer);
-  for(const name of inputs)window.removeEventListener(name,stopMeetingAlignment,true);
- }
- function alignMeetingLesson(){
-  if(libraryTargetLecture!==lesson||!view.classList.contains('active'))return stopMeetingAlignment();
-  const marker=Array.from(list.querySelectorAll('.save-btn[data-slug]')).find(el=>el.dataset.slug===lesson.slug);
-  marker?.closest('.lec-card')?.scrollIntoView({block:'center',behavior:'instant'});
- }
- alignMeetingLesson();
- if(typeof ResizeObserver==='undefined')return;
- observer=new ResizeObserver(alignMeetingLesson);
- observer.observe(view);observer.observe(list);
- for(const name of inputs)window.addEventListener(name,stopMeetingAlignment,{capture:true,passive:true});
- timer=setTimeout(stopMeetingAlignment,12000);
-}
 function meetingBack(){
  const surface=meetingPlayer?.wrapper;
  if(surface&&(surface.classList.contains('club-video-expanded')||document.fullscreenElement===surface||surface.contains(document.fullscreenElement))){
@@ -56,7 +32,7 @@ function meetingLessons(body,items,gen){
     if(gen!==meetingGeneration)return;
     if(!isMember){closeMeetingRecording();openPaywall();return;}
     if(!lesson?.title||lesson.slug!==item.slug||lesson.recording_access===false)throw Error('Missing meeting lesson');
-    closeMeetingRecording();closeSchedPopup();showMeetingLecture(lesson);
+    closeMeetingRecording();openArchiveLecture(item.slug,lesson);
    }catch(e){
     if(gen!==meetingGeneration)return;
     note.textContent='Занятие пока не открылось. Нажми на него ещё раз.';
@@ -87,6 +63,7 @@ function closeMeetingRecording(){
  if(d)window.appSyncNavigation?.();
 }
 async function openMeetingRecording(id){
+ if(typeof cancelScheduleLive==='function')cancelScheduleLive();
  if(typeof isMember!=='undefined'&&!isMember&&!(typeof isPaused!=='undefined'&&isPaused)){openPaywall();return;}
  closeMeetingRecording();const gen=meetingGeneration;
  id=Number(id);if(!Number.isSafeInteger(id)||id<=0)return;
