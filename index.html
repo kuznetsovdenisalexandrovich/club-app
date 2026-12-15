@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v918 -->
+<!-- FILE_VERSION: index-v919 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v918';
+window.CLUB_BUILD_ID = 'app-v919';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13533,8 +13533,8 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
     </div>
 
     <div class="fp-tabs">
-      <div class="fp-tab fp-tab-on" id="fp-tab-marks" data-text="player.tab_marks">Таймкоды</div>
-      <div class="fp-tab" id="fp-tab-queue" data-text="player.tab_queue">Очередь</div>
+      <button type="button" class="fp-tab fp-tab-on" id="fp-tab-marks" data-text="player.tab_marks" aria-controls="fp-list" aria-pressed="true">Таймкоды</button>
+      <button type="button" class="fp-tab" id="fp-tab-queue" data-text="player.tab_queue" aria-controls="fp-list" aria-pressed="false">Очередь</button>
     </div>
     <div class="fp-list" id="fp-list"></div>
   </div>
@@ -15023,18 +15023,25 @@ body.player-open{padding-bottom:calc(40px + var(--pl-nav,82px) + var(--pl-height
 @media(max-height:560px){.fp-cover{width:min(14dvh,80px);margin:4px auto 8px}.fp-title{font-size:16px}.fp-progress{margin-top:8px}.fp-controls-row{margin:8px 0 12px}}
 body:has(#view-access.active) #mini-player,body:has(#view-club-info.active) #mini-player{display:none!important}
 
-.fp-tabs{display:flex;gap:8px;margin:2px 0 12px}
+.fp-tabs{display:flex;gap:14px;margin:2px 0 12px}
 .fp-tab{
-  flex:1;text-align:center;padding:9px 10px;border-radius:14px;
+  flex:1;min-width:0;overflow-wrap:anywhere;font-family:inherit;text-align:center;padding:9px 10px;border-radius:14px;
   background:var(--card2);border:1px solid var(--border);
   font-size:12.5px;font-weight:700;color:var(--text-dim);cursor:pointer;
 }
-.fp-tab.fp-tab-on{background:var(--warm-deep);border-color:transparent;color:#fff}
+.fp-tab.fp-tab-on{color:var(--text);border-color:var(--warm);box-shadow:0 0 12px rgba(248,100,51,.23)}
 .fp-list{padding-bottom:4px}
 
-.pq-row{display:flex;align-items:center;gap:11px;padding:10px 6px;border-radius:14px;cursor:pointer}
+#fp-sheet{scroll-padding-top:68px;overscroll-behavior:contain}
+#fp-sheet .fp-head{position:sticky;top:0;z-index:5;padding:10px 0;margin:0;background:linear-gradient(var(--bg2),var(--bg2)),var(--bg)}
+#fp-sheet .fp-title,#fp-sheet .ptc-text{overflow-wrap:anywhere;min-width:0}
+#fp-sheet .fp-sub{margin-top:10px}
+.pq-row{width:100%;font:inherit;text-align:left;background:none;border:0;color:var(--text);display:flex;align-items:center;gap:11px;padding:10px 6px;border-radius:14px;cursor:pointer}
 .pq-row.pq-now{background:var(--card2)}
 .pq-row.pq-now .pq-title{color:var(--warm)}
+.pq-row:has(.pq-retry) .pq-title{color:var(--text)}
+.pq-retry{display:block;color:var(--warm);margin-top:10px;text-decoration:underline;text-underline-offset:3px}
+.pq-row:has(.pq-retry) .pq-eq span{animation:none}
 .pq-num{width:20px;flex:0 0 20px;text-align:center;font-size:12px;color:var(--text-faint);
   font-variant-numeric:tabular-nums}
 .pq-eq{display:flex;gap:2px;align-items:flex-end;height:12px;width:20px;flex:0 0 20px;justify-content:center}
@@ -15046,8 +15053,7 @@ body:has(#view-access.active) #mini-player,body:has(#view-club-info.active) #min
 .pq-cover{width:38px;height:38px;border-radius:10px;flex:0 0 38px;overflow:hidden;
   background:linear-gradient(135deg,var(--warm),var(--lav))}
 .pq-cover img{width:100%;height:100%;object-fit:cover;display:block}
-.pq-title{font-size:13.5px;font-weight:600;flex:1;min-width:0;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pq-title{font-size:13.5px;font-weight:600;flex:1;min-width:0;line-height:1.4;overflow-wrap:anywhere}
 
 .ptc-row{display:flex;align-items:flex-start;gap:11px;padding:10px 6px;border-radius:14px;cursor:pointer}
 .ptc-row.ptc-now{background:var(--card2)}
@@ -50245,6 +50251,7 @@ function plFailed(track){
   track.controller.abort();
   plSetPlayIcon(false);
   plSubtitle('Повторить загрузку',true);
+  if (plTab==='queue' && plEl('fp-overlay')?.classList.contains('open')) plRenderList();
   for(const id of ['mp-play','fp-play'])plEl(id).setAttribute('aria-label','Повторить загрузку аудио');
 }
 function plLoadCurrent(autoplay){
@@ -50437,6 +50444,7 @@ function plOpenFull(){
   hideOnbTip();
   ov.classList.add('open');
   plRenderList();
+  plEl('fp-sheet').scrollTop = 0;
   // Бар уровня стоит выше по z-index и накрыл бы шапку плеера вместе с
   // крестиком — убираем его на время (условия в levelBarMustHide)
   if (typeof renderLevelCard === 'function') renderLevelCard();
@@ -50458,8 +50466,11 @@ function plCloseFull(){
 function plSetTab(tab){
   plTab = tab;
   var q = plEl('fp-tab-queue'), m = plEl('fp-tab-marks');
-  if (q) q.classList.toggle('fp-tab-on', tab === 'queue');
-  if (m) m.classList.toggle('fp-tab-on', tab === 'marks');
+  for (const [button, selected] of [[q,tab==='queue'],[m,tab==='marks']]){
+    if (!button) continue;
+    button.classList.toggle('fp-tab-on', selected);
+    button.setAttribute('aria-pressed',String(selected));
+  }
   plRenderList();
 }
 
@@ -50470,22 +50481,35 @@ function plRenderList(){
 }
 
 function plRenderQueue(wrap){
+  const focused = Array.prototype.indexOf.call(wrap.children,document.activeElement);
   wrap.innerHTML = '';
   plQueue.forEach(function(lec, i){
-    var row = document.createElement('div');
+    var row = document.createElement('button');
+    row.type = 'button';
+    if (i===plIndex) row.setAttribute('aria-current','true');
     row.className = 'pq-row' + (i === plIndex ? ' pq-now' : '');
     row.innerHTML =
       (i === plIndex
-        ? '<div class="pq-eq"><span></span><span></span><span></span></div>'
-        : '<div class="pq-num">' + (i + 1) + '</div>')
-      + '<div class="pq-cover">' + plCoverHtml(lec) + '</div>'
-      + '<div class="pq-title"></div>';
+        ? '<span class="pq-eq"><span></span><span></span><span></span></span>'
+        : '<span class="pq-num">' + (i + 1) + '</span>')
+      + '<span class="pq-cover">' + plCoverHtml(lec,true) + '</span>'
+      + '<span class="pq-title"></span>';
     // Название через textContent, не через строку разметки: в заголовках лекций
     // встречаются кавычки и угловые скобки
     row.querySelector('.pq-title').textContent = lec.title || '';
-    row.onclick = function(){ if (i !== plIndex){ plIndex = i; plLoadCurrent(true); } };
+    if (i === plIndex && plTrack?.failed){
+      const retry=document.createElement('span');
+      retry.className='pq-retry';
+      retry.textContent='Повторить загрузку';
+      row.querySelector('.pq-title').appendChild(retry);
+    }
+    row.onclick = function(){
+      if (i !== plIndex){ plIndex = i; plLoadCurrent(true); }
+      else if(plTrack?.failed) plPlay();
+    };
     wrap.appendChild(row);
   });
+  if (focused>=0) wrap.children[focused]?.focus({preventScroll:true});
 }
 
 function plJumpToMark(sec){
