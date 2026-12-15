@@ -116,3 +116,27 @@ test('Home news links to the feed and notification shortcuts live in schedule an
   assert.match(slice('id="view-profile"', 'id="view-schedule"'),/onclick="openNotificationsSection\(\)">Уведомления/);
   assert.match(slice('id="view-schedule"', 'id="notif-section"'),/onclick="openNotificationsSection\(\)">Настроить уведомления/);
 });
+
+test('hiding the only news removes its heading and a later publication can reuse the same text', async()=>{
+ const c=app();c.queueMicrotask=queueMicrotask;
+ c.card.querySelector=()=>c.card.innerHTML.includes('news-hide')?c.button:null;
+ c.button.closest=()=>({remove(){}});
+ let id=18;
+ c.apiRequest=async path=>path.endsWith('/news/latest')?{news_id:id,common_text:'Анонс'}:{};
+ vm.runInContext('homeMarks().ready=true',c);
+ await c.loadNews();c.button.onclick();assert.equal(c.header.style.display,'none');
+ await c.loadNews();assert.equal(c.header.style.display,'none');
+ id++;await c.loadNews();assert.equal(c.header.style.display,'flex');
+});
+test('a direct digest visit before shelf data is scoped to the current account and issue',()=>{
+ const c=app();c.queueMicrotask=queueMicrotask;c.document.querySelectorAll=()=>[];
+ vm.runInContext("let digestLatest=null;"+slice('function dgSeenKey()', 'async function ensureDigestLatest()'),c);
+ vm.runInContext("dgMarkSeen('dec');digestLatest={slug:'dec'};applyHomeMarks({})",c);
+ assert.equal(c.dgIsNew(),false);
+ vm.runInContext("digestLatest={slug:'jan'};dgMarkSeen('dec')",c);
+ assert.equal(c.dgIsNew(),true);
+ vm.runInContext("telegramId=456;digestLatest={slug:'dec'};applyHomeMarks({})",c);
+ assert.equal(c.dgIsNew(),true);
+ vm.runInContext("applyHomeMarks({home_seen:['digest:dec']})",c);
+ assert.equal(c.dgIsNew(),false);
+});

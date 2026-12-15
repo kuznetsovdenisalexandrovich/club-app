@@ -91,7 +91,7 @@ window.QuizRecommendations=(function(){
       audio=new ClubLessonAudio(slot,{url:full?manifest.url:manifest.sources[0].url,lecture:l,
         onPlaying:()=>{if(typeof rememberLastLecture==='function')rememberLastLecture(l,'audio');if(window.GuestExperiment?.branch()==='A')GuestExperiment.signal('started');},
         onEnded:()=>{if(window.GuestExperiment?.branch()==='A')GuestExperiment.signal('completed');qrEnded(data,context);},
-        onError:()=>{if(ticket!==generation)return;window.ClubAppRescue?.fail('content_error');qrNote('Не удалось загрузить аудио. Нажми ▶, чтобы повторить.');}});
+        onError:()=>{if(ticket!==generation)return;window.ClubAppRescue?.fail('content_error');qrNote('Не удалось загрузить аудио. Нажми «Воспроизвести», чтобы повторить.');}});
       qrNote(full?'Полная аудиоверсия. Видео этого занятия пока открывается на внешней площадке.':'Короткая аудиоверсия · около 10 минут. Видео готовится.');
     }catch(e){if(ticket!==generation)return;document.getElementById('learning-slot').innerHTML='<button class="learning-primary" data-learning="retry">Повторить загрузку</button>';qrNote('Сейчас не удалось открыть занятие.');window.ClubAppRescue?.fail('content_error');}
   }

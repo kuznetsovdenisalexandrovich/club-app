@@ -17,13 +17,13 @@ window.ClubLessonAudio=class {
   listen('play',()=>{if(typeof plPause==='function')plPause();if(typeof filmPipPause==='function')filmPipPause();sync();});
   listen('playing',()=>{this.status.textContent='';msTake('lesson-podcast',{title:lecture.title,cover:lecSquareCover(lecture)}, {play:()=>this.play(),pause:()=>this.pause(),stop:()=>this.pause(),seekbackward:()=>this.skip(-15),seekforward:()=>this.skip(15),seekto:d=>this.seekTo(d.seekTime)});sync();onPlaying();});
   listen('pause',sync);listen('ended',()=>{sync();onEnded();});
-  listen('error',()=>{sync();this.status.textContent='Аудио не загрузилось. Нажми ▶, чтобы повторить.';onError();});
+  listen('error',()=>{sync();this.status.textContent='Аудио не загрузилось. Нажми «Воспроизвести», чтобы повторить.';onError();});
   this.root.addEventListener('click',e=>{switch(e.target.closest('[data-podcast]')?.dataset.podcast){case 'play':this.media.paused?this.play():this.pause();break;case 'back':this.skip(-15);break;case 'forward':this.skip(15);break;case 'speed':{const speeds=[1,1.25,1.5,1.75,2];this.media.playbackRate=speeds[(speeds.indexOf(this.media.playbackRate)+1)%speeds.length];const b=this.root.querySelector('[data-podcast="speed"]');b.textContent=this.media.playbackRate+'×';b.setAttribute('aria-label','Скорость '+b.textContent);break;}}},{signal:this.events.signal});
   this.seek.addEventListener('input',()=>this.seekTo(this.media.duration*Number(this.seek.value)/100),{signal:this.events.signal});progress();
  }
  seekTo(seconds){if(!this.dead&&Number.isFinite(seconds)&&Number.isFinite(this.media.duration))this.media.currentTime=Math.max(0,Math.min(this.media.duration,seconds));}
  skip(seconds){this.seekTo(this.media.currentTime+seconds);}
- play(){if(this.dead)return Promise.resolve();if(this.media.error)this.media.load();return this.media.play().catch(()=>{if(!this.dead){this.playButton.innerHTML=PL_ICON_PLAY;this.playButton.setAttribute('aria-label','Слушать');this.status.textContent='Нажми ▶, чтобы начать прослушивание.';}});}
+ play(){if(this.dead)return Promise.resolve();if(this.media.error)this.media.load();return this.media.play().catch(()=>{if(!this.dead){this.playButton.innerHTML=PL_ICON_PLAY;this.playButton.setAttribute('aria-label','Слушать');this.status.textContent='Нажми «Воспроизвести», чтобы начать прослушивание.';}});}
  pause(){this.media.pause();}
  get hidden(){return this.root.hidden;}
  set hidden(value){this.root.hidden=value;}

@@ -57,7 +57,7 @@ window.GuestExperiment=(function(){
   if(!mediaSpec?.slug)return;
   const btn=document.querySelector('[data-gx="audio"]');if(!btn)return;
   if(audio&&!audio.hidden){audio.pause();audio.hidden=true;document.getElementById('gx-media').hidden=false;btn.textContent='Слушать как подкаст';return;}
-  if(audio){player?.action('pause');document.getElementById('gx-media').hidden=true;audio.hidden=false;btn.textContent='Вернуться к видео';audio.play().catch(()=>note('Нажми ▶ в аудиоплеере.'));return;}
+  if(audio){player?.action('pause');document.getElementById('gx-media').hidden=true;audio.hidden=false;btn.textContent='Вернуться к видео';audio.play().catch(()=>note('Нажми «Воспроизвести» в аудиоплеере.'));return;}
   const ticket=generation;btn.disabled=true;
   try{
    const d=await apiRequest(API_URL+'/learning/media/'+encodeURIComponent(mediaSpec.slug)+'?kind=audio',{},15000);if(ticket!==generation)return;
@@ -65,7 +65,7 @@ window.GuestExperiment=(function(){
    const slot=document.createElement('div');document.getElementById('gx-media').after(slot);
    audio=new ClubLessonAudio(slot,{url:d.sources[0].url,lecture:mediaSpec,onPlaying:()=>gxSignal('started'),onEnded:()=>{note('Фрагмент закончился. Полное занятие — в клубе.');gxSignal('completed');},onError:()=>note('Аудио не загрузилось. Можно повторить или вернуться к видео.')});
    document.getElementById('gx-media').hidden=true;btn.textContent='Вернуться к видео';
-   audio.play().catch(()=>note('Нажми ▶ в аудиоплеере.'));
+   audio.play().catch(()=>note('Нажми «Воспроизвести» в аудиоплеере.'));
   }catch(e){if(ticket===generation)note('Аудиоверсия пока недоступна. Видео остаётся здесь.');}finally{if(ticket===generation)btn.disabled=false;}
  }
  async function gxRender(){

@@ -47,3 +47,25 @@ test('widget shares in-flight request, preserves loaded data after failure',asyn
   const previous=els['cal-widget-grid'].innerHTML;c.apiRequest=async()=>{throw Error('offline')};
   await c.loadWidgetMonth();assert.equal(els['cal-widget-grid'].innerHTML,previous);assert.match(els['cal-widget-today'].innerHTML,/Live/);
 });
+test('meeting and live replays use real routes even when the library archive is empty',async()=>{
+ const {c,els}=setup('2026-12-15T10:00Z');
+ c.apiRequest=async()=>({days:{'2026-12-10':[{id:49,replay_state:'recording'}],'2026-12-11':[{live_record_id:22}],'2026-12-17':[{title:'Upcoming'}]}});
+ c.openMeetingRecording=id=>c.meeting=id;
+ c.openScheduleLiveRecording=id=>c.live=id;
+ await c.loadWidgetMonth();
+ assert.equal(els['cal-widget-grid'].innerHTML.match(/week-play/g).length,2);
+ assert.equal(els['week-tip'].hidden,false);
+ els['week-tip'].onclick();assert.equal(c.live,22);
+ c.widgetPick('2026-12-10');assert.equal(c.meeting,49);
+});
+test('no emoji or text presentation arrows in home controls or schedule',()=>{
+ for(const area of [html.slice(html.indexOf('id="digest-top-notice"'),html.indexOf('id="view-profile"')),html.slice(html.indexOf('let widgetOffset='),html.indexOf('async function renderTodayLine()'))]){
+   assert.ok(area.length>100);
+   assert.doesNotMatch(area.replace(/<!--[\s\S]*?-->/g,''),/[\p{Emoji_Presentation}\u2196-\u2199\u25b6\u25c0\ufe0f]/u);
+ }
+ assert.ok(!html.includes('↗'));
+});
+test('mobile pictographs cannot return in the app markup, styles or embedded handlers',()=>{
+ const offending=html.split('\n').filter(line=>!/^\s*(?:\/\/|<!--|\/\*|\*)/.test(line)&&/[\p{Emoji_Presentation}\u2196-\u2199\u23f8\u2600\u25b6\u25c0\u{1f441}]/u.test(line)&&!line.includes('не символом'));
+ assert.deepEqual(offending.map(s=>s.slice(0,55)),[]);
+});
