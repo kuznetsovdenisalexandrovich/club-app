@@ -107,3 +107,12 @@ test('hide only common news across redraws and reload, leaving personal and urge
  c.telegramId=123;c.text='Новая публикация';
  await c.loadNews();assert.match(c.card.innerHTML,/Новая публикация/);
 });
+
+test('Home news links to the feed and notification shortcuts live in schedule and profile',()=>{
+  const header=slice('id="news-header"', 'id="news-card"');
+  assert.match(header,/<a [^>]*href="#dgs"[^>]*openFeed\(\)[^>]*>Все обновления<\/a>/);
+  assert.doesNotMatch(header,/<button|openNotificationsSection/);
+  assert.doesNotMatch(slice('id="news-header"', 'id="view-profile"'),/onclick="openNotificationsSection\(\)"/);
+  assert.match(slice('id="view-profile"', 'id="view-schedule"'),/onclick="openNotificationsSection\(\)">Уведомления/);
+  assert.match(slice('id="view-schedule"', 'id="notif-section"'),/onclick="openNotificationsSection\(\)">Настроить уведомления/);
+});
