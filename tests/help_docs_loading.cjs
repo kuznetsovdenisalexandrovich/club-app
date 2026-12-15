@@ -5,3 +5,16 @@ test('invalid response is not cached; retry succeeds',async()=>{let calls=0;cons
 test('parallel openings share request and latest target wins',async()=>{let resolve,calls=0;const f=fixture(()=>{calls++;return new Promise(r=>resolve=r)});const a=f.run("hdTarget={secKey:'old',artKey:'old'};helpDocsLoad()");const b=f.run("hdTarget={secKey:'a',artKey:'b'};helpDocsLoad()");resolve(data);await Promise.all([a,b]);assert.equal(calls,1);assert.equal(f.main.innerHTML,'a:b')});
 test('closed window is not navigated by late response',async()=>{let resolve;const f=fixture(()=>new Promise(r=>resolve=r));const p=f.run('helpDocsLoad()');f.close();const before=f.main.innerHTML;resolve(data);await p;assert.equal(f.main.innerHTML,before)});
 test('empty valid docs are cached, transport failures are retryable',async()=>{let calls=0;const f=fixture(async()=>{if(++calls===1)throw Error('timeout');return{sections:[]}});await f.run('helpDocsLoad()');assert.match(f.main.innerHTML,/hd-retry/);await f.run('helpDocsLoad()');await f.run('helpDocsLoad()');assert.equal(calls,2)});
+test('help uses one top inset and Telegram Back dismisses the drawer first',()=>{
+ const mobile=source.split('@media (max-width:880px){#hd-overlay .top{')[1].split('}')[0];
+ assert.doesNotMatch(mobile,/env\(safe-area-inset-top|var\(--safe-top/);
+ assert.match(source,/#hd-overlay \.top\{[^}]*margin-top:calc\(var\(--safe-top/);
+ const action=source.match(/'hd-overlay':(.*),\n/)[1];
+ const events=[];let open=true;
+ const back=vm.runInNewContext(action,{
+   document:{getElementById:id=>id==='hd-side'?{classList:{contains:()=>open}}:null},
+   helpDocsToggleSide:value=>{open=value;events.push('menu')},
+   closeHelpDocs:()=>events.push('help')
+ });
+ back();back();assert.deepEqual(events,['menu','help']);
+});
