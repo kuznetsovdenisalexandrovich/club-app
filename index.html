@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v924 -->
+<!-- FILE_VERSION: index-v925 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v924';
+window.CLUB_BUILD_ID = 'app-v925';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11709,7 +11709,7 @@ html[data-tg-native-back] #view-magazine .mag-back{display:none}
 .cal-widget-card .cal-weekdays{color:var(--text);font-size:11px;text-transform:uppercase;margin:0 0 8px;padding:0}
 #cal-widget-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px 0;margin-bottom:10px}
 .week-loading{grid-column:1/-1;height:114px}
-.week-day{display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:2px;height:52px;padding:5px 0 0;font:22px/1.15 Georgia,serif;border:0;border-radius:13px;background:none;color:var(--text);cursor:pointer}
+.week-day{display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:2px;height:52px;padding:5px 0 0;font:20px/25px Georgia,serif;border:0;border-radius:13px;background:none;color:var(--text);cursor:pointer}
 .week-day:disabled{opacity:.42;cursor:default}
 .week-day.recorded,#week-tip,.week-line small{color:var(--warm)}
 .week-day[aria-current]{font-weight:bold;text-decoration:underline;text-underline-offset:2px}
@@ -22270,6 +22270,7 @@ function applyHomeMarks(prefs){
  if(state.pending.size)sendHomeMarks(state);
  else try{localStorage.removeItem('club_marks_pending:'+state.id)}catch{}
  state.redraw?.();
+ if(typeof updateWeekTip==='function')updateWeekTip();
  if(typeof dgPaintNew==='function')dgPaintNew();
 }
 
@@ -38981,10 +38982,26 @@ function scheduleReplays(events,archive){
   return result;
 }
 function widgetRecords(d){return scheduleReplays(widgetDaysData[d]||[],archiveDays[d]||[]);}
+// A selected date on initial render does not mean the member opened a lesson.
+function updateWeekTip(opened=false){
+  const tip=document.getElementById('week-tip');
+  if(!tip)return;
+  const state=homeMarks(), mark='meeting:calendar_tip', key='club_calendar_tip:'+state.id;
+  if(state.calendarTipSeen===undefined){
+    try{state.calendarTipSeen=localStorage.getItem(key)==='1'}catch{}
+  }
+  if(!state.calendarTipSeen&&(opened||homeHasMark(mark))){
+    state.calendarTipSeen=true;
+    try{localStorage.setItem(key,'1')}catch{}
+  }
+  tip.hidden=!tip.dataset.recorded||!state.ready||!!state.calendarTipSeen;
+  if(state.calendarTipSeen&&(opened||state.ready)&&!homeHasMark(mark))homeMark(mark);
+}
 function widgetOpen(d,replay=false){
   if(typeof cancelScheduleLive==='function')cancelScheduleLive();
   const records=widgetRecords(d);
   if(records.length===1 && (replay || (widgetDaysData[d]?.length||0)<=1 && (d<widgetRange(0).today || !widgetDaysData[d]?.length || records[0].meeting || records[0].live))){
+    updateWeekTip(true);
     if(records[0].meeting)return openMeetingRecording(records[0].meeting);
     if(records[0].live)return openScheduleLiveRecording(records[0].live);
     return openArchiveLecture(records[0].slug);
@@ -39015,7 +39032,8 @@ function renderWidgetDays(){
       (replay?marker:busy?'<span class="week-dot"></span>':'')+'</button>';
   }).join('');
   if(focused)grid.querySelector('[data-day="'+focused+'"]')?.focus({preventScroll:true});
-  tip.hidden=!recorded.length;
+  tip.dataset.recorded=recorded.length?'1':'';
+  updateWeekTip();
   tip.onclick=()=>widgetOpen(recorded.at(-1),true);
   line.hidden=!selected;
   if(!selected){
@@ -39056,7 +39074,9 @@ async function loadWidgetMonth(navigation=false){
     const line=document.getElementById('cal-widget-today');
     delete line.dataset.next;
     line.hidden=true;
-    document.getElementById('week-tip').hidden=true;
+    const tip=document.getElementById('week-tip');
+    delete tip.dataset.recorded;
+    tip.hidden=true;
     grid.innerHTML='<span class="week-loading"></span>';
   }
   widgetDates=dates;
@@ -39202,6 +39222,7 @@ function openDayPopup(dateStr,events){
   popupDayEvents = events || calDaysData[dateStr] || widgetDaysData[dateStr] || [];
   cancelScheduleLive();
   const choices=scheduleReplays(popupDayEvents,archiveDays[dateStr]||[]);
+  if(popupDayEvents.length||choices.length)updateWeekTip(true);
   const published=choices.filter(r=>r.slug);
   popupDayEvents=popupDayEvents.filter(e=>!e.lectures?.length && !(e.replay_state==='library' && published.length));
   if(!popupDayEvents.length && published.length===1)return openArchiveLecture(published[0].slug);
