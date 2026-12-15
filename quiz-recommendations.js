@@ -15,9 +15,6 @@ window.QuizRecommendations=(function(){
     personalRequest={who,promise};return promise;
   }
   function qrItems(){return personalOwner===owner()?personal:[];}
-  function qrMapHtml(){const rows=qrItems();if(!rows.length)return '';
-    return '<section class="learning-map" aria-label="Твои рекомендации"><h3>Под твои задачи</h3>'+rows.map(x=>'<button class="learning-map-item" data-learning="lesson" data-slug="'+esc(x.slug)+'"><span>'+esc(x.lecture.title)+'</span><small>'+esc(x.reasons.join(' · '))+'</small></button>').join('')+'</section>';
-  }
   function qrNote(text){const el=document.getElementById('learning-note');if(el)el.textContent=text;}
   function qrOffer(data){
     const el=document.getElementById('quiz-learning-offer');if(!el)return;
@@ -115,11 +112,6 @@ window.QuizRecommendations=(function(){
     await qrRender(data,'resume',ticket);
   }
   function qrOriginal(){const resume=owned?.context==='resume';qrDispose();if(resume){closeQuiz();switchView('library');return;}bypass=true;openQuizShadow();}
-  async function qrOpenLesson(slug){
-    const item=qrItems().find(x=>x.slug===slug);if(!item)return;
-    // Use the existing library route for the complete member lesson.
-    await openLectureByKey(safeContentKey(slug),'audio');
-  }
   document.addEventListener('click',async e=>{
     const button=e.target.closest('[data-learning]');if(!button)return;
     const action=button.dataset.learning;
@@ -128,12 +120,11 @@ window.QuizRecommendations=(function(){
       if(prepared?.failed)prepared=null;
       return qrPrepare(quizResult,quizEntryContext);
     }
-    if(action==='lesson')return qrOpenLesson(button.dataset.slug);
     if(action==='result')return qrOriginal();
     if(action==='retry'&&owned?.data){const data=owned.data,ctx=owned.context;qrDispose();owned={code:data.code,context:ctx,data};return qrRender(data,ctx,generation);}
     if(action==='map'){closeQuiz();await qrLoadPersonal();renderPersonalPlanBody();return openPersonalPlan();}
     if(action==='join')return openQuizFullAccess();
     if(action==='more'){if(window.GuestExperiment?.active())return GuestExperiment.next();closeQuiz();switchView('library');}
   });
-  return {resume:qrResume,pauseMedia:()=>{player?.removeFullscreen?.close();player?.action('pause');audio?.pause();},back:qrOriginal,prepare:qrPrepare,isOpen:()=>!!owned,show:qrShow,reset:qrReset,dispose:qrDispose,loadPersonal:qrLoadPersonal,mapHtml:qrMapHtml,hasItems:()=>qrItems().length>0};
+  return {resume:qrResume,pauseMedia:()=>{player?.removeFullscreen?.close();player?.action('pause');audio?.pause();},back:qrOriginal,prepare:qrPrepare,isOpen:()=>!!owned,show:qrShow,reset:qrReset,dispose:qrDispose,loadPersonal:qrLoadPersonal,planItems:qrItems,hasItems:()=>qrItems().length>0};
 })();

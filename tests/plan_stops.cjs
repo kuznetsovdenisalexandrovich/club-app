@@ -99,3 +99,50 @@ test('conflicting older marks are resolved in favour of opening', () => {
   assert.equal(c.planSkipped.size,0);
   assert.ok(c.planVisited.has('done'));
 });
+
+function personalMap({seen = [], member = true, count = 11} = {}) {
+  const allLectures = Array.from({length: count}, (_, i) => ({
+    slug:'l' + i, title:'Lesson ' + i, has_audio:i !== 1
+  }));
+  const c = vm.createContext({
+    allLectures, planSeedStops:allLectures.slice(0,10), planPlaylistHead:[], PLAN_PHASES:[],
+    isMember:member, tourActive:false, planCardItems:[], planTcBySlug:{}, buildPlan:()=>[],
+    t:()=>'', escapeHtml:x=>x, LISTEN_ICON:'', plHasAudio:l=>l.has_audio,
+    streamSeen:new Map(seen.map(slug=>[slug,{}])), localStorage:{getItem:()=>null},
+    document:{documentElement:{dataset:{theme:'dark'}}},
+    window:{QuizRecommendations:{planItems:()=>[
+      {slug:'l0',reasons:['Question','Quiz']}, {slug:'l10',reasons:['Quiz']}
+    ]}}
+  });
+  vm.runInContext(section('const PLAN_STOPS_MAX =', 'function planRailHtml('),c);
+  return c;
+}
+
+test('map and list open the same local lesson including the extra recommendation', () => {
+  const c=personalMap({seen:Array.from({length:10},(_,i)=>'l'+i)});
+  const view=c.planMapHtml({});
+  assert.equal((view.match(/class="path-row"/g)||[]).length,11);
+  assert.equal((view.match(/class="pmap-stop /g)||[]).length,10);
+  assert.match(view,/aria-current="step"[^>]+data-plan-slug="l10" onclick="openPlanStop\(10\)"/);
+  assert.match(view,/class="path-row" onclick="openPlanStop\(10\)"/);
+  assert.match(view,/Question · Quiz/);
+  assert.doesNotMatch(view,/path-nav|data-learning="lesson"|openLectureByKey/);
+});
+
+test('plan audio starts with an unplayed recording and is not offered as a guest playlist', () => {
+  const c=personalMap({seen:['l0']});
+  assert.match(c.planMapHtml({}),/Слушать подряд/);
+  let index;
+  c.planStopListen=i=>{index=i;};
+  c.playPlanAudio();
+  assert.equal(index,2);
+  assert.doesNotMatch(personalMap({member:false}).planMapHtml({}),/path-play|Lesson 10/);
+});
+
+test('short, empty and completed maps have no false current step', () => {
+  assert.doesNotMatch(personalMap({count:0}).planMapHtml({}),/path-index|path-land/);
+  const c=personalMap({count:1});
+  assert.match(c.planMapHtml({}),/aria-current="step"/);
+  c.streamSeen.set('l0',{});
+  assert.doesNotMatch(c.planMapHtml({}),/aria-current="step"/);
+});
