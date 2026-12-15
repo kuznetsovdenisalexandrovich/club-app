@@ -1,5 +1,49 @@
-const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),test=require('node:test');const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8');
-function setup(){const els={};const c={Date,API_URL:'https://test',TODAY_YEAR:2026,TODAY_MONTH:1,CAL_BACK_MONTHS:3,MONTHS_NOM:Array.from({length:12},(_,i)=>String(i+1)),pad2:n=>String(n).padStart(2,'0'),document:{getElementById:id=>els[id]||(els[id]={dataset:{},innerHTML:'',textContent:'',disabled:false})},calSkeletonHtml:()=>'<loading>',scheduleMonthData:d=>d,scheduleRetryHtml:()=>'<retry>',renderMeetingNotice(){},renderTodayLine(){},renderCalendarGrid:(id,y,m,d)=>els[id].innerHTML=JSON.stringify(d)};vm.createContext(c);vm.runInContext(html.slice(html.indexOf('let widgetYear=TODAY_YEAR'),html.indexOf('async function renderTodayLine(){')),c);return{c,els};}
-test('previous month crosses year and stops after three months',async()=>{const{c,els}=setup(),urls=[];c.apiRequest=async u=>{urls.push(u);return{days:{}}};await c.calWidgetShiftMonth(-1);assert(urls[0].endsWith('2025-12'));await c.calWidgetShiftMonth(-1);await c.calWidgetShiftMonth(-1);assert(els['cal-widget-prev'].disabled);await c.calWidgetShiftMonth(-1);assert.equal(urls.length,3);await c.calWidgetShiftMonth(1);assert.equal(els['cal-widget-prev'].disabled,false);});
-test('late response does not replace selected month',async()=>{const{c,els}=setup(),pending=[];c.apiRequest=()=>new Promise(r=>pending.push(r));const a=c.loadWidgetMonth();const b=c.calWidgetShiftMonth(-1);pending[1]({days:{december:[]}});await b;pending[0]({days:{january:[]}});await a;assert(els['cal-widget-grid'].innerHTML.includes('december'));assert.equal(els['cal-widget-grid'].dataset.month,'2025-12');});
-test('month change clears old dates, error retries the selected month',async()=>{const{c,els}=setup();c.apiRequest=async()=>({days:{old:[]}});await c.loadWidgetMonth();c.apiRequest=async()=>{throw Error('offline')};await c.calWidgetShiftMonth(-1);assert.equal(els['cal-widget-grid'].innerHTML,'<retry>');let url;c.apiRequest=async u=>{url=u;return{days:{}}};await c.loadWidgetMonth();assert(url.endsWith('2025-12'));});
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),test=require('node:test');
+const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8');
+function setup(now='2026-01-02T10:00Z'){
+  const els={}, requests=[];
+  const c={Date:class extends Date{static now(){return Date.parse(now)}},API_URL:'https://test',CAL_BACK_MONTHS:3,
+    archiveLoaded:true,archiveDays:{},MONTHS_GEN:Array.from({length:12},(_,i)=>String(i+1)),
+    document:{getElementById:id=>els[id]||(els[id]={dataset:{},innerHTML:'',contains:()=>false,parentElement:{addEventListener(){}}})},
+    scheduleMonthData:d=>d,scheduleRetryHtml:()=>'<retry>',renderMeetingNotice(){},renderTodayLine(){},
+    safeContentKey:s=>s,escapeHtml:s=>s,schedEventWindow:()=>null,openArchiveLecture:s=>c.opened=s,openDayPopup:d=>c.day=d,
+    apiRequest:async u=>{requests.push(u);return {days:{}}}};
+  vm.createContext(c);vm.runInContext(html.slice(html.indexOf('let widgetOffset='),html.indexOf('async function renderTodayLine(){')),c);
+  return {c,els,requests};
+}
+test('two weeks span the year, respect the three month boundary and reset',async()=>{
+  const {c,els,requests}=setup();await c.loadWidgetMonth();
+  assert.deepEqual(requests.map(u=>u.slice(-7)),['2025-12','2026-01']);
+  const grid=els['cal-widget-grid'];assert.equal(grid.dataset.range,'2025-12-22');
+  assert.equal(grid.innerHTML.match(/data-day=/g).length,14);
+  for(let i=0;i<15;i++)await c.calWidgetShiftWeek(-1);
+  assert(els['cal-widget-prev'].disabled);assert.equal(grid.dataset.range,'2025-10-06');
+  await c.calWidgetShiftWeek(0);assert.equal(grid.dataset.range,'2025-12-22');
+});
+test('late response cannot replace selected week',async()=>{
+  const {c,els}=setup(),pending=[];c.apiRequest=()=>new Promise(r=>pending.push(r));
+  const a=c.loadWidgetMonth(),b=c.calWidgetShiftWeek(-1);
+  pending[2]({days:{}});await b;pending[0]({days:{}});pending[1]({days:{}});await a;
+  assert.equal(els['cal-widget-grid'].dataset.range,'2025-12-15');
+  assert(!els['cal-widget-grid'].innerHTML.includes('2026-01'));
+});
+test('partial month failure keeps available dates and retries in place',async()=>{
+  const {c,els}=setup();c.apiRequest=async u=>{if(u.endsWith('2025-12'))throw Error('offline');return {days:{'2026-01-02':[{title:'Live'}]}}};
+  await c.loadWidgetMonth();assert.equal(els['week-retry'].innerHTML,'<retry>');
+  assert.match(els['cal-widget-today'].innerHTML,/Live/);
+  c.apiRequest=async()=>({days:{}});await c.loadWidgetMonth();assert.equal(els['week-retry'].innerHTML,'');
+});
+test('only linked recordings receive play markers, multiple recordings open a chooser',async()=>{
+  const {c,els}=setup();c.archiveDays={'2025-12-29':[{slug:'one',title:'Lesson'}]};
+  await c.loadWidgetMonth();assert.equal(els['cal-widget-grid'].innerHTML.match(/week-play/g).length,1);
+  els['week-tip'].onclick();assert.equal(c.opened,'one');
+  c.archiveDays['2025-12-29'].push({slug:'two'});c.widgetPick('2025-12-29');assert.equal(c.day,'2025-12-29');
+});
+test('widget shares in-flight request, preserves loaded data after failure',async()=>{
+  const {c,els}=setup('2026-12-15T10:00Z');let finish,calls=0;
+  c.apiRequest=()=>{calls++;return new Promise(r=>finish=r)};
+  const a=c.loadWidgetMonth(),b=c.loadWidgetMonth();assert.equal(calls,1);
+  finish({days:{'2026-12-15':[{title:'Live'}]}});await Promise.all([a,b]);
+  const previous=els['cal-widget-grid'].innerHTML;c.apiRequest=async()=>{throw Error('offline')};
+  await c.loadWidgetMonth();assert.equal(els['cal-widget-grid'].innerHTML,previous);assert.match(els['cal-widget-today'].innerHTML,/Live/);
+});
