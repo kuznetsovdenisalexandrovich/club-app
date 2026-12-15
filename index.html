@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v912 -->
+<!-- FILE_VERSION: index-v913 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v912';
+window.CLUB_BUILD_ID = 'app-v913';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13615,7 +13615,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
 
   <div class="gg-overlay" id="gg-m-rules" onclick="if(event.target===this)ggClose('gg-m-rules')">
     <div class="gg-modal gg-modal-left" style="position:relative">
-      <button class="gg-modal-close" onclick="ggClose('gg-m-rules')">✕</button>
+      <button class="gg-modal-close" aria-label="Закрыть правила" onclick="ggClose('gg-m-rules')">✕</button>
       <div class="gg-modal-h" id="gg-rules-h"></div>
       <div class="gg-modal-p" id="gg-rules-p"></div>
       <button class="gg-btn gg-btn-primary gg-btn-md" id="gg-rules-go" data-text="games.start">Начать партию</button>
@@ -18816,25 +18816,37 @@ async function gameShareImage(){
 function gameShareLink(){if(gameShareData)shareWithChoice(gameShareData.title+' — '+gameShareData.score+'. '+gsText('free'),gameShareData.payload)}
 async function gameShareBot(button){if(!gameShareData)return;button.disabled=true;try{await gameShareAPI('/'+gameShareData.id+'/send',{platform:isInsideVk()?'vk':'tg'});showToast(gsText('sent'))}catch(e){showToast(e.message||gsText('error'))}finally{button.disabled=false}}
 // A confirmed anonymous browser has no member profile to wait for.
-let gameGuestReady;
-const gameGuestEntry=new Promise(resolve=>{gameGuestReady=resolve});
+let gameGuestReady,gameGuestConfirmed=false;
+function confirmedGameGuest(){
+ return gameGuestConfirmed && !telegramId && !currentPlatform() && appDemoMode;
+}
+const gameGuestEntry=new Promise(resolve=>{gameGuestReady=()=>{gameGuestConfirmed=true;resolve()}});
+let gameInvitationSerial=0;
 async function openGameInvitation(token){
+ const serial=++gameInvitationSerial;
+ const origin=typeof ggViewEpoch==='number'?ggViewEpoch:null;
+ const current=()=>serial===gameInvitationSerial && (origin===null||origin===ggViewEpoch);
  try{
   if(!telegramId&&!currentPlatform()&&/^play_[a-f0-9]{24}$/.test(appStartParam()))await Promise.race([waitProfile(8000),gameGuestEntry]);
   else await waitProfile(8000);
-  const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));gameInvite=data;
+  if(!current())return;
+  const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));
+  if(!current())return;
+  gameInvite=data;
   if(data.ref_code){try{localStorage.setItem(REF_PENDING_KEY,data.ref_code)}catch(e){}if(data.kind==='quiz'){
    const flight=attachPendingReferral().catch(()=>{});
    kqReferralFlights.set(token,flight);
    flight.finally(()=>{if(kqReferralFlights.get(token)===flight)kqReferralFlights.delete(token)});
-  }else await attachPendingReferral()}
+  }else if(data.kind==='ai')void attachPendingReferral().catch(()=>{});
+  else await attachPendingReferral()}
+  if(!current())return;
   const shell=document.getElementById('app-shell');if(!shell||shell.style.display==='none'||shell.style.display==='')enterDemoMode();
   if(data.kind==='quiz'){try{localStorage.setItem('club_quiz_invite_pending',token)}catch(e){}switchView('games');await kqOpen(data.game_key);return}
   if(data.kind==='gods'){openQuiz(true);return}
   if(data.kind==='ai'){await ggOpenTo(data.game_key,'rules');return}
   switchView('games');document.documentElement.setAttribute('data-games-category','quizzes');document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display='none';kqPanel().hidden=false;
   kqCatalog={access:{allowed:true},quizzes:[data.quiz]};kqIntro(data.quiz.id);syncTgBackButton('games');
- }catch(e){showToast(e.message||gsText('error'))}
+ }catch(e){if(current())showToast(e.message||gsText('error'))}
 }
 function gameInviteToken(key){return gameInvite?.kind==='ai'&&(!key||gameInvite.game_key===key)?gameInvite.id:''}
 function gameInviteQuiz(){return gameInvite?.kind==='quiz'&&kqQuiz?.id===gameInvite.game_key}
@@ -50727,7 +50739,9 @@ async function ggOpen(){
   ggBackToList();
   kqHome();
   const epoch=ggViewEpoch;
-  await waitProfile(4000);
+  // Yield once even for a confirmed guest: a direct entry selects its own
+  // category synchronously and owns the only list request.
+  await (confirmedGameGuest()?null:waitProfile(4000));
   if(!ggCurrent(epoch))return;
   if(typeof kqLoad==='function')kqLoad();
   /* ⚠️ ПРЕДЛОЖЕНИЕ — ПОСЛЕ ЗАГРУЗКИ СПИСКА: без него нечем взять
@@ -50752,7 +50766,7 @@ function ggApplyList(data){
   ggRenderList();
 }
 let ggLoadSerial=0;
-async function ggLoad(offer=true){
+async function ggLoad(offer=true,retry=null){
   const serial=++ggLoadSerial,owner=telegramId;
   const epoch=ggViewEpoch;
   const box = document.getElementById('gg-list');
@@ -50767,7 +50781,14 @@ async function ggLoad(offer=true){
     return true;
   } catch(e){
     if(serial!==ggLoadSerial||owner!==telegramId)return false;
-    box.innerHTML = '<div class="gg-err"><p>Игры пока не загрузились.</p><button class="lec-link-btn" onclick="ggLoad()">Повторить загрузку</button></div>';
+    box.innerHTML = '<div class="gg-err"><p>Игры пока не загрузились.</p><button type="button" class="lec-link-btn">Попробовать ещё раз</button></div>';
+    const again=box.querySelector('button');
+    again.onclick=()=>{
+      if(again.disabled)return;
+      again.disabled=true;
+      if(retry&&ggCurrent(epoch))retry();
+      else ggLoad();
+    };
   }
 }
 
@@ -50975,9 +50996,9 @@ async function ggOpenTo(key, mode, anonymous=false){
   switchView('games');
   kqCategory('ai');
   const epoch=ggViewEpoch;
-  if(!pending&&!anonymous)await waitProfile(4000);
+  if(!pending&&!anonymous&&!confirmedGameGuest())await waitProfile(4000);
   if(!ggCurrent(epoch))return;
-  const loaded=await ggLoad(false);
+  const loaded=await ggLoad(false,()=>ggOpenTo(key,mode,anonymous));
   if(!loaded||!ggCurrent(epoch))return;
   const g = ggFind(key);
   if (!g){ showToast(t('games.link_gone') || 'Этой игры больше нет — посмотри остальные'); return; }
@@ -51315,7 +51336,7 @@ async function ggStart(key){
   ggBusy = true;
   vkTrack('game');
   try {
-    await waitProfile(4000);
+    if(telegramId||!confirmedGameGuest())await waitProfile(4000);
     if(!ggCurrent(epoch))return;   // то же и на старте: партия пишется на субъекта
     const body = { game_key: key, source: 'app', invitation:gameInviteToken(key) };
     if (telegramId) body.telegram_id = telegramId; else body.guest_key = ggGuestKey();
@@ -56198,8 +56219,12 @@ html[data-gg-play] #gg-root .gg-composer{gap:14px}
 #gg-pops :is(#gg-m-rules,#gg-m-quit,#gg-m-resume,#gg-m-fail) .gg-modal{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
 #gg-pops #gg-m-fail .gg-modal-h{margin:2px 46px 16px;padding:0;min-height:36px;display:grid;align-items:center}
 html[data-tg-native-back] #gg-pops #gg-m-fail .gg-modal-h{margin-inline:0;min-height:0}
-#gg-pops #gg-m-rules .gg-modal-h{padding-right:46px}
-html[data-tg-native-back] #gg-pops #gg-m-rules .gg-modal-h{padding-right:0}
+#gg-list .gg-err{display:grid;gap:14px;background:var(--card);border-color:var(--border);color:var(--gg-ink);font-size:15px}
+#gg-list .gg-err p,#gg-list .gg-err .lec-link-btn{margin:0}
+#gg-list .gg-err .lec-link-btn{color:inherit;border-color:var(--warm);white-space:normal}
+#gg-pops #gg-m-rules .gg-modal-close{width:44px;height:44px}
+#gg-pops #gg-m-rules .gg-modal-h{padding-right:56px;min-height:44px;display:grid;align-items:center}
+html[data-tg-native-back] #gg-pops #gg-m-rules .gg-modal-h{padding-right:0;min-height:0}
 html[data-gg-play][data-theme=light] body::before,html[data-gg-play][data-theme=light] body::after{display:none}
 html[data-gg-play] #gg-root .gg-bubble,html[data-gg-play] #gg-root .gg-feedback{position:relative}
 html[data-gg-play] #gg-root .gg-bubble::after,html[data-gg-play] #gg-root .gg-feedback::after{content:"";position:absolute;inset:-1px;padding:1px;border-radius:inherit;pointer-events:none;background:var(--gg-edge-radial);background-size:150% 150%;-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;animation:club-game-edge 9s ease-in-out infinite alternate}

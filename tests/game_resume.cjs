@@ -91,7 +91,7 @@ test('a game left before the first turn reopens with its task and client line, w
 function deepLink(){
  let ready,timeout;
  const calls=[];
- const c={ggViewEpoch:1,profileReady:new Promise(r=>ready=r),startupBotAccess:Promise.resolve(),
+ const c={confirmedGameGuest:()=>false,ggViewEpoch:1,profileReady:new Promise(r=>ready=r),startupBotAccess:Promise.resolve(),
    setTimeout:fn=>{timeout=fn},botAccessNeeded:()=>!c.member&&!c.granted,
    ensureBotAccess:next=>{
      if(!c.botAccessNeeded())return true;
@@ -125,4 +125,26 @@ test('late proof can resume only its own still-open Telegram access prompt',asyn
    c.member=true;ready();await new Promise(r=>setImmediate(r));
    assert.deepEqual(calls,dismissed?['gate']:['gate','close','games',false,'test']);
  }
+});
+test('invitation retry opens the original game only once after a failed list',async()=>{
+ const button={},events=[];
+ let read=0;
+ const c={ggLoadSerial:0,ggLoadedOnce:false,telegramId:null,ggViewEpoch:1,
+  ggCurrent:e=>e===c.ggViewEpoch,botAccessNeeded:()=>false,ensureBotAccess:()=>true,
+  confirmedGameGuest:()=>true,waitProfile:assert.fail,document:{getElementById:()=>({style:{display:'block'},querySelector:()=>button})},
+  switchView(){},kqCategory(){},ggReadList:async()=>{if(!read++)throw Error('offline');return {games:[]}},
+  ggApplyList(){},ggFind:key=>({key}),ggRulesFor:g=>events.push(g.key)};
+ vm.runInNewContext(section('async function ggLoad(','function ggRenderList(')+section('async function ggOpenTo(','function gameFromUrl('),c);
+ await c.ggOpenTo('first','rules');
+ button.onclick();button.onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(events,['first']);assert.equal(read,2);
+});
+test('leaving during invitation lookup cannot reopen the game or replace the invite',async()=>{
+ let accept;
+ const c={telegramId:15,ggViewEpoch:2,isInsideVk:()=>false,API_URL:'/api',waitProfile:async()=>{},apiRequest:()=>new Promise(r=>accept=r),showToast:assert.fail};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../game-sharing.js'),'utf8'),c);
+ const pending=c.openGameInvitation('token');await new Promise(r=>setImmediate(r));
+ c.ggViewEpoch++;accept({kind:'ai',id:'token',game_key:'first'});await pending;
+ assert.equal(c.gameInviteToken('first'),'');
 });

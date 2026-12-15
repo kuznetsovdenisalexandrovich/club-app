@@ -36,25 +36,37 @@ async function gameShareImage(){
 function gameShareLink(){if(gameShareData)shareWithChoice(gameShareData.title+' — '+gameShareData.score+'. '+gsText('free'),gameShareData.payload)}
 async function gameShareBot(button){if(!gameShareData)return;button.disabled=true;try{await gameShareAPI('/'+gameShareData.id+'/send',{platform:isInsideVk()?'vk':'tg'});showToast(gsText('sent'))}catch(e){showToast(e.message||gsText('error'))}finally{button.disabled=false}}
 // A confirmed anonymous browser has no member profile to wait for.
-let gameGuestReady;
-const gameGuestEntry=new Promise(resolve=>{gameGuestReady=resolve});
+let gameGuestReady,gameGuestConfirmed=false;
+function confirmedGameGuest(){
+ return gameGuestConfirmed && !telegramId && !currentPlatform() && appDemoMode;
+}
+const gameGuestEntry=new Promise(resolve=>{gameGuestReady=()=>{gameGuestConfirmed=true;resolve()}});
+let gameInvitationSerial=0;
 async function openGameInvitation(token){
+ const serial=++gameInvitationSerial;
+ const origin=typeof ggViewEpoch==='number'?ggViewEpoch:null;
+ const current=()=>serial===gameInvitationSerial && (origin===null||origin===ggViewEpoch);
  try{
   if(!telegramId&&!currentPlatform()&&/^play_[a-f0-9]{24}$/.test(appStartParam()))await Promise.race([waitProfile(8000),gameGuestEntry]);
   else await waitProfile(8000);
-  const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));gameInvite=data;
+  if(!current())return;
+  const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));
+  if(!current())return;
+  gameInvite=data;
   if(data.ref_code){try{localStorage.setItem(REF_PENDING_KEY,data.ref_code)}catch(e){}if(data.kind==='quiz'){
    const flight=attachPendingReferral().catch(()=>{});
    kqReferralFlights.set(token,flight);
    flight.finally(()=>{if(kqReferralFlights.get(token)===flight)kqReferralFlights.delete(token)});
-  }else await attachPendingReferral()}
+  }else if(data.kind==='ai')void attachPendingReferral().catch(()=>{});
+  else await attachPendingReferral()}
+  if(!current())return;
   const shell=document.getElementById('app-shell');if(!shell||shell.style.display==='none'||shell.style.display==='')enterDemoMode();
   if(data.kind==='quiz'){try{localStorage.setItem('club_quiz_invite_pending',token)}catch(e){}switchView('games');await kqOpen(data.game_key);return}
   if(data.kind==='gods'){openQuiz(true);return}
   if(data.kind==='ai'){await ggOpenTo(data.game_key,'rules');return}
   switchView('games');document.documentElement.setAttribute('data-games-category','quizzes');document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display='none';kqPanel().hidden=false;
   kqCatalog={access:{allowed:true},quizzes:[data.quiz]};kqIntro(data.quiz.id);syncTgBackButton('games');
- }catch(e){showToast(e.message||gsText('error'))}
+ }catch(e){if(current())showToast(e.message||gsText('error'))}
 }
 function gameInviteToken(key){return gameInvite?.kind==='ai'&&(!key||gameInvite.game_key===key)?gameInvite.id:''}
 function gameInviteQuiz(){return gameInvite?.kind==='quiz'&&kqQuiz?.id===gameInvite.game_key}
