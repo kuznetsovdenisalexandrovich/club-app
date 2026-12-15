@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v916 -->
+<!-- FILE_VERSION: index-v917 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v916';
+window.CLUB_BUILD_ID = 'app-v917';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17382,6 +17382,9 @@ html[data-tg-native-back] .gt-head .gt-back{display:none!important}
 #app-settings-popup .sm-group-title{margin:24px 2px 10px;color:var(--text-dim);font-size:10px;letter-spacing:.11em}
 #app-settings-popup .sm-block{padding:4px 14px;border:1px solid var(--border);border-radius:20px;background:var(--card-bg);box-shadow:var(--sh-sm)}
 #app-settings-popup .sm-block>.lec-link-btn{box-sizing:border-box;min-height:48px;margin:0;padding:14px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:var(--text);box-shadow:none;text-align:left;font:500 13px/1.4 var(--font-body,system-ui)}
+#app-settings-popup .fullscreen-setting:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:12px 0;box-sizing:border-box;font-size:15px;line-height:1.35;overflow-wrap:anywhere;cursor:pointer;border-bottom:1px solid var(--border)}
+#app-settings-popup .fullscreen-setting input{appearance:auto;width:20px;height:20px;flex:none;margin:0;accent-color:#ed643e;cursor:pointer}
+#app-settings-popup .fullscreen-setting input:focus-visible{outline:2px solid #ed643e;outline-offset:3px}
 #app-settings-popup .sm-block>.lec-link-btn:last-child{border-bottom:0}
 #app-settings-popup .sm-hint{margin:0;padding:0 0 14px;color:var(--text-dim);font-size:11.5px;line-height:1.5}
 [data-theme="dark"] #app-settings-popup{background:linear-gradient(145deg,#272338,#171523);border-color:#bba8da35}
@@ -17421,6 +17424,7 @@ html[data-tg-native-back] .gt-head .gt-back{display:none!important}
          выглядели одинаково и читались подряд, как один длинный столбик -->
     <div class="sm-group-title" data-text="settings.g_app">Приложение</div>
     <div class="sm-block">
+      <label class="fullscreen-setting" hidden>Открывать на весь экран<input id="tg-fullscreen-setting" type="checkbox" checked onchange="changeTelegramFullscreen(this.checked)"></label>
       <button class="lec-link-btn access-btn" onclick="startHomeEdit(true)" data-text="home.set1">Настроить главный экран</button>
       <!-- «Вернуть первоначальный вид» показывается сама, когда состав или
            порядок блоков отличается от исходного — требование Denis'а -->
@@ -24821,6 +24825,7 @@ function homeAddBlock(key){
 }
 
 function openAppSettingsPopup(){
+  syncTelegramFullscreen();
   syncThemeSettings();
   document.getElementById('app-settings-overlay').classList.add('open');
   liteSyncButton();
@@ -42403,6 +42408,36 @@ function applyTelegramSafeArea(){
    пока тот не доедет.
    КЛАСС: если внешний скрипт может опоздать, инициализацию, которая от него
    зависит, нельзя делать разовой на старте — она должна догонять. */
+let fullscreenPreference;
+function fullscreenAvailable(tg){
+  try {
+    return !!(tg?.initData && tg.isVersionAtLeast?.('8.0') &&
+      typeof tg.requestFullscreen === 'function' && typeof tg.exitFullscreen === 'function');
+  } catch(e){ return false; }
+}
+function wantsTelegramFullscreen(){
+  if (fullscreenPreference !== undefined) return fullscreenPreference;
+  try { return localStorage.getItem('club.tg.fullscreen') !== 'off'; } catch(e){ return true; }
+}
+function syncTelegramFullscreen(){
+  const field = document.getElementById('tg-fullscreen-setting');
+  if (!field) return;
+  field.parentElement.hidden = !fullscreenAvailable(window.Telegram?.WebApp);
+  field.checked = wantsTelegramFullscreen();
+}
+function applyFullscreenPreference(tg){
+  if (!fullscreenAvailable(tg)) return;
+  try {
+    if (wantsTelegramFullscreen()) {
+      if (!tg.isFullscreen) tg.requestFullscreen();
+    } else if (tg.isFullscreen) tg.exitFullscreen();
+  } catch(e){ /* Keep the expanded window on unsupported clients. */ }
+}
+function changeTelegramFullscreen(enabled){
+  fullscreenPreference = enabled;
+  try { localStorage.setItem('club.tg.fullscreen', enabled ? 'on' : 'off'); } catch(e){}
+  applyFullscreenPreference(window.Telegram?.WebApp);
+}
 let tgLateDone = false;
 let tgLateTries = 0;
 let tgSdkWhen = 'не доехал';
@@ -42439,6 +42474,8 @@ function tgSetupWhenReady(){
       tg.onEvent('settingsButtonClicked', function(){ try { switchView('profile'); } catch(e){} });
     } catch(e){}
   }
+  applyFullscreenPreference(tg);
+  syncTelegramFullscreen();
   applyTelegramSafeAreaSoon();
   /* Кнопку приводим в соответствие текущему экрану: пока SDK ехал, человек
      мог уже уйти вглубь */
