@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v904 -->
+<!-- FILE_VERSION: index-v905 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v904';
+window.CLUB_BUILD_ID = 'app-v905';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11824,8 +11824,21 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
 .plan-compact>span:last-child{font-size:21px;color:var(--warm)}
 .plan-count{display:grid;place-items:center;position:relative;width:52px;height:52px;flex:none;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .plan-count:before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--warm) var(--done),var(--border) 0);-webkit-mask:radial-gradient(closest-side,transparent 82%,black 85%);mask:radial-gradient(closest-side,transparent 82%,black 85%)}
-#lib-categories:not([hidden]){display:flex;gap:14px;overflow-x:auto;padding:5px;margin:0 -5px 10px;scrollbar-width:none}
-#lib-categories button{flex:none;padding:9px 14px;min-height:40px;font-size:14px;color:var(--text)}
+#lib-list .lib-row{margin-bottom:12px;padding:0}
+.lib-row>summary{display:flex;align-items:center;gap:14px;padding:14px;cursor:pointer;list-style:none;border-radius:16px}
+.lib-row>summary::-webkit-details-marker{display:none}
+.lib-row>summary:focus-visible{outline:2px solid var(--warm);outline-offset:-3px}
+.lib-row>summary img{width:48px;height:48px;flex:none;object-fit:cover;border-radius:10px}
+.lib-row>summary span{flex:1;min-width:0;font:700 15px/1.35 var(--body);overflow-wrap:anywhere;text-wrap:balance}
+.lib-row>summary small{display:block;color:var(--text-dim);margin-top:5px;font:500 12px/1.4 var(--body)}
+.lib-row>summary::after{content:"";width:8px;height:8px;flex:none;border:solid var(--warm);border-width:0 2px 2px 0;transform:rotate(45deg);margin:0 4px 4px 0}
+.lib-row[open]>summary::after{transform:rotate(225deg);margin-block:4px 0}
+#lib-list .lib-row>.lec-card{background:none;border:0;box-shadow:none;padding:0 14px 14px;margin:0}
+.lib-row .lec-card-top{justify-content:flex-end;margin-bottom:10px}
+.lib-row .lec-side-btns{flex-direction:row}
+.lib-row .lec-desc{margin-top:0}
+#lib-categories:not([hidden]){display:flex;gap:14px;flex-wrap:wrap;margin:0 0 16px}
+#lib-categories button{flex:none;padding:8px 11px;min-height:40px;font-size:13px;color:var(--text)}
 #lib-categories [aria-pressed=true]{border-color:var(--warm);box-shadow:0 0 0 1px var(--warm),0 3px 12px #fa713522}
 .stream-stat{display:block;padding:4px 10px 12px;margin-top:auto}
 .stream-meter{position:absolute;bottom:0;left:0;height:3px;background:linear-gradient(90deg,var(--amber),var(--warm));border-radius:3px}
@@ -20369,7 +20382,8 @@ function syncTgBackButton(name){
   try {
     /* В партии кнопка нужна: она возвращает к списку игр */
     const inGame = document.documentElement.hasAttribute('data-gg-play');
-    if (!inGame && !document.body?.classList?.contains?.('home-edit') && !appBackLayer() && !(name==='games' && document.documentElement.hasAttribute('data-games-category')) && TG_ROOT_VIEWS.indexOf(name) !== -1) tg.BackButton.hide();
+    const lessonOpen=name==='library'&&document.querySelector('#lib-list .lib-row[open],#lib-list .catalogue-return');
+    if (!inGame && !lessonOpen && !document.body?.classList?.contains?.('home-edit') && !appBackLayer() && !(name==='games' && document.documentElement.hasAttribute('data-games-category')) && TG_ROOT_VIEWS.indexOf(name) !== -1) tg.BackButton.hide();
     else tg.BackButton.show();
   } catch(e){}
 }
@@ -20403,6 +20417,11 @@ function tgBackHandler(){
   if(document.body?.classList?.contains?.('home-edit')){stopHomeEdit(true);return;}
   if(window.MemberProfiles?.premiumBack?.())return;
   if(window.ClubReviews?.back?.())return;
+  if(document.getElementById('view-library')?.classList.contains('active')){
+    if(libraryTargetLecture){returnToCatalogue();return;}
+    const opened=lastCatalogueRow?.open&&lastCatalogueRow.isConnected?lastCatalogueRow:document.querySelector('#lib-list .lib-row[open]');
+    if(opened){opened.open=false;opened.querySelector('summary').focus({preventScroll:true});opened.scrollIntoView({block:'nearest'});return;}
+  }
   if(document.getElementById('view-club-info')?.classList.contains('active')){
     if(document.getElementById('web-login-screen')?.offsetWidth&&document.getElementById('login-return-to-app')?.dataset.clubScroll!=null){
       returnFromDemoLogin();return;
@@ -20534,7 +20553,12 @@ function switchView(name, preserveGame) {
   if(name!=='access')accessPageEpoch++;
   if(name!=='reviews')window.ClubReviews?.stop();
   bwClose();
-  libraryTargetLecture=null;
+  // A direct lesson replaces the DOM, but does not change the catalog signature.
+  if(typeof libraryTargetLecture!=='undefined'&&libraryTargetLecture){
+    libraryTargetLecture=null;
+    libraryCategory='';activeTagFilter=null;
+    renderTagFilter();applyTagFilter();
+  }
   if(name!=='access' && purchaseReturn && document.getElementById('view-access')?.classList.contains('active'))discardPurchaseReturn();
   if(name==='profile' && window.MemberProfiles){if(!MemberProfiles.resumePremium?.())MemberProfiles.load();}
   else if(name!=='premium' && !(name==='magazine' && document.getElementById('view-premium')?.classList.contains('active')))window.MemberProfiles?.forgetPremium?.();
@@ -30888,7 +30912,7 @@ function libraryChips(){
  if(!row)return;
  const groups=new Set(allLectures.map(libraryGroup));
  if(!groups.has(libraryCategory))libraryCategory='';
- row.hidden=groups.size<2||savedListOpen;
+ row.hidden=(groups.size<2&&!activeTagFilter)||savedListOpen||!!libraryTargetLecture;
  if(row.hidden)return;
  const labels=['Все',...['Продажи','Переписка','Автоворонки','Пятница','Другие'].filter(x=>groups.has(x))];
  const signature=labels.join('|');
@@ -33247,10 +33271,10 @@ function lecCardHtml(l, i, src, fopts){
     : `playLecture(${i},${jsArg(src)})`;
   return `
     <div class="lec-card fade-rise${fopts && fopts.nested ? ' lec-kid' : ''}${fopts && fopts.more ? ' lec-kid-more' : ''}">
-      ${(l.image_url||'').trim() ? `<img class="lec-thumb" src="${escapeHtml(l.image_url.trim())}" alt="" loading="lazy" onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this,true)">` : ''}
+      ${!fopts?.compact&&(l.image_url||'').trim() ? `<img class="lec-thumb" src="${escapeHtml(l.image_url.trim())}" alt="" loading="lazy" onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this,true)">` : ''}
       ${lecKickerHtml(l, fopts)}
       <div class="lec-card-top">
-        <div class="lec-title">${l.title}</div>
+        ${fopts?.compact?'':`<div class="lec-title">${l.title}</div>`}
         <div class="lec-side-btns">
           <button class="save-btn${isSaved ? ' saved' : ''}" data-slug="${escapeHtml(l.slug)}" onclick="event.stopPropagation();toggleSaved(this.dataset.slug)" aria-pressed="${isSaved}" aria-busy="${savedWrites.has(l.slug)}" aria-label="${isSaved ? 'Убрать из отложенных' : 'Смотреть позже'}">${SAVE_ICON}</button>
           <button class="save-btn lec-share-ico" aria-label="${escapeHtml(t('share.lecture_btn'))}" title="${escapeHtml(t('share.lecture_btn'))}" onclick="event.stopPropagation();shareLecture(${jsArg(l.slug)},'',cardList(${jsArg(src)})?.[${i}])">${SHARE_ICON}</button>
@@ -33476,6 +33500,7 @@ function hideSavedList(){
 
 function closeSavedList(){
   hideSavedList();
+  libraryCategory='';
   activeTagFilter = null;
   renderTagFilter();
   applyTagFilter();
@@ -33574,7 +33599,7 @@ async function fetchLibrary() {
   // Заглушку показываем ТОЛЬКО на первой загрузке. При повторных заходах на
   // вкладку список уже нарисован, и «Загрузка...» поверх готового — это ровно
   // тот рывок, от которого мы уходим везде
-  if (!allLectures.length && !savedListOpen) listEl.innerHTML = '<div class="loading">Загрузка...</div>';
+  if (!allLectures.length && !savedListOpen && !libraryTargetLecture) listEl.innerHTML = '<div class="loading">Загрузка...</div>';
   try {
     /* ТРИ ЗАПРОСА СТАРТУЮТ ОДНОВРЕМЕННО (07.08.2026).
 
@@ -33584,7 +33609,7 @@ async function fetchLibrary() {
        этого ждала сумму двух ожиданий вместо самого долгого из них.
        Denis: «карта медленно подтягивалась» — вот прямая причина. */
     /* v415: `lite=1` — без расшифровок: приложение их не читает, а весили они мегабайты */
-    const lecturesPromise = libraryRequest(`${API_URL}/lectures?limit=100&lite=1`);
+    const lecturesPromise = libraryRequest(`${API_URL}/lectures?limit=1000&lite=1`);
     const planPromise = Promise.allSettled([loadPlanProblems(),
       loadPlanAnswers().then(function(){
         return Promise.all([loadPlaylistHead(planAnswers), loadPlanSeed()]);
@@ -36153,6 +36178,23 @@ function lectureFamilyOf(lec){
   const fam = (allLectures || []).filter(function(x){ return x.slug === root || x.parent_slug === root; });
   return fam.some(x=>x.slug===lec.slug) ? fam : [lec];
 }
+function returnToCatalogue(){
+  libraryCategory='';activeTagFilter=null;
+  renderTagFilter();applyTagFilter();
+  if(!allLectures.length) loadLibrary();
+  const top=document.querySelector('#lib-categories:not([hidden]) button')||document.querySelector('#view-library .library-topics summary');
+  top.focus({preventScroll:true});top.scrollIntoView({block:'center'});
+}
+let lastCatalogueRow=null;
+function expandCatalogueRow(row){
+  if(!row.isConnected)return;
+  if(document.getElementById('view-library').classList.contains('active'))syncTgBackButton('library');
+  if(!row.open)return;
+  lastCatalogueRow=row;
+  if(row.children.length>1)return;
+  const i=Number(row.dataset.index),l=libraryCardItems[i];
+  if(l)row.insertAdjacentHTML('beforeend',lecCardHtml(l,i,'library',{compact:true}));
+}
 function renderLibrary(items) {
   const fo = libFamilyOrder(items || []);
   items = fo.items;
@@ -36160,11 +36202,20 @@ function renderLibrary(items) {
   libraryCardItems = items;
   renderedItems = items;
   const listEl = document.getElementById('lib-list');
+  lastCatalogueRow=null;
+  if(document.getElementById('view-library').classList.contains('active'))queueMicrotask(appSyncNavigation);
   if (!items.length) {
     listEl.innerHTML = savedListOpen ? '' : '<div class="empty">Ничего не нашлось</div>';
     return;
   }
-  listEl.innerHTML = items.map((l, i) => lecCardHtml(l, i, 'library', fo.opts[i])).join('');
+  if(libraryTargetLecture||savedListOpen||tourActive){
+    const back=libraryTargetLecture?'<button type="button" class="portal-section-link catalogue-return" onclick="returnToCatalogue()">Все занятия</button>':'';
+    listEl.innerHTML = back+items.map((l, i) => lecCardHtml(l, i, 'library', fo.opts[i])).join('');
+    return;
+  }
+  listEl.innerHTML=items.map((l,i)=>`<details class="lec-card lib-row" data-index="${i}" ontoggle="expandCatalogueRow(this)">
+    <summary>${plCoverHtml(l,true)}<span>${escapeHtml(l.title||'Занятие')}<small>${libraryGroup(l)}${fo.opts[i].nested?' · Практика':''}${Number.isInteger(l.duration_minutes)&&l.duration_minutes>0?' · '+l.duration_minutes+' мин':''}</small></span></summary>
+  </details>`).join('');
 }
 
 function rememberLastLecture(l, kind='lecture', platform='') {
@@ -49612,11 +49663,11 @@ function plLoadStreamCovers(){
   return plCoverStreamsPromise;
 }
 
-function plCoverHtml(lec){
+function plCoverHtml(lec,lazy=false){
   if(!lec)return '';
   if(!plCoverStreams.length)plLoadStreamCovers().catch(()=>{});
   const sources=plCoverSources(lec);
-  return '<img src="'+escapeHtml(sources[0])+'" alt="" data-player-cover="'+escapeHtml(lec.slug || '')+'" data-cover-square="'+escapeHtml(lec.image_square_url || '')+'" data-cover-wide="'+escapeHtml(lec.image_url || '')+'" data-cover-rest="'+escapeHtml(JSON.stringify(sources.slice(1)))+'" onerror="plCoverFailed(this)">';
+  return '<img '+(lazy?'loading="lazy" decoding="async" ':'')+'src="'+escapeHtml(sources[0])+'" alt="" data-player-cover="'+escapeHtml(lec.slug || '')+'" data-cover-square="'+escapeHtml(lec.image_square_url || '')+'" data-cover-wide="'+escapeHtml(lec.image_url || '')+'" data-cover-rest="'+escapeHtml(JSON.stringify(sources.slice(1)))+'" onerror="plCoverFailed(this)">';
 }
 
 /* ── Запуск ─────────────────────────────────────────────────────────────── */

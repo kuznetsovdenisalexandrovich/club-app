@@ -40,3 +40,18 @@ test('Plan suggests first remaining lesson and counts only visited lessons',()=>
   assert.match(run("planVisited.add('c');planRailHtml()"),/Пропущенные занятия/);
   assert.match(run("planVisited.add('b');planRailHtml()"),/План пройден/);
 });
+
+test('A direct lesson can return to every category without refreshing the data',()=>{
+  const run=setup();
+  run(part('function applyTagFilter()', '/* ── Бонусы за вступление'));
+  run(part('function returnToCatalogue()', 'let lastCatalogueRow'));
+  run(`let libraryTargetLecture={slug:'sales_p03_1'},activeTagFilter='sales',displayed=[];
+    libraryCategory='Продажи';
+    const allLectures=[libraryTargetLecture,{slug:'texting_p01_2'},{slug:'new_series'}];
+    const renderLibrary=items=>displayed=items,renderTagFilter=()=>{};
+    const document={getElementById:()=>null,querySelector:()=>({focus(){},scrollIntoView(){}})};
+    returnToCatalogue();`);
+  assert.equal(run('libraryTargetLecture'),null);
+  assert.equal(run('displayed.length'),3);
+  assert.equal(run("libraryCategory='Переписка';applyTagFilter();displayed[0].slug"),'texting_p01_2');
+});
