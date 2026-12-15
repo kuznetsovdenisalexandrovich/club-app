@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v907 -->
+<!-- FILE_VERSION: index-v908 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v907';
+window.CLUB_BUILD_ID = 'app-v908';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11862,9 +11862,21 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
 [data-theme="light"] #lib-list .lec-links .listen-btn:not(.locked) svg{color:var(--warm)}
 .stream-stat{display:block;padding:4px 10px 12px;margin-top:auto}
 .stream-meter{position:absolute;bottom:0;left:0;height:3px;background:linear-gradient(90deg,var(--amber),var(--warm));border-radius:3px}
-#stream-resume{background:none;border:0;color:var(--lecture-accent,var(--warm));font:inherit;text-align:left;padding:10px 0;margin:0 0 14px;cursor:pointer;text-decoration:underline;text-underline-offset:4px;line-height:1.55}
-#stream-lectures .lec-card{scroll-margin-top:calc(var(--safe-top,0px) + 18px)}
-#personal-plan-body button:focus-visible,#stream-resume:focus-visible{outline:2px solid var(--warm);outline-offset:-3px}
+#stream-lectures .lec-card{scroll-margin-top:calc(var(--safe-top,0px) + 80px)}
+html[data-tg-native-back] #stream-lectures .lec-card{scroll-margin-top:calc(var(--safe-top,0px) + 14px)}
+#stream-lectures.is-continuing .lec-card{animation:none}
+.stream-nav{position:relative;height:68px;margin-bottom:-68px;z-index:3;pointer-events:none}
+.stream-nav .stream-back{pointer-events:auto}
+#view-stream:has(.is-continuing) .stream-nav{
+ position:fixed;top:0;left:0;right:0;max-width:520px;margin:auto;height:calc(var(--safe-top,0px) + 78px);
+ background:linear-gradient(to bottom,var(--bg) 0%,var(--bg) calc(100% - 13px),transparent)
+}
+#view-stream:has(.is-continuing) .stream-back{left:16px;top:calc(var(--safe-top,0px) + 12px);background:var(--card);border-color:var(--border);color:var(--text);box-shadow:var(--sh-sm)}
+html[data-tg-native-back] .stream-nav{display:none}
+html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:block;height:calc(var(--safe-top,0px) + 12px)}
+.stream-watched{display:inline-block;vertical-align:-4px;margin-right:10px;width:18px;height:18px;color:#65d8ad}
+[data-theme=light] .stream-watched{color:#217456}
+#personal-plan-body button:focus-visible{outline:2px solid var(--warm);outline-offset:-3px}
 </style>
 </head>
 <body>
@@ -12272,14 +12284,13 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
 
   <!-- ── Поток ── -->
   <div class="view" id="view-stream">
+    <div class="stream-nav"><button type="button" class="stream-back" aria-label="Назад к потокам" onclick="streamBack()">←</button></div>
     <div class="stream-hero" id="stream-hero">
       <img id="stream-hero-img" alt="">
-      <button type="button" class="stream-back" aria-label="Назад к потокам" onclick="streamBack()">←</button>
     </div>
     <div class="stream-body">
       <div class="stream-title" id="stream-title">—</div>
       <div class="stream-desc" id="stream-desc"></div>
-      <button type="button" id="stream-resume" hidden></button>
       <div id="stream-lectures"><div class="loading">Загрузка...</div></div>
     </div>
     <div class="scroll-spacer"></div>
@@ -30953,7 +30964,7 @@ function libraryChips(){
 
 // History sync keeps only the last 30 entries. Retain one per opened lesson
 // locally, scoped to the same account. No events or points are generated here.
-let streamOwner='',streamSeen=new Map(),streamActiveKey='';
+let streamOwner='',streamSeen=new Map();
 function streamHistory(items=[]){
  const owner=typeof telegramId!=='undefined'&&telegramId?String(telegramId):'';
  const key='club_stream_seen:'+owner;
@@ -30991,18 +31002,70 @@ function refreshStreamTiles(items){
   const slot=tile.querySelector('.stream-status');
   if(slot&&slot._html!==markup){slot.innerHTML=markup;slot._html=markup}
  }
- const resume=document.getElementById('stream-resume');
- if(!resume||!streamActiveKey)return;
- const {last,count,total}=streamSummary(streamCardItems,streamSeen);
- resume.hidden=!isMember||!last;
- if(resume.hidden)return;
- resume.textContent='Открыто '+count+' из '+total+' · '+last.title+(last.seconds?' · '+plFmt(last.seconds):'')+' ↓';
- resume.onclick=()=>{
-  const idx=streamCardItems.findIndex(x=>x.slug===last.slug);
-  const card=document.querySelectorAll('#stream-lectures .lec-card')[idx];
-  if(!card)return;
-  card.tabIndex=-1;card.focus({preventScroll:true});card.scrollIntoView({block:'start'});
+ const list=document.getElementById('stream-lectures');
+ if(!list||!document.getElementById('view-stream')?.classList.contains('active'))return;
+ const cards=list.children;
+ for(let i=0;i<streamCardItems.length;i++){
+  const title=cards[i]?.querySelector('.lec-title');
+  if(!title)continue;
+  const mark=title.querySelector('.stream-watched');
+  const watched=isMember&&streamSeen.has(streamCardItems[i].slug);
+  if(watched&&!mark)title.insertAdjacentHTML('afterbegin','<svg class="stream-watched" role="img" aria-label="Просмотрено" viewBox="0 0 20 20" fill="none"><title>Просмотрено</title><circle cx="10" cy="10" r="10" fill="currentColor" opacity=".14"/><path d="m5.5 10 3 3 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  if(mark&&!watched)mark.remove();
+ }
+ if(isMember&&list._resume)list._resume();
+}
+
+// Continue in display order, wrapping to missed lessons after the last one.
+function nextStreamIndex(rows,seen){
+ const {last,count}=streamSummary(rows,seen);
+ if(!last||count===rows.length)return -1;
+ const start=rows.findIndex(x=>x.slug===last.slug);
+ for(let step=1;step<=rows.length;step++){
+  const i=(start+step)%rows.length;
+  if(!seen.has(rows[i].slug))return i;
+ }
+ return -1;
+}
+
+function prepareStreamResume(list,request){
+ // Allow a late history response, but never scroll again after a gesture.
+ const owner=telegramId;
+ const events=['pointerdown','touchstart','wheel','keydown'];
+ let timer,observer,frame;
+ const stop=()=>{
+  if(list._resume===resume)list._resume=null;
+  if(list._cancelResume===stop)list._cancelResume=null;
+  clearTimeout(timer);
+  observer?.disconnect();
+  cancelAnimationFrame(frame);
+  for(const type of events)window.removeEventListener(type,stop,true);
  };
+ const current=()=>request===streamLoadVersion&&owner===telegramId&&document.getElementById('view-stream').classList.contains('active');
+ const resume=()=>{
+  if(!current()||window.scrollY>1)return stop();
+  const index=nextStreamIndex(streamCardItems,streamSeen);
+  if(index<0)return;
+  list._resume=null;
+  list.classList.add('is-continuing');
+  const target=list.children[index];
+  const align=()=>{
+   if(!current()||!target.isConnected)return stop();
+   target.scrollIntoView({block:'start',behavior:'instant'});
+  };
+  align();
+  frame=requestAnimationFrame(align);
+  if(typeof ResizeObserver==='function'){
+   observer=new ResizeObserver(align);
+   observer.observe(document.getElementById('view-stream'));
+  }
+  clearTimeout(timer);
+  timer=setTimeout(stop,1500);
+ };
+ timer=setTimeout(stop,5000);
+ for(const type of events)window.addEventListener(type,stop,{capture:true,passive:true});
+ list._resume=resume;
+ list._cancelResume=stop;
 }
 
 let activeTagFilter = null;
@@ -33552,8 +33615,9 @@ async function openStream(key) {
     const tile=Array.from(row?.querySelectorAll('[data-stream-progress]')||[]).find(el=>el.dataset.streamProgress===key);
     streamReturn={owner:telegramId,top:window.scrollY,left:row?.scrollLeft||0,tile};
   }
-  streamActiveKey='';
-  document.getElementById('stream-resume').hidden=true;
+  const list=document.getElementById('stream-lectures');
+  list._cancelResume?.();
+  list.classList.remove('is-continuing');
   switchView('stream');
   document.getElementById('stream-title').textContent = 'Загрузка...';
   document.getElementById('stream-desc').textContent = '';
@@ -33578,9 +33642,9 @@ async function openStream(key) {
     /* v455: и в потоке практики — под своей лекцией (main-v415 отдаёт поля семьи) */
     const fo = libFamilyOrder(lectures || []);
     streamCardItems = fo.items;
-    streamActiveKey=key;
+    list.innerHTML = fo.items.map((l, i) => lecCardHtml(l, i, 'stream', fo.opts[i])).join('');
+    if(isMember&&list.children.length&&document.getElementById('view-stream').classList.contains('active'))prepareStreamResume(list,request);
     refreshStreamTiles();
-    document.getElementById('stream-lectures').innerHTML = fo.items.map((l, i) => lecCardHtml(l, i, 'stream', fo.opts[i])).join('');
   } catch (e) {
     if(request!==streamLoadVersion)return;
     document.getElementById('stream-title').textContent='Не удалось загрузить поток';

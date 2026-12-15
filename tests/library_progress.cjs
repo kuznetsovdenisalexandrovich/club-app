@@ -55,3 +55,12 @@ test('A direct lesson can return to every category without refreshing the data',
   assert.equal(run('displayed.length'),3);
   assert.equal(run("libraryCategory='Переписка';applyTagFilter();displayed[0].slug"),'texting_p01_2');
 });
+
+test('Stream starts after the most recent visit, skips viewed cards and wraps to gaps',()=>{
+ const run=setup();
+ run("const rows=['a','b','c','d'].map(slug=>({slug})),seen=new Map(),next=()=>nextStreamIndex(rows,seen)");
+ assert.equal(run("next()"),-1);
+ assert.equal(run("seen.set('b',{at:3});seen.set('c',{at:1});next()"),3);
+ assert.equal(run("seen.set('d',{at:4});next()"),0);
+ assert.equal(run("seen.set('a',{at:5});next()"),-1);
+});
