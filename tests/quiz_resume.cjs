@@ -181,3 +181,27 @@ test('the deployed quiz player uses this source',()=>{
  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
  assert.equal(html.match(/<script data-club-bundle="knowledge-quizzes.js">([\s\S]*?)<\/script>/)[1].trim(),source.trim());
 });
+test('a fast answer keeps its feedback in view through both delayed scroll corrections',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ const code=html.slice(html.indexOf('function ggToTop('),html.indexOf('function ggShow('));
+ const pending=[],hits=[];
+ const ctx={kqScreen:'question',kqViewEpoch:4,window:{scrollTo:()=>hits.push('window')},
+  document:{documentElement:{hasAttribute:name=>name==='data-kq-playing'},getElementById:()=>({scrollTo:()=>hits.push('panel')})},
+  requestAnimationFrame:fn=>pending.push(fn),setTimeout:fn=>pending.push(fn)};
+ ctx.window.requestAnimationFrame=ctx.requestAnimationFrame;
+ vm.runInNewContext(code,ctx);
+ ctx.ggToTop(4);
+ assert.deepEqual(hits,['panel','window']);
+ ctx.kqScreen='feedback';
+ pending.splice(0).forEach(fn=>fn());
+ assert.deepEqual(hits,['panel','window']);
+ ctx.kqScreen='question';
+ ctx.ggToTop(4);
+ pending.splice(0).forEach(fn=>fn());
+ assert.equal(hits.length,8);
+});
+test('feedback keeps Telegram bottom safe area when populated',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ assert.match(html,/#gg-root #kq-panel :is\(#kq-feedback,#kq-answer\)\{[^}]*scroll-margin-bottom:[^}]*--tg-safe-area-inset-bottom/);
+ assert.doesNotMatch(html,/^#gg-root #kq-panel #kq-feedback:not\(:empty\)\{[^}]*scroll-margin-bottom:\s*\d+px/m);
+});
