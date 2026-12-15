@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v897 -->
+<!-- FILE_VERSION: index-v898 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v897';
+window.CLUB_BUILD_ID = 'app-v898';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11549,6 +11549,14 @@ html[data-tg-native-back] #view-magazine .mag-back{display:none}
 #support-history-retry[hidden]{display:none}
 #news-header,#news-header>span{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
 #news-header{margin-bottom:16px}
+#news-card .news-common{display:flow-root;overflow-wrap:anywhere}
+#news-card .news-hide{
+ float:right;display:grid;place-items:center;width:40px;height:40px;
+ margin:-10px -10px 10px 14px;padding:0;border:0;border-radius:50%;
+ color:var(--text-dim);background:transparent;cursor:pointer}
+#news-card .news-hide:active{color:var(--warm);background:var(--card2)}
+#news-card .news-hide:focus-visible{outline:2px solid var(--warm);outline-offset:-3px}
+@media(hover:hover){#news-card .news-hide:hover{color:var(--warm);background:var(--card2)}}
 #news-header>span{flex:1 1 232px;max-width:340px}
 #news-header .notif-btn-small{flex:1 1 0;min-width:0;min-height:44px;font-size:12px;white-space:normal;overflow-wrap:anywhere}
 #news-header .section-label::before{background:var(--warm);box-shadow:0 0 8px rgba(232,97,74,.45)}
@@ -21908,11 +21916,19 @@ function removeNewsItem(key){
   if (card && !card.childElementCount){
     card.style.display = 'none';
     const h = document.getElementById('news-header');
-    if (h) h.style.display = 'none';
+    if (h && !card.hasDismissedNews) h.style.display = 'none';
   }
 }
 
 let newsGeneration=0;
+// /news/latest has no publication id. Keep just the last dismissed text per account.
+const dismissedHomeNews=new Map();
+function homeNewsDismissed(owner,text){
+ if(!dismissedHomeNews.has(owner)){
+  try{dismissedHomeNews.set(owner,localStorage.getItem('club_hidden_news:'+owner))}catch(e){}
+ }
+ return dismissedHomeNews.get(owner)===text.trim();
+}
 let newsOwner=null, pendingReplyReads=new Set(), confirmedReplies=new Map();
 function newsIdentity(){return String(telegramId||'')+':'+String(qaVkId()||'');}
 let entryUrgentNews = null;
@@ -21975,11 +21991,11 @@ async function loadNewsForOwner(shared) {
       // срочной, её текст возвращают ОБА эндпоинта — рисуем один раз, в рамке
       const sameText = hasUrgent && hasCommon
         && urgent.text.trim() === news.common_text.trim();
-      if (hasCommon && !sameText) {
+      if (hasCommon && !sameText && !el.hasDismissedNews) {
         /* ⚠️ КЛИКАБЕЛЬНА ТОЛЬКО ОБЩАЯ НОВОСТЬ. Ответы поддержки и срочная
            плашка живут в той же карточке и имеют свои кнопки — повесив
            обработчик на карточку целиком, мы перехватывали бы их нажатия. */
-        html += `<div class="news-block" style="cursor:pointer" onclick="openFeed()">${news.common_text}</div>`;
+        html += `<div class="news-block news-common"><button type="button" class="news-hide" aria-label="Скрыть новость"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button><div style="cursor:pointer" onclick="openFeed()">${news.common_text}</div></div>`;
       }
       return html;
     }
@@ -21989,8 +22005,22 @@ async function loadNewsForOwner(shared) {
     hasReplies=Array.isArray(supportReplies)&&supportReplies.length>0;
     hasTickets=Array.isArray(qaTickets)&&qaTickets.length>0;
     hasCommon=hasVisibleText(news.common_text);hasUrgent=hasVisibleText(urgent.text);
+    el.hasDismissedNews=hasCommon&&homeNewsDismissed(owner,news.common_text);
     const html=commonHtml()+targetedHtml;
-    el.innerHTML=html;el.style.display=html?'block':'none';headerEl.style.display=html?'flex':'none';
+    el.innerHTML=html;el.style.display=html?'block':'none';headerEl.style.display=(html||el.hasDismissedNews)?'flex':'none';
+    const hide=el.querySelector?.('.news-hide');
+    if(hide){
+      const text=news.common_text.trim();
+      hide.onclick=()=>{
+        if(owner!==newsIdentity())return;
+        dismissedHomeNews.set(owner,text);
+        try{localStorage.setItem('club_hidden_news:'+owner,text)}catch(e){}
+        el.hasDismissedNews=true;
+        hide.closest('.news-common').remove();
+        if(!el.childElementCount)el.style.display='none';
+        headerEl.querySelector('button')?.focus({preventScroll:true});
+      };
+    }
     if(html){el.classList.add('fade-rise');headerEl.classList.add('fade-rise');}
   }
   const read=path=>apiRequest(API_URL+path,{},10000);

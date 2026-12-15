@@ -78,3 +78,32 @@ test('restoring web identity during guest portal load fetches personal news with
   assert.equal(reads.filter(r=>r.endsWith('/news/urgent')).length,1);
   finish();await first;
 });
+test('hide only common news across redraws and reload, leaving personal and urgent entries intact',async()=>{
+ const store=new Map();
+ const storage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)};
+ function fixture(){
+  const c=app();
+  c.localStorage=storage;
+  c.card.querySelector=()=>c.card.innerHTML.includes('news-hide')?c.button:null;
+  c.button.closest=()=>({remove(){}});
+  c.header.querySelector=()=>null;
+  c.apiRequest=async p=>p.endsWith('/news/latest')?{common_text:c.text||'Объявление'}:
+    p.endsWith('/news/urgent')?{text:'Срочное'}:p.includes('/support/my')?[{id:42,reply:'Личное',replied_at:'1'}]:{};
+  return c;
+ }
+ const c=fixture();
+ await c.loadNews();
+ assert.match(c.card.innerHTML,/Скрыть новость/);
+ c.button.onclick();
+ for(const a of [c,fixture()]){
+  await a.loadNews();
+  assert.doesNotMatch(a.card.innerHTML,/Объявление|news-hide/);
+  assert.match(a.card.innerHTML,/Срочное/);
+  assert.match(a.card.innerHTML,/Личное/);
+  assert.equal(a.header.style.display,'flex');
+ }
+ c.telegramId=456;
+ await c.loadNews();assert.match(c.card.innerHTML,/Объявление/);
+ c.telegramId=123;c.text='Новая публикация';
+ await c.loadNews();assert.match(c.card.innerHTML,/Новая публикация/);
+});
