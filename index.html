@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v915 -->
+<!-- FILE_VERSION: index-v916 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v915';
+window.CLUB_BUILD_ID = 'app-v916';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11344,6 +11344,14 @@ html:not([data-tg-native-back]) body:has(#reveal-overlay.showcase.open) #god-she
 .connection-help .ch-status{margin:18px 0 0;font-size:13px}
 
 html[data-theme=light] .connection-help{--ch-focus:#a63f06;--ch-panel:#f5eee7;--ch-text:#302b35;--ch-muted:#716b76;--ch-border:#d8cedd}
+.nonrf-help-visible .connection-help:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:clamp(16px,5vw,24px);background:var(--card);border-color:var(--border);color:var(--text);font-family:var(--body)}
+.nonrf-help-visible .connection-help :is(h1,p,button){margin:0;overflow-wrap:anywhere}
+.nonrf-help-visible .connection-help h1{font:700 21px/1.25 var(--body);letter-spacing:normal}
+.nonrf-help-visible .connection-help p{color:var(--text-dim);line-height:1.45}
+.nonrf-help-visible .connection-help button{font-family:inherit;min-height:46px;padding:10px 12px;color:var(--text);background:var(--card2);border:1px solid var(--border);box-shadow:var(--sh-sm)}
+.nonrf-help-visible .connection-help .ch-primary{border-color:var(--warm);box-shadow:var(--sh-sm),0 0 14px #f975392e}
+.nonrf-help-visible .connection-help .ch-back{border-color:transparent;background:none;box-shadow:none;text-decoration:underline;text-underline-offset:3px}
+html[data-tg-native-back] .nonrf-help-visible .connection-help .ch-back{display:none}
 .nonrf-help-visible #club-app-rescue{display:none!important}
 .nonrf-content-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px 16px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto;background:var(--bg,#151023)}
 .nonrf-content-overlay .connection-help{max-width:420px;margin:auto}
@@ -13134,7 +13142,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
 <div class="center-modal-overlay" id="promo-t1r-overlay" onclick="if(event.target===this)closePromoTester()" style="z-index:720">
   <div class="center-modal" style="text-align:center">
     <div class="center-modal-header" style="justify-content:flex-end">
-      <button class="icon-btn" onclick="closePromoTester()">✕</button>
+      <button class="icon-btn" aria-label="Закрыть" onclick="closePromoTester()">✕</button>
     </div>
     <div class="center-modal-title" id="promo-t1r-title" style="margin-bottom:8px"></div>
     <div id="promo-t1r-body" style="font-size:14px;color:var(--text-dim);line-height:1.5;margin-bottom:20px;white-space:pre-line"></div>
@@ -19257,7 +19265,7 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
   function node(tag,text,className){const el=doc.createElement(tag);el.textContent=text||'';if(className)el.className=className;return el;}
   const box=node('section','','connection-help');box.hidden=true;box.setAttribute('aria-label','Помощь с подключением');host.appendChild(box);
   function button(label,action,secondary,safe){const b=node('button',label,secondary?'ch-secondary':'ch-primary');b.type='button';if(safe)b.dataset.safe='1';b.onclick=()=>{if((!busy||safe)&&!closed)action();};box.appendChild(b);return b;}
-  function render(title,text){box.replaceChildren();box.append(node('div','Подключение','ch-eyebrow'),node('h1',title),node('p',text));}
+  function render(title,text){box.replaceChildren();box.append(node('h1',title),node('p',text));}
   async function once(action,waiting){
    if(busy||closed)return;busy=true;const mine=++generation;
    const status=node('p',waiting,'ch-status');status.setAttribute('role','status');box.appendChild(status);
@@ -19269,23 +19277,24 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
   function reloadButton(){
    button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
   }
+  function syncHelp(){if(typeof global.appSyncNavigation==='function')global.appSyncNavigation()}
   function support(russian){
-   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Если средство для изменения IP-адреса включено — выключите его. Если выключено — попробуйте включить. Затем обновите страницу.':'Попробуйте средство для изменения IP-адреса или получите видео в боте.');
+   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Попробуй переключиться между Wi-Fi и мобильной сетью, затем обнови страницу.':'Попробуй другую сеть или продолжи в боте.');
    reloadButton();
    if(typeof options.onVideo==='function')button(options.videoLabel||'Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
-   button('Назад',choice,true);
+   button('Назад',choice,true).className='ch-secondary ch-back';syncHelp();
   }
   function choice(){
    if(busy||closed)return;
-   box.replaceChildren(node('h1','Пока не удалось подключиться'));
+   box.replaceChildren(node('h1','Связь прервалась'));
    reloadButton();
-   box.append(node('p','Если обновление не помогло, выбери, откуда заходишь.','ch-alt'));
+   box.append(node('p','Не помогло? Выбери, откуда заходишь.','ch-alt'));
    button('Я из РФ',()=>{options.onRF?.();support(true)},true);
    button('Я не из РФ',()=>{
     // The host must check its authoritative kill switch again before forwarding.
     if(options.routeEnabled===true&&typeof options.onNonRF==='function')once(options.onNonRF,'Подключаемся…');
     else support(false);
-   },true);
+   },true);syncHelp();
   }
   return {
    show(failure){
@@ -19293,7 +19302,7 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
     if(!closed)return true;
     closed=false;busy=false;generation++;box.hidden=false;choice();return true;
    },
-   close(){closed=true;busy=false;generation++;box.hidden=true;box.replaceChildren();},
+   close(){closed=true;busy=false;generation++;box.hidden=true;box.replaceChildren();syncHelp();},
    destroy(){this.close();box.remove();}
   };
  }
@@ -20420,6 +20429,11 @@ function comingSoon() {
 const TG_ROOT_VIEWS = ['portal', 'library', 'profile', 'games'];
 /* Native Back follows the top dismissible layer, including dialogs above games. */
 function appBackLayer(){
+  const networkHelp=document.body?.classList?.contains?.('nonrf-help-visible')&&document.querySelector('.nonrf-help-visible .connection-help:not([hidden])');
+  if(networkHelp){
+    const back=networkHelp.querySelector('.ch-back');
+    return back?{el:networkHelp,dismiss:()=>back.click()}:null;
+  }
   const ignoreHost=document.getElementById('club-ignore-host'),ignoreDialog=ignoreHost?.shadowRoot?.querySelector('dialog[open]');
   if(ignoreDialog)return {el:ignoreHost,dismiss:()=>window.ClubIgnoreGame?.back()};
   const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1);
@@ -20503,7 +20517,8 @@ function syncTgBackButton(name){
     /* В партии кнопка нужна: она возвращает к списку игр */
     const inGame = document.documentElement.hasAttribute('data-gg-play');
     const lessonOpen=name==='library'&&document.querySelector('#lib-list .lib-row[open],#lib-list .catalogue-return');
-    if (!inGame && !lessonOpen && !document.body?.classList?.contains?.('home-edit') && !appBackLayer() && !(name==='games' && document.documentElement.hasAttribute('data-games-category')) && TG_ROOT_VIEWS.indexOf(name) !== -1) tg.BackButton.hide();
+    if(document.body?.classList?.contains?.('nonrf-help-visible')&&!appBackLayer())tg.BackButton.hide();
+    else if (!inGame && !lessonOpen && !document.body?.classList?.contains?.('home-edit') && !appBackLayer() && !(name==='games' && document.documentElement.hasAttribute('data-games-category')) && TG_ROOT_VIEWS.indexOf(name) !== -1) tg.BackButton.hide();
     else tg.BackButton.show();
   } catch(e){}
 }
@@ -22897,7 +22912,7 @@ async function requestProfileBootstrap(url) {
     try { return await apiRequest(url,{},attemptTimeoutMs); }
     catch(finalError) {
       try{finalError.profileAttempts=[error.rfTrace||[],finalError.rfTrace||[]];}catch(ignore){}
-      try{window.ClubNonrf?.show(finalError)}catch(ignore){}
+      try{if(!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(finalError)}catch(ignore){}
       throw finalError;
     }
   }
@@ -31764,7 +31779,9 @@ async function promoTesterGo(){
   }
   else { showToast(t('promo.t1r.fail')); openBuyRoute(); }
 }
+let promoRevision=0;
 function closePromoTester(){
+  ++promoRevision;
   const box = document.getElementById('promo-t1r-overlay');
   if (box) box.classList.remove('open');
 }
@@ -31797,18 +31814,25 @@ function promoFromUrl(){
 }
 async function promoOpen(){
   if (!promoCode) return;
+  const revision=++promoRevision;
   let d = {};
   try {
     d = await apiRequest(`${API_URL}/promo/${encodeURIComponent(promoCode)}/claim`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({...actionIdent(),guest_key:ggGuestKey()})
     });
+    if(revision!==promoRevision)return;
     saleTimerUse(d,promoCode);
   } catch(e){ d = {}; }
-  if (d.reason === 'member'){ showToast(t('promo.c.member')); switchView('portal'); return; }
+  if(revision!==promoRevision)return;
+  const confirmed=d?.ok===true || ['member','used','closed'].includes(d?.reason);
+  if(confirmed) window.ClubNonrf?.close();
+  else d={};
+  if (d.reason === 'member'){ closePromoTester(); showToast(t('promo.c.member')); switchView('portal'); return; }
   const box = document.getElementById('promo-t1r-overlay');
   if (!box) return;
-  const ok = !!d.ok;
+  const ok = d.ok===true;
+  box.toggleAttribute('data-confirmed',confirmed);
   promoServerOnly = !!d.server_checkout;
   const title = document.getElementById('promo-t1r-title');
   title.textContent = ok ? (d.headline || '') : '';
@@ -31819,6 +31843,11 @@ async function promoOpen(){
   btn.textContent = ok ? (d.button || '') : t('promo.c.to_pay');
   btn.disabled = false;
   btn.onclick = ok ? promoGo : function(){ closePromoTester(); openBuyRoute(); };
+  if(!confirmed){
+    document.getElementById('promo-t1r-body').textContent='Не удалось загрузить предложение. Попробуй ещё раз.';
+    btn.textContent='Повторить';
+    btn.onclick=()=>{btn.disabled=true;return promoOpen()};
+  }
   box.classList.add('open');
   track('promo', promoCode + ':' + (ok ? 'shown' : String(d.reason || 'fail')));
 }
