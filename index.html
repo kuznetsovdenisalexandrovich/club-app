@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v899 -->
+<!-- FILE_VERSION: index-v900 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v899';
+window.CLUB_BUILD_ID = 'app-v900';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4412,7 +4412,19 @@ header{padding:calc(max(var(--safe-top, 0px), 8px) + 20px) 0 20px;display:flex;a
 
 .stream-hero{position:relative;height:220px;margin:0 -16px 0;overflow:hidden;border-radius:22px 22px 0 0}
 .stream-hero img{width:100%;height:100%;object-fit:cover;display:block;-webkit-mask-image:linear-gradient(to bottom,black 55%,transparent 100%);mask-image:linear-gradient(to bottom,black 55%,transparent 100%)}
-.stream-back{position:absolute;top:calc(var(--safe-top) + 16px);left:16px;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,0.4);color:white;display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;backdrop-filter:blur(10px)}
+#app-shell:has(> #view-stream.active)>header,
+#app-shell:has(> #view-stream.active)>#app-level-slot:not(:has(#restore-access-button:not([hidden]))){display:none!important}
+#view-stream{padding-top:calc(var(--safe-top,0px) + 12px)}
+#stream-hero{margin-inline:0;border-radius:var(--radius,22px) var(--radius,22px) 0 0}
+#stream-hero:has(img:not([src])){height:68px}
+html[data-tg-native-back] #stream-hero:has(img:not([src])){height:auto}
+#stream-hero img:not([src]),html[data-tg-native-back] #view-stream .stream-back{display:none}
+#view-stream .stream-title{overflow-wrap:anywhere;margin-bottom:12px}
+#view-stream .stream-body{padding-top:12px}
+#view-stream .stream-desc:empty{display:none}
+#view-stream .stream-retry{color:var(--lecture-accent);font-size:14px;width:100%}
+#view-stream .stream-back:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+.stream-back{position:absolute;top:12px;left:12px;width:44px;height:44px;border:1px solid #ffffff47;padding:0;border-radius:50%;background:rgba(0,0,0,0.4);color:white;display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;backdrop-filter:blur(10px)}
 /* Стрелка «назад» ВНУТРИ заголовка раздела. Отдельный класс сознательно:
    .stream-back — абсолютно позиционированная накладка для обложки потока
    (top/left отсчитываются от .stream-hero). Если тот же класс поставить в
@@ -12211,7 +12223,7 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
   <div class="view" id="view-stream">
     <div class="stream-hero" id="stream-hero">
       <img id="stream-hero-img" alt="">
-      <span class="stream-back" onclick="switchView('library')">←</span>
+      <button type="button" class="stream-back" aria-label="Назад к потокам" onclick="streamBack()">←</button>
     </div>
     <div class="stream-body">
       <div class="stream-title" id="stream-title">—</div>
@@ -20409,6 +20421,7 @@ function tgBackHandler(){
     const reader = document.getElementById('view-magazine-read');
     if (reader && reader.classList.contains('active')){ closeMagazineReader(); return; }
     if(document.getElementById('view-games')?.classList.contains('active')&&document.getElementById('gg-final-wrap')?.style.display!=='none'){ggBackToList();return;}
+    if(document.getElementById('view-stream')?.classList.contains('active')){streamBack();return;}
     if(document.getElementById('view-magazine')?.classList.contains('active')){magazineBack();return;}
     if(document.getElementById('view-plan')?.classList.contains('active') && planLibraryScroll !== null){planReturnToLibrary();return;}
     if(typeof kqBack==='function'&&kqBack())return;
@@ -33460,29 +33473,51 @@ function closeSavedList(){
   topics.scrollIntoView({block:'start'});
 }
 
-let streamLoadVersion=0;
+let streamLoadVersion=0,streamReturn=null;
+function streamBack(){
+  const back=streamReturn;
+  streamReturn=null;
+  ++streamLoadVersion;
+  switchView('library');
+  if(!back||back.owner!==telegramId)return;
+  const row=document.getElementById('streams-row');
+  if(row)row.scrollLeft=back.left;
+  window.scrollTo({top:back.top,behavior:'instant'});
+  if(back.tile?.isConnected){
+    back.tile.tabIndex=-1;
+    back.tile.focus({preventScroll:true});
+  }
+}
 async function openStream(key) {
   const request=++streamLoadVersion;
+  if(document.getElementById('view-library').classList.contains('active')){
+    const row=document.getElementById('streams-row');
+    const tile=Array.from(row?.querySelectorAll('[data-stream-progress]')||[]).find(el=>el.dataset.streamProgress===key);
+    streamReturn={owner:telegramId,top:window.scrollY,left:row?.scrollLeft||0,tile};
+  }
   streamActiveKey='';
   document.getElementById('stream-resume').hidden=true;
   switchView('stream');
   document.getElementById('stream-title').textContent = 'Загрузка...';
   document.getElementById('stream-desc').textContent = '';
-  document.getElementById('stream-hero-img').removeAttribute('src');
+  const image=document.getElementById('stream-hero-img');
+  image.onerror=()=>image.removeAttribute('src');
+  image.removeAttribute('src');
   document.getElementById('stream-lectures').innerHTML = '<div class="loading">Загрузка...</div>';
   try {
     const [stream, lectures] = await Promise.all([
-      fetch(`${API_URL}/streams/${key}`).then(r => r.json()),
-      fetch(`${API_URL}/streams/${key}/lectures`).then(r => r.json()),
+      fetch(`${API_URL}/streams/${key}`).then(r => r.ok ? r.json() : null).catch(()=>null),
+      fetch(`${API_URL}/streams/${key}/lectures`).then(r => r.ok ? r.json() : null),
     ]);
     if(request!==streamLoadVersion)return;
-    plRememberStreams([stream]);
-    document.getElementById('stream-title').textContent = stream.title || key;
-    document.getElementById('stream-desc').textContent = stream.description || '';
+    if(!Array.isArray(lectures))throw Error('stream data');
+    if(stream)plRememberStreams([stream]);
+    document.getElementById('stream-title').textContent = stream?.title || streamReturn?.tile?.querySelector('.stream-tile-title')?.textContent || key;
+    document.getElementById('stream-desc').textContent = stream?.description || '';
     // Обложка потока — существующий <img>, которому меняют src. Наблюдатель
     // ловит только НОВЫЕ элементы, поэтому здесь просим проявление руками,
     // иначе при повторном открытии потока картинка возникала бы рывком
-    fadeSwapSrc(document.getElementById('stream-hero-img'), stream.image_url || '');
+    if(stream?.image_url)fadeSwapSrc(image,stream.image_url);
     /* v455: и в потоке практики — под своей лекцией (main-v415 отдаёт поля семьи) */
     const fo = libFamilyOrder(lectures || []);
     streamCardItems = fo.items;
@@ -33491,7 +33526,11 @@ async function openStream(key) {
     document.getElementById('stream-lectures').innerHTML = fo.items.map((l, i) => lecCardHtml(l, i, 'stream', fo.opts[i])).join('');
   } catch (e) {
     if(request!==streamLoadVersion)return;
-    document.getElementById('stream-lectures').innerHTML = '<div class="empty">Не удалось загрузить поток</div>';
+    document.getElementById('stream-title').textContent='Не удалось загрузить поток';
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='lec-link-btn stream-retry';retry.textContent='Попробовать ещё раз';
+    retry.onclick=()=>openStream(key);
+    document.getElementById('stream-lectures').replaceChildren(retry);
   }
 }
 
