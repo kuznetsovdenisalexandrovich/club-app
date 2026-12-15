@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v898 -->
+<!-- FILE_VERSION: index-v899 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v898';
+window.CLUB_BUILD_ID = 'app-v899';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10716,6 +10716,8 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
  const labels={audio:'Продолжить слушать',lecture:'Открывал в',insights:'Продолжить выжимку',magazine:'Продолжить журнал',digest:'Продолжить дайджест',personal_digest:'Продолжить дайджест',bonus:'Продолжить видео',meeting:'Продолжить запись',game:'Продолжить игру',learning:'Продолжить видео'};
  function label(x){let s=labels[x.kind];if(x.kind==='lecture')return s+' '+(x.platform==='vk'?'VK':'Telegram');if(x.position>0&&['audio','bonus','meeting','learning'].includes(x.kind)){const sec=Math.floor(x.position);s+=' · '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}return s;}
  function render(){
+  useOwner();
+  if(typeof refreshStreamTiles==='function')refreshStreamTiles(items);
   const recent=available(),x=recent[0],title=document.getElementById('continue-title'),kicker=document.getElementById('continue-kicker');if(!title||!kicker)return false;
   if(!x){if(!items.length)return false;title.textContent='Выбрать следующий материал';kicker.textContent='Библиотека';document.getElementById('continue-recent')?.replaceChildren();if(document.getElementById('continue-recent'))document.getElementById('continue-recent').hidden=true;listSignature='';const bar=document.getElementById('continue-progress-wrap');if(bar)bar.style.display='none';return true;}
   title.textContent=x.title;kicker.textContent=label(x);
@@ -11775,6 +11777,24 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
 #fp-sheet .ptc-row.ptc-now .ptc-text{font-weight:700}
 #fp-sheet .ptc-row:focus-visible{outline-offset:-2px}
 </style>
+<style>
+#personal-plan-card{padding:0}
+#personal-plan-body .plan-compact{display:flex;align-items:center;text-align:left;width:100%;padding:14px;gap:14px;border:0;border-radius:inherit;color:var(--text);background:none;cursor:pointer;font:inherit}
+.plan-compact .plan-summary{flex:1;min-width:0;display:grid;gap:10px;overflow-wrap:anywhere}
+.plan-summary strong{font-size:15px;line-height:1.35}
+.plan-summary small,.stream-stat{font-size:12px;color:var(--text-dim)}
+.plan-compact>span:last-child{font-size:21px;color:var(--warm)}
+.plan-count{display:grid;place-items:center;position:relative;width:52px;height:52px;flex:none;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.plan-count:before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(var(--warm) var(--done),var(--border) 0);-webkit-mask:radial-gradient(closest-side,transparent 82%,black 85%);mask:radial-gradient(closest-side,transparent 82%,black 85%)}
+#lib-categories:not([hidden]){display:flex;gap:14px;overflow-x:auto;padding:5px;margin:0 -5px 10px;scrollbar-width:none}
+#lib-categories button{flex:none;padding:9px 14px;min-height:40px;font-size:14px;color:var(--text)}
+#lib-categories [aria-pressed=true]{border-color:var(--warm);box-shadow:0 0 0 1px var(--warm),0 3px 12px #fa713522}
+.stream-stat{display:block;padding:4px 10px 12px;margin-top:auto}
+.stream-meter{position:absolute;bottom:0;left:0;height:3px;background:linear-gradient(90deg,var(--amber),var(--warm));border-radius:3px}
+#stream-resume{background:none;border:0;color:var(--lecture-accent,var(--warm));font:inherit;text-align:left;padding:10px 0;margin:0 0 14px;cursor:pointer;text-decoration:underline;text-underline-offset:4px;line-height:1.55}
+#stream-lectures .lec-card{scroll-margin-top:calc(var(--safe-top,0px) + 18px)}
+#personal-plan-body button:focus-visible,#lib-categories button:focus-visible,#stream-resume:focus-visible{outline:2px solid var(--warm);outline-offset:-3px}
+</style>
 </head>
 <body>
 
@@ -12157,11 +12177,10 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
     <div class="hblock" data-block="plan">
     <div class="section-label" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
       <span>Твой личный план</span>
-      <span class="plan-open-link" id="plan-open-link" onclick="openPlanFull()" style="display:none"></span>
     </div>
     <div class="card" id="personal-plan-card">
       <div id="personal-plan-body"></div>
-      <div id="personal-plan-saved"></div>
+
     </div>
     </div><!-- /plan -->
 
@@ -12180,6 +12199,7 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
 
     <div class="section-label">Библиотека</div>
     <div id="saved-banner" class="saved-banner" style="display:none"><span id="saved-title" aria-live="polite"></span><button type="button" class="clear-saved" onclick="closeSavedList()">Все лекции</button></div>
+    <div id="lib-categories" role="group" aria-label="Категории библиотеки" hidden></div>
     <details class="library-topics"><summary>Искать по темам</summary><div id="tag-filter-row" class="tag-filter-row"></div></details>
     <div id="dl-banner" class="dl-banner" style="display:none"></div>
 <button id="review-return" type="button" hidden onclick="ClubReviews.back()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>К отзывам</button>
@@ -12196,6 +12216,7 @@ html[data-theme=dark] #gg-root #kq-panel .kq-times .kq-time{color:#ffb47c}
     <div class="stream-body">
       <div class="stream-title" id="stream-title">—</div>
       <div class="stream-desc" id="stream-desc"></div>
+      <button type="button" id="stream-resume" hidden></button>
       <div id="stream-lectures"><div class="loading">Загрузка...</div></div>
     </div>
     <div class="scroll-spacer"></div>
@@ -30828,6 +30849,93 @@ function endLibraryTour(completed){
   if (allLectures.length) applyTagFilter();
 }
 
+let libraryCategory='';
+function libraryGroup(lec){
+ const slug=lec.slug||'';
+ if(slug.startsWith('texting_'))return 'Переписка';
+ if(slug.startsWith('sales_'))return 'Продажи';
+ if(slug.startsWith('funnels_'))return 'Автоворонки';
+ if(slug.startsWith('friday_meetings_'))return 'Пятница';
+ return 'Другие';
+}
+function libraryChips(){
+ const row=document.getElementById('lib-categories');
+ if(!row)return;
+ const groups=new Set(allLectures.map(libraryGroup));
+ if(!groups.has(libraryCategory))libraryCategory='';
+ row.hidden=groups.size<2||savedListOpen;
+ if(row.hidden)return;
+ const labels=['Все',...['Продажи','Переписка','Автоворонки','Пятница','Другие'].filter(x=>groups.has(x))];
+ const signature=labels.join('|');
+ if(row.dataset.labels!==signature){
+  row.dataset.labels=signature;
+  row.innerHTML=labels.map(label=>'<button type="button" class="tag-pill">'+label+'</button>').join('');
+  row.onclick=e=>{
+   const b=e.target.closest('button');
+   if(!b)return;
+   libraryCategory=b.textContent==='Все'?'':b.textContent;
+   activeTagFilter=null;
+   renderTagFilter();applyTagFilter();
+   b.scrollIntoView({block:'nearest',inline:'nearest'});
+  };
+ }
+ for(const b of row.children)b.setAttribute('aria-pressed',String(!libraryTargetLecture&&!activeTagFilter&&b.textContent===(libraryCategory||'Все')));
+}
+
+// History sync keeps only the last 30 entries. Retain one per opened lesson
+// locally, scoped to the same account. No events or points are generated here.
+let streamOwner='',streamSeen=new Map(),streamActiveKey='';
+function streamHistory(items=[]){
+ const owner=typeof telegramId!=='undefined'&&telegramId?String(telegramId):'';
+ const key='club_stream_seen:'+owner;
+ if(owner!==streamOwner){
+  streamOwner=owner;streamSeen=new Map();
+  if(owner)try{streamSeen=new Map(JSON.parse(localStorage.getItem(key)||'[]'))}catch(e){}
+ }
+ if(!owner)return;
+ let changed=false;
+ for(const x of items){
+  if(!['lecture','audio'].includes(x.kind)||!x.id||!x.at||streamSeen.get(x.id)?.at>=x.at)continue;
+  streamSeen.set(x.id,{at:x.at,seconds:x.kind==='audio'&&!x.completed?Math.floor(x.position||0):0});
+  changed=true;
+ }
+ if(changed)try{localStorage.setItem(key,JSON.stringify([...streamSeen]))}catch(e){}
+}
+function streamSummary(rows,seen){
+ let last=null,count=0;
+ for(const row of rows){
+  const progress=seen.get(row.slug);
+  if(!progress)continue;
+  count++;
+  if(!last||last.at<progress.at)last={...progress,slug:row.slug,title:row.title};
+ }
+ return {last,count,total:rows.length};
+}
+function refreshStreamTiles(items){
+ streamHistory(items);
+ const host=document.getElementById('streams-row');
+ if(!host||!host.querySelectorAll)return;
+ for(const tile of host.querySelectorAll('[data-stream-progress]')){
+  const rows=allLectures.filter(x=>x.slug.startsWith(tile.dataset.streamProgress+'_'));
+  const {count,total}=streamSummary(rows,streamSeen);
+  const markup=count&&isMember?'<span class="stream-stat">Открыто '+count+' из '+total+'</span><span class="stream-meter" style="width:'+100*count/total+'%"></span>':'';
+  const slot=tile.querySelector('.stream-status');
+  if(slot&&slot._html!==markup){slot.innerHTML=markup;slot._html=markup}
+ }
+ const resume=document.getElementById('stream-resume');
+ if(!resume||!streamActiveKey)return;
+ const {last,count,total}=streamSummary(streamCardItems,streamSeen);
+ resume.hidden=!isMember||!last;
+ if(resume.hidden)return;
+ resume.textContent='Открыто '+count+' из '+total+' · '+last.title+(last.seconds?' · '+plFmt(last.seconds):'')+' ↓';
+ resume.onclick=()=>{
+  const idx=streamCardItems.findIndex(x=>x.slug===last.slug);
+  const card=document.querySelectorAll('#stream-lectures .lec-card')[idx];
+  if(!card)return;
+  card.tabIndex=-1;card.focus({preventScroll:true});card.scrollIntoView({block:'start'});
+ };
+}
+
 let activeTagFilter = null;
 let allTags = [];
 
@@ -30846,6 +30954,7 @@ function renderTagFilter() {
 }
 
 function toggleTagFilter(tag) {
+  libraryCategory='';
   activeTagFilter = activeTagFilter === tag ? null : tag;
   renderTagFilter();
   applyTagFilter();
@@ -30853,7 +30962,8 @@ function toggleTagFilter(tag) {
 
 function applyTagFilter() {
   libraryTargetLecture=null;
-  const base = allLectures;
+  libraryChips();
+  const base = libraryCategory?allLectures.filter(l=>libraryGroup(l)===libraryCategory):allLectures;
   const filtered = activeTagFilter ? base.filter(l => (l.tags || []).includes(activeTagFilter)) : base;
   renderLibrary(filtered);
 }
@@ -33018,12 +33128,13 @@ function loadStreams() {
     try {
       const streams=await plLoadStreamCovers();
       fill(catalog,streams.map(s => `
-      <div class="stream-tile fade-rise" onclick="openStream(${jsArg(s.stream_key)})">
+      <div class="stream-tile fade-rise" data-stream-progress="${escapeHtml(s.stream_key)}" onclick="openStream(${jsArg(s.stream_key)})">
         <img class="stream-tile-img" loading="lazy" decoding="async" ${s.image_url ? `src="${escapeHtml(s.image_url)}"` : 'style="visibility:hidden" data-nofade'} alt=""
              onload="streamCoverLoaded(this)" onerror="streamCoverFailed(this)">
-        <div class="stream-tile-title">${escapeHtml(s.title || s.stream_key)}</div>
+        <div class="stream-tile-title">${escapeHtml(s.title || s.stream_key)}</div><span class="stream-status"></span>
       </div>
     `).join(''));
+      refreshStreamTiles();
       el.dataset.loadedOnce='1';
     } catch(e) {
       delete catalog._streamMarkup;
@@ -33349,7 +33460,11 @@ function closeSavedList(){
   topics.scrollIntoView({block:'start'});
 }
 
+let streamLoadVersion=0;
 async function openStream(key) {
+  const request=++streamLoadVersion;
+  streamActiveKey='';
+  document.getElementById('stream-resume').hidden=true;
   switchView('stream');
   document.getElementById('stream-title').textContent = 'Загрузка...';
   document.getElementById('stream-desc').textContent = '';
@@ -33360,6 +33475,7 @@ async function openStream(key) {
       fetch(`${API_URL}/streams/${key}`).then(r => r.json()),
       fetch(`${API_URL}/streams/${key}/lectures`).then(r => r.json()),
     ]);
+    if(request!==streamLoadVersion)return;
     plRememberStreams([stream]);
     document.getElementById('stream-title').textContent = stream.title || key;
     document.getElementById('stream-desc').textContent = stream.description || '';
@@ -33370,8 +33486,11 @@ async function openStream(key) {
     /* v455: и в потоке практики — под своей лекцией (main-v415 отдаёт поля семьи) */
     const fo = libFamilyOrder(lectures || []);
     streamCardItems = fo.items;
+    streamActiveKey=key;
+    refreshStreamTiles();
     document.getElementById('stream-lectures').innerHTML = fo.items.map((l, i) => lecCardHtml(l, i, 'stream', fo.opts[i])).join('');
   } catch (e) {
+    if(request!==streamLoadVersion)return;
     document.getElementById('stream-lectures').innerHTML = '<div class="empty">Не удалось загрузить поток</div>';
   }
 }
@@ -33428,6 +33547,7 @@ async function fetchLibrary() {
     // `load` картинок, а они грузятся заново вместе с новой разметкой
     const sameAsBefore = allLectures.length && libSignature === lectureListSignature(data);
     allLectures = data;
+    refreshStreamTiles();
     libSignature = lectureListSignature(data);
     renderFreeDemo();
     if (!sameAsBefore) {
@@ -33443,7 +33563,7 @@ async function fetchLibrary() {
     // Ждать ОБЯЗАТЕЛЬНО: без await вкладка считалась бы собранной раньше,
     // чем карта появилась, и та выскакивала бы с опозданием
     await planPromise;
-    if (!sameAsBefore) renderPersonalPlanBody();
+    renderPersonalPlanBody();
   } catch (e) {
     libraryLoadFailed = true;
     if(allLectures.length || libraryTargetLecture) return;
@@ -33458,20 +33578,7 @@ async function fetchLibrary() {
 }
 
 function renderPersonalPlanSection(){
-  const el = document.getElementById('personal-plan-saved');
-  if (!el) return;
-  const saved = allLectures.filter(l => savedSlugs.has(l.slug));
-  savedCardItems = saved;
-  if (!saved.length) {
-    // Пустой блок отложенного просто НЕ ПОКАЗЫВАЕМ (07.08.2026). Раньше здесь
-    // висела строка «Пока пусто — сохраняй лекции звёздочкой»: она лежала
-    // внутри карточки личного плана и читалась так, будто пуста САМА КАРТА,
-    // хотя карта рядом полна остановок. Denis на неё и споткнулся
-    el.innerHTML = '';
-    return;
-  }
-  el.innerHTML = `<div class="section-label" style="margin-top:14px">Сохранено на потом</div>` +
-    saved.map((l, i) => lecCardHtml(l, i, 'saved')).join('');
+  savedCardItems=allLectures.filter(l=>savedSlugs.has(l.slug));
 }
 
 /* ══ Личный план ═══════════════════════════════════════════════════════════
@@ -34135,55 +34242,22 @@ function planMapHtml(answers){
   return learningHtml + html;
 }
 
-/* Компактная карта для карточки в библиотеке — та же последовательность
-   остановок, что и на полном экране, поэтому индексы совпадают и попап
-   открывается тем же openPlanStop. Показываем ВСЕ остановки: лента
-   прокручивается, обрезать нечего */
 function planRailHtml(answers){
-  const learningHtml=window.QuizRecommendations?.mapHtml()||'';
   planLoadMarks();
-  planStops = planStopList(answers);
-  planCardItems = planStops.map(function(s){ return s.lec; });
-  if (!planStops.length){
-    if(learningHtml)return learningHtml;
-    return '<div class="reward-hint">Под то, что выбрано, лекций пока не нашлось.</div>'
-      + '<button class="quiz-answer" style="margin-top:10px" onclick="startPlanQuiz()">Пройти заново</button>';
-  }
-
-  const n = planStops.length;
-  const nextIdx = planNextIdx();
-  const lastK = Math.max(0, n - 1 - Math.max(0, nextIdx));
-  const w = Math.max(PLAN_RAIL_X0 * 2 + (n - 1) * PLAN_RAIL_STEP, 260);
-  /* Ширина плитки НА ЭКРАНЕ: полоса повторяется по горизонтали, поэтому
-     положение остановки внутри плитки берём остатком от деления */
-  const tileW = PLAN_RAIL_TILE[planTheme()] * PLAN_RAIL_H / PLAN_RAIL_TILE_H;
-
-  /* ⚠️ ОБЁРТКА .prail-wrap ОБЯЗАТЕЛЬНА: на ней висит боковая растушёвка.
-     На самой .prail она не работает — та прокручивается */
-  let html = '<div class="prail-wrap"><div class="prail fade-rise"><div class="prail-inner" style="width:' + w
-    + 'px;height:' + PLAN_RAIL_H + 'px">';
-
-  planStops.forEach(function(s, i){
-    const done = planVisited.has(s.lec.slug);
-    const skip = planSkipped.has(s.lec.slug);
-    const px = PLAN_RAIL_X0 + i * PLAN_RAIL_STEP;
-    const py = planRailY((px % tileW) / tileW * 100) / 100 * PLAN_RAIL_H;
-    let st = 'left:' + (px / w * 100).toFixed(2) + '%;top:' + (py / PLAN_RAIL_H * 100).toFixed(2) + '%;'
-      + 'z-index:' + Math.round(py) + ';';
-    if (!done && !skip && i !== nextIdx) st += 'opacity:' + planFutureAlpha(i - nextIdx, lastK) + ';';
-    html += planStopNode(i, s, 0, done, skip, i === nextIdx, st);
-  });
-  html += '</div></div></div>';
-
-  const done = planStops.filter(function(s){ return planVisited.has(s.lec.slug); }).length;
-  return learningHtml + '<div class="prail-head">'
-      + '<div class="reward-hint" style="margin:0 0 0 auto">' + done + ' из ' + n + '</div>'
-    + '</div>' + html;
+  const stops=planStopList(answers);
+  const next=stops.find(s=>!planVisited.has(s.lec.slug)&&!planSkipped.has(s.lec.slug));
+  const n=stops.length,done=stops.filter(s=>planVisited.has(s.lec.slug)).length;
+  const title=next?.lec.title||(!n?'Под твои задачи':done===n?'План пройден':'Пропущенные занятия');
+  const label=next?'Следующее занятие':'Открыть план';
+  const ring=n?'<span class="plan-count" style="--done:'+100*done/n+'%" aria-label="Открыто '+done+' из '+n+'"><span>'+done+'/'+n+'</span></span>':'';
+  return '<button type="button" class="plan-compact" onclick="openPlanFull()">'+ring+
+    '<span class="plan-summary"><strong>'+escapeHtml(title)+'</strong><small>'+label+'</small></span><span aria-hidden="true">→</span></button>';
 }
 
 // Обновляем обе карты на месте. Не перезапускаем анимацию и не сбрасываем прокрутку.
 function planRefreshMarks(){
   planSaveMarks();
+  if(document.getElementById('personal-plan-body')?.querySelector?.('.plan-compact'))renderPersonalPlanBody();
   for (const root of document.querySelectorAll('#personal-plan-body, #plan-inner')){
     const nodes = Array.from(root.querySelectorAll('.pmap-stop[data-plan-slug]'));
     if (!nodes.length) continue;
@@ -34381,32 +34455,10 @@ function renderPersonalPlanBody(){
   const el = document.getElementById('personal-plan-body');
   if (!el) return;
 
-  const link = document.getElementById('plan-open-link');
-  const hasPlan = planHasAnything();
-  const seedOnly = hasPlan && !planHasThemes();
-
-  if (link){
-    link.style.display = '';
-    /* Засев без тем — путь уже есть, но он куцый: зовём дособрать, а не
-       «составить с нуля», иначе выглядит так, будто теста и не было */
-    link.textContent = seedOnly ? 'Добавить свои темы →'
-                     : (hasPlan ? 'Открыть полностью →' : 'Составить план →');
-    link.dataset.mode = hasPlan && !seedOnly ? 'open' : 'make';
-  }
-
-  if (!hasPlan){
-    // Пустое состояние: показываем ту же ленту-заглушку под вуалью, чтобы блок
-    // не схлопывался в текст и человек видел, ЧТО именно у него появится
-    el.innerHTML =
-      '<div class="plan-empty-wrap">'
-        + '<div class="plan-empty-art"></div>'
-        + '<div class="plan-empty-veil"></div>'
-        + '<button class="plan-empty-cta" onclick="startPlanQuiz()">'
-          + '<span>Составить план</span></button>'
-      + '</div>';
+  if(!planHasAnything()){
+    el.innerHTML='<button type="button" class="plan-compact" onclick="startPlanQuiz()"><span class="plan-summary"><strong>Составить план</strong></span><span aria-hidden="true">→</span></button>';
     return;
   }
-
   el.innerHTML = planRailHtml(planAnswersSafe());
 }
 
@@ -34420,8 +34472,6 @@ function planReturnToLibrary(){
 }
 
 function openPlanFull(){
-  const link = document.getElementById('plan-open-link');
-  if (link && link.dataset.mode === 'make'){ startPlanQuiz(); return; }
   switchView('plan');
 }
 
@@ -36055,6 +36105,7 @@ function lectureFamilyOf(lec){
 function renderLibrary(items) {
   const fo = libFamilyOrder(items || []);
   items = fo.items;
+  if(typeof libraryChips==='function')libraryChips();
   libraryCardItems = items;
   renderedItems = items;
   const listEl = document.getElementById('lib-list');
@@ -38166,6 +38217,7 @@ function openLectureLink(index, platform, src) {
   if (platform !== 'vk' && hasRealTg() && (!channelJoined || nbWallFake('tg'))) { openTgAccessGate(index, src); return; }
   const l = cardList(src)[index];
   if (!l) return;
+  if(!(platform==='vk'?l.link_vk:l.link)?.trim())return;
   rememberLastLecture(l,'lecture',platform);
   try { nbEvent('lecture', platform === 'vk' ? 'смотрит занятие в ВК' : 'смотрит занятие в ТГ'); } catch(e){}   // v395: шаг «первая лекция»
   openUrl(platform === 'vk' ? l.link_vk : l.link);

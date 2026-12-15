@@ -62,6 +62,8 @@
  const labels={audio:'Продолжить слушать',lecture:'Открывал в',insights:'Продолжить выжимку',magazine:'Продолжить журнал',digest:'Продолжить дайджест',personal_digest:'Продолжить дайджест',bonus:'Продолжить видео',meeting:'Продолжить запись',game:'Продолжить игру',learning:'Продолжить видео'};
  function label(x){let s=labels[x.kind];if(x.kind==='lecture')return s+' '+(x.platform==='vk'?'VK':'Telegram');if(x.position>0&&['audio','bonus','meeting','learning'].includes(x.kind)){const sec=Math.floor(x.position);s+=' · '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}return s;}
  function render(){
+  useOwner();
+  if(typeof refreshStreamTiles==='function')refreshStreamTiles(items);
   const recent=available(),x=recent[0],title=document.getElementById('continue-title'),kicker=document.getElementById('continue-kicker');if(!title||!kicker)return false;
   if(!x){if(!items.length)return false;title.textContent='Выбрать следующий материал';kicker.textContent='Библиотека';document.getElementById('continue-recent')?.replaceChildren();if(document.getElementById('continue-recent'))document.getElementById('continue-recent').hidden=true;listSignature='';const bar=document.getElementById('continue-progress-wrap');if(bar)bar.style.display='none';return true;}
   title.textContent=x.title;kicker.textContent=label(x);
