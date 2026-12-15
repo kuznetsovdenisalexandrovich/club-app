@@ -76,7 +76,15 @@ async function kqLoad(){
   kqUseCatalog(catalog);kqDots();return catalog;
  }catch(e){return null}
 }
-async function kqOpen(id){kqLeave();kqStreamAnchor=null;kqAnchor=null;const epoch=kqViewEpoch,owner=telegramId;if(gameInvite?.kind==='quiz')gameInvite=null;document.documentElement.setAttribute('data-games-category','quizzes');document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display='none';syncTgBackButton('games');kqSetScreen('list');kqStreamKey=null;kqAttempt=null;kqPanel().hidden=false;kqPanel().innerHTML='<p>Загружаю квизы…</p>';try{const catalog=await kqAPI('');if(!kqCurrent(epoch))return;if(owner!==telegramId)throw Error('Quiz viewer changed');kqUseCatalog(catalog);kqDots();if(id){const q=kqCatalog.quizzes.find(q=>q.id===id);if(q){kqIntro(q.id);return}}kqList()}catch(e){if(!kqCurrent(epoch))return;kqPanel().innerHTML=e.message==='Нужна действующая подписка клуба'?kqSubscriptionGate():'<div class="kq-load-error"><h2>Квизы пока не загрузились</h2><p>Попробуй ещё раз или вернись к другим играм.</p><button class="lec-link-btn" onclick="kqOpen('+(id?jsArg(id):'')+')">Повторить загрузку</button><button class="lec-link-btn" onclick="kqHome()">Вернуться к играм</button></div>'}}
+async function kqOpen(id){kqLeave();kqStreamAnchor=null;kqAnchor=null;const epoch=kqViewEpoch,owner=telegramId;if(gameInvite?.kind==='quiz')gameInvite=null;document.documentElement.setAttribute('data-games-category','quizzes');document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display='none';syncTgBackButton('games');kqSetScreen('list');kqStreamKey=null;kqAttempt=null;kqPanel().hidden=false;kqPanel().innerHTML='<p>Загружаю квизы…</p>';try{const catalog=await kqAPI('');if(!kqCurrent(epoch))return;if(owner!==telegramId)throw Error('Quiz viewer changed');kqUseCatalog(catalog);kqDots();if(id){const q=kqCatalog.quizzes.find(q=>q.id===id);if(q){kqIntro(q.id);return}}kqList();
+ if(id){
+  const note=document.createElement('p');
+  note.className='kq-summary';
+  note.setAttribute('role','status');
+  note.textContent=catalog.quizzes.length?'Квиз по ссылке недоступен. Выбери другой в списке.':'Квиз по ссылке недоступен.';
+  kqPanel().prepend(note);
+ }
+ }catch(e){if(!kqCurrent(epoch))return;kqPanel().innerHTML=e.message==='Нужна действующая подписка клуба'?kqSubscriptionGate():'<div class="kq-load-error"><h2>Квизы пока не загрузились</h2><p>Попробуй ещё раз или вернись к другим играм.</p><button class="lec-link-btn" onclick="kqOpen('+(id?jsArg(id):'')+')">Повторить загрузку</button><button class="lec-link-btn" onclick="kqHome()">Вернуться к играм</button></div>'}}
 function kqSubscriptionGate(){return `<div class="kq-welcome">
   <section class="kq-preview">
     <div class="kq-preview-lead"><div><span class="kq-eyebrow">Квизы по занятиям</span><h2>Закрепи<br>знания</h2></div>${gameCoverMarkup('','quizzes','kq-preview-art')}</div>
@@ -562,7 +570,16 @@ async function kqShare(result=false){
    if(platform==='web'){
     if(navigator.share){try{await navigator.share({title:quiz.title,text:'Пройди квиз — бесплатно',url:data.url});return}catch(e){if(e.name==='AbortError')return}}
     if(!current())return;
-    await navigator.clipboard.writeText(data.url);if(current())showToast('Ссылка на квиз скопирована');return;
+    try{
+     await navigator.clipboard.writeText(data.url);
+     if(current())showToast('Ссылка на квиз скопирована');
+    }catch(error){
+     if(!current())return;
+     gameShareData={...data,caption:data.url};
+     gameShareFile=null;
+     kqWebResultShare(true);
+    }
+    return;
    }
    shareWithChoice('Пройди квиз «'+quiz.title+'» — бесплатно',data.payload);return;
   }
@@ -590,11 +607,30 @@ async function kqShare(result=false){
 }
 
 let kqSharePreviewUrl='';
-function kqWebResultShare(){
+function kqWebResultShare(linkOnly=false){
  let overlay=document.getElementById('game-share-overlay');
  if(!overlay){overlay=document.createElement('div');overlay.id='game-share-overlay';overlay.className='overlay';document.body.append(overlay)}
  if(kqSharePreviewUrl)URL.revokeObjectURL(kqSharePreviewUrl);kqSharePreviewUrl=gameShareFile?URL.createObjectURL(gameShareFile):'';
- overlay.innerHTML='<section class="game-share-dialog" role="dialog" aria-modal="true" aria-label="Поделиться результатом"><div class="kq-share-header"><h2>Твой результат</h2><button type="button" class="kq-share-close" aria-label="Закрыть" onclick="closeGameShare()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'+(gameShareFile?'<img class="game-share-preview" src="'+kqSharePreviewUrl+'" alt="Карточка результата"><p>Отправь карточку друзьям вместе с личной ссылкой на квиз.</p>':'')+'<div class="kq-options">'+(gameShareFile?'<button onclick="gameShareImage()">Поделиться или сохранить картинку</button>':'')+'<button onclick="kqCopyResult()">Скопировать текст и ссылку</button></div><textarea class="kq-share-copy" readonly aria-label="Текст и ссылка" style="width:100%;box-sizing:border-box;margin-top:12px;min-height:110px">'+escapeHtml(gameShareData.caption)+'</textarea></section>';
- overlay.classList.add('open','kq-result-share');appSyncNavigation();overlay.querySelector('button').focus();
+ overlay.innerHTML='<section class="game-share-dialog" role="dialog" aria-modal="true" aria-labelledby="kq-share-title"><div class="kq-share-header"><h2 id="kq-share-title">'+(linkOnly?'Скопируй ссылку':'Твой результат')+'</h2><button type="button" class="kq-share-close" aria-label="Закрыть" onclick="closeGameShare()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'+(gameShareFile?'<img class="game-share-preview" src="'+kqSharePreviewUrl+'" alt="Карточка результата"><p>Отправь карточку друзьям вместе с личной ссылкой на квиз.</p>':'')+'<div class="kq-options">'+(gameShareFile?'<button onclick="gameShareImage()">Поделиться или сохранить картинку</button>':'')+(linkOnly?'':'<button onclick="kqCopyResult()">Скопировать текст и ссылку</button>')+'</div><textarea class="kq-share-copy" readonly aria-label="'+(linkOnly?'Ссылка на квиз':'Текст и ссылка')+'" style="width:100%;box-sizing:border-box;margin-top:12px;min-height:110px">'+escapeHtml(gameShareData.caption)+'</textarea></section>';
+ overlay.classList.add('open','kq-result-share');appSyncNavigation();
+ const input=overlay.querySelector('.kq-share-copy');
+ input.style.height='auto';
+ input.style.height=(input.scrollHeight+2)+'px';
+ if(linkOnly){
+  overlay.querySelector('.kq-options').remove();
+  input.focus();input.select();
+  input.onclick=()=>input.select();
+ }else overlay.querySelector('button').focus();
 }
-async function kqCopyResult(){try{await navigator.clipboard.writeText(gameShareData.caption);showToast('Текст и личная ссылка скопированы')}catch(e){const input=document.querySelector('.kq-share-copy');input.focus();input.select();showToast('Выделил текст — скопируй его')}}
+async function kqCopyResult(){
+ const input=document.querySelector('#game-share-overlay.open .kq-share-copy');
+ if(!input)return;
+ const active=()=>input===document.querySelector('#game-share-overlay.open .kq-share-copy');
+ try{
+  await navigator.clipboard.writeText(input.value);
+  if(active())showToast('Текст и личная ссылка скопированы');
+ }catch(e){
+  if(!active())return;
+  input.focus();input.select();showToast('Выделил текст — скопируй его');
+ }
+}

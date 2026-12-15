@@ -35,9 +35,14 @@ async function gameShareImage(){
 }
 function gameShareLink(){if(gameShareData)shareWithChoice(gameShareData.title+' — '+gameShareData.score+'. '+gsText('free'),gameShareData.payload)}
 async function gameShareBot(button){if(!gameShareData)return;button.disabled=true;try{await gameShareAPI('/'+gameShareData.id+'/send',{platform:isInsideVk()?'vk':'tg'});showToast(gsText('sent'))}catch(e){showToast(e.message||gsText('error'))}finally{button.disabled=false}}
+// A confirmed anonymous browser has no member profile to wait for.
+let gameGuestReady;
+const gameGuestEntry=new Promise(resolve=>{gameGuestReady=resolve});
 async function openGameInvitation(token){
  try{
-  await waitProfile(8000);const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));gameInvite=data;
+  if(!telegramId&&!currentPlatform()&&/^play_[a-f0-9]{24}$/.test(appStartParam()))await Promise.race([waitProfile(8000),gameGuestEntry]);
+  else await waitProfile(8000);
+  const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));gameInvite=data;
   if(data.ref_code){try{localStorage.setItem(REF_PENDING_KEY,data.ref_code)}catch(e){}if(data.kind==='quiz'){
    const flight=attachPendingReferral().catch(()=>{});
    kqReferralFlights.set(token,flight);
