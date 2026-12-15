@@ -18,11 +18,13 @@ function kqRestoreRow(row,top){
  const rect=row.getBoundingClientRect();
  const safe=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
  const nav=document.getElementById('tabbar');
- const bottom=nav?.offsetHeight?nav.getBoundingClientRect().top:innerHeight;
+ const games=document.getElementById('view-games');
+ const box=games?.clientHeight&&games.scrollHeight>games.clientHeight?games.getBoundingClientRect():null;
+ const bottom=box?.bottom??(nav?.offsetHeight?nav.getBoundingClientRect().top:innerHeight);
  // Keep the tapped row in place, moving only as far as needed after a resize.
- const target=Math.max(safe+12,Math.min(top??innerHeight*.32,bottom-rect.height-12));
+ const target=Math.max(box?box.top+16:safe+12,Math.min(top??innerHeight*.32,bottom-rect.height-12));
  row.focus({preventScroll:true});
- window.scrollBy(0,rect.top-target);
+ if(box)games.scrollTop+=rect.top-target;else window.scrollBy(0,rect.top-target);
 }
 function kqRestoreLesson(quiz){
  kqRestoreRow(kqLessonRow(quiz),kqAnchor?.quiz===quiz?kqAnchor.top:null);
@@ -216,6 +218,52 @@ async function kqAnswer(){
   kqRetryButton(draft);
  }finally{if(epoch===kqViewEpoch)kqBusy=false}
 }
+function kqExplanation(raw){
+ const text=String(raw||'');
+ const match=/\s*Фрагмент(?:ы)? занятия:\s*([\d:–—;\s-]+)\.?\s*$/i.exec(text);
+ if(!match)return escapeHtml(text);
+ const fragments=[];
+ for(const item of match[1].split(';')){
+  const range=/^(\d{1,3}(?::\d\d){1,2})\s*[-–—]\s*(\d{1,3}(?::\d\d){1,2})$/.exec(item.trim());
+  if(!range)return escapeHtml(text);
+  const from=ggTimecodeSeconds(range[1]),to=ggTimecodeSeconds(range[2]);
+  if(from===null||to===null||from>=to)return escapeHtml(text);
+  const label=range[1]+'–'+range[2];
+  const playable=kqQuiz?.lecture_slug&&typeof isMember!=='undefined'&&isMember&&!tourActive;
+  fragments.push(playable?'<button type="button" class="kq-time" aria-label="Слушать фрагмент '+label+'" onclick="kqPlayMoment(this,'+from+')"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path fill="currentColor" d="M2 1L11 6L2 11Z"/></svg>'+label+'</button>':'<span>'+label+'</span>');
+ }
+ return escapeHtml(text.slice(0,match.index))+'<span class="kq-times" role="group" aria-label="Фрагменты занятия">'+fragments.join('')+'</span>';
+}
+
+let kqMomentRequest=0;
+async function kqPlayMoment(button,sec){
+ const epoch=kqViewEpoch, key=kqQuiz?.lecture_slug, id=++kqMomentRequest;
+ const active=()=>id===kqMomentRequest&&button.isConnected&&kqScreen==='feedback'&&kqCurrent(epoch)&&isMember&&!tourActive;
+ if(!key||!active()||!ensureBotAccess(()=>{if(active())kqPlayMoment(button,sec)}))return;
+ button.setAttribute('aria-busy','true');
+ try{
+  if(plTrack?.lec.slug===key&&!plPreview[key]){
+   plJumpToMark(sec);
+  }else{
+   let l=allLectures.find(item=>item.slug===key);
+   if(!plHasAudio(l)||l.recording_access===false)l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(key),{},10000);
+   if(!active())return;
+   if(l?.slug!==key||!plHasAudio(l)||l.recording_access===false)return kqWatchLecture(key);
+   kqLectureItems=[l];
+   plPendingSeek={slug:key,sec};
+   const mounted=document.body?.classList.contains('player-open');
+   playLecture(0,'quiz-lesson');
+   if(!mounted&&document.body?.classList.contains('player-open')){
+    const feedback=document.getElementById('kq-feedback');
+    if(feedback)kqRevealFeedback(feedback);
+   }
+  }
+  plOpenFull();
+ }catch(e){
+  if(active())showToast('Не удалось открыть фрагмент. Нажми на время ещё раз.');
+ }finally{button.removeAttribute('aria-busy')}
+}
+
 function kqFeedback(next){
  const b=document.getElementById('kq-answer');
  if(!next.finished)kqDrafts.delete(kqQuiz);
@@ -228,10 +276,18 @@ function kqFeedback(next){
  const bar=kqPanel().querySelector('.kq-progress');
  bar.setAttribute('aria-valuenow',next.index);
  bar.firstElementChild.style.width=Math.round(next.index/next.total*100)+'%';
- b.remove();document.getElementById('kq-feedback').innerHTML='<h3>'+(next.feedback.correct?'Верно':'Разберём ответ')+'</h3><p>'+escapeHtml(next.feedback.explanation)+'</p><button class="lec-link-btn access-btn" onclick="kqRenderQuestion()">'+(next.finished?'Посмотреть результат':'Следующий вопрос')+'</button>';
+ b.remove();document.getElementById('kq-feedback').innerHTML='<h3>'+(next.feedback.correct?'Верно':'Разберём ответ')+'</h3><p>'+kqExplanation(next.feedback.explanation)+'</p><button class="lec-link-btn access-btn" onclick="kqRenderQuestion()">'+(next.finished?'Посмотреть результат':'Следующий вопрос')+'</button>';
  const feedback=document.getElementById('kq-feedback');
- const rect=feedback.getBoundingClientRect();
- if(rect.bottom>window.innerHeight-16||rect.top<0||document.documentElement?.hasAttribute?.('data-tg-native-back'))feedback.scrollIntoView({block:rect.height>window.innerHeight-48?'start':'nearest'});
+ kqRevealFeedback(feedback);
+}
+function kqRevealFeedback(feedback){
+ const rect=feedback.getBoundingClientRect(),games=document.getElementById('view-games');
+ if(games?.clientHeight&&games.scrollHeight>games.clientHeight){
+  // Keep the Telegram safe area in place. scrollIntoView can move both scrollers.
+  const box=games.getBoundingClientRect();
+  const top=rect.top-box.top-20,bottom=rect.bottom-box.bottom+20;
+  games.scrollTop+=rect.height>box.height-40||top<0?top:Math.max(0,bottom);
+ }else feedback.scrollIntoView({block:rect.height>window.innerHeight-48?'start':'nearest'});
 }
 async function kqNextQuiz(button){
  const epoch=kqViewEpoch,id=kqAttempt?.next_quiz_id;

@@ -147,10 +147,12 @@ test('failed requests restore input without clobbering later edits or resending 
   }
 });
 
-test('use chapter times only when no usable insight marks exist, within audio duration', () => {
+test('prefer valid chapters to excerpts, within audio duration', () => {
   const {c}=setup();
   const lec={timecodes:['02:00','1:25','01:25','02:30','3:00','1:76'].map(time=>({time,label:'chapter'}))};
   assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[85,120]);
   lec.key_insights=[{timecode:'00:25',insight:'original'}];
+  assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[85,120]);
+  lec.timecodes=[];
   assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[25]);
 });
