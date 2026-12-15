@@ -15,7 +15,7 @@ function player(){
  const audio={src:'old',currentTime:3,readyState:0,paused:true,duration:150,
    hasAttribute:()=>!!audio.src,removeAttribute:()=>{audio.src=''},load:()=>{audio.readyState=0},
    pause:()=>{audio.paused=true},addEventListener:(name,f)=>events.push(f)};
- const c={AbortController,plQueue:[lec],plIndex:0,plAudio:audio,plPendingSeek:{slug:'lesson',sec:1},
+ const c={AbortController,plTab:'marks',plQueue:[lec],plIndex:0,plAudio:audio,plPendingSeek:{slug:'lesson',sec:1},
    plResolveAudioUrl:(_,signal)=>new Promise((resolve,reject)=>{
     const done=url=>resolve({url});pending.push(Object.assign(done,{signal,reject}));
    }),

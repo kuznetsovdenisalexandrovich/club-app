@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v919 -->
+<!-- FILE_VERSION: index-v920 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v919';
+window.CLUB_BUILD_ID = 'app-v920';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13445,6 +13445,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
     <div class="mp-bar" id="mp-bar">
       <div class="mp-buffered" id="mp-buffered"></div>
       <div class="mp-bar-fill" id="mp-fill"></div>
+      <div class="pl-ticks" aria-hidden="true"></div>
     </div>
     <div class="mp-time" id="mp-dur">0:00</div>
   </div>
@@ -13500,6 +13501,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
       <div class="mp-bar" id="fp-bar">
         <div class="mp-buffered" id="fp-buffered"></div>
         <div class="mp-bar-fill" id="fp-fill"></div>
+        <div class="pl-ticks" aria-hidden="true"></div>
       </div>
       <div class="fp-times">
         <span id="fp-cur">0:00</span>
@@ -14870,6 +14872,11 @@ body.player-open .scroll-fade{height:190px}
   font-variant-numeric:tabular-nums}
 .mp-bar{flex:1;height:5px;border-radius:3px;background:var(--card2);position:relative;cursor:pointer}
 [data-theme="light"] .mp-bar{background:var(--card2);box-shadow:var(--sh-is)}
+.mp-bar::before{content:"";position:absolute;inset:-9px 0}
+.pl-ticks{position:absolute;inset:0;pointer-events:none}
+.pl-ticks i{position:absolute;top:50%;transform:translate(-50%,-50%);width:2px;height:10px;
+  border-radius:2px;background:var(--amber);box-shadow:0 0 0 1px rgba(28,20,22,.58)}
+[data-theme="light"] .pl-ticks i{background:var(--warm);box-shadow:0 0 0 1px rgba(255,255,255,.92)}
 .mp-bar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;
   background:linear-gradient(90deg,var(--warm),var(--amber));width:0%}
 .mp-buffered{position:absolute;left:0;top:0;bottom:0;border-radius:3px;
@@ -26348,8 +26355,8 @@ const APP_TEXTS = {
     c:'Плеер', l:'Вкладка с таймкодами', w:'Плеер — вкладки', i:true,
     t:'Таймкоды' },
   'player.marks_empty': {
-    c:'Плеер', l:'Когда у занятия нет размеченных мыслей', w:'Плеер — вкладка «Таймкоды»', i:false,
-    t:'У этого занятия пока нет отмеченных мыслей' },
+    c:'Плеер', l:'Когда у занятия нет глав', w:'Плеер — вкладка «Таймкоды»', i:false,
+    t:'У этого занятия пока нет таймкодов' },
   'player.src_library': {
     c:'Плеер', l:'Подпись источника: библиотека', w:'Плеер — под названием', i:false,
     t:'Библиотека' },
@@ -50002,43 +50009,60 @@ function plTimecodeToSeconds(tc){
 
 // Проверено по исходным записям «Продаж в переписке». Добавляем пропущенные
 // темы только внутри прежних пробелов, не заменяя более свежую разметку.
-function plTextingGaps(slug){
-  const lesson=/^texting_p01_l(\d\d)_lecture$/.exec(slug)?.[1];
-  return ({
-    '03':[[2598,'Как увидеть предложение глазами клиента']],
-    '04':[[89,'Тим Минчин и история песни']],
-    '05':[[1277,'Как проверить, естественно ли звучит сообщение'],[1729,'Как звучит рекомендация друга'],[1860,'Чем заменить «предлагаю»'],[2054,'Как отношения меняют тон переписки'],[2321,'Что собеседник запоминает о вас'],[2450,'Как человек реагирует на давление']],
-    '07':[[886,'Отношения с клиентом и ожидания от подрядчика']],
-    '13':[[968,'Реакция на предложенный график оплаты'],[1733,'Чем должен оправдываться риск'],[1838,'Когда соглашаться на долю в проекте'],[1926,'Как договориться о выплатах'],[2040,'Как оценить свой вклад в партнёрство']]
-  })[lesson] || [];
-}
 function plMarksOf(lec){
   if (!lec) return [];
   const dur=Number.isFinite(plAudio?.duration)?plAudio.duration:0;
-  const texting=/^texting_p01_l\d\d_lecture$/.test(lec.slug);
-  function collect(items,chapters){
-    const marks=[];
-    for(const item of Array.isArray(items)?items:[]){
-      const t=ggTimecodeSeconds(chapters?item?.time:item?.timecode);
-      let text=String((chapters?item?.label:item?.insight)||'').trim().replace(/\s+/g,' ');
-      if(t===null||(!chapters&&!t)||!text||(dur&&t>=dur))continue;
-      if(text.length>80&&!lec.personalFragments)text=text.slice(0,77).replace(/\s+\S*$/,'')+'…';
-      marks.push({t,text});
-    }
-    if(chapters&&texting&&marks.length){
-      for(const [t,text] of plTextingGaps(lec.slug)){
-        if((!dur||t<dur)&&marks.every(m=>Math.abs(m.t-t)>=75))marks.push({t,text});
-      }
-    }
-    const gap=lec.personalFragments||chapters&&!texting?1:Math.min(40,dur?Math.max(1,Math.floor(dur/15)):40);
-    const result=[];
-    for(const mark of marks.sort((a,b)=>a.t-b.t)){
-      if(!result.length||mark.t-result[result.length-1].t>=gap)result.push(mark);
-    }
-    return result;
+  // Only personal digests navigate quotes. Lesson navigation always uses chapters.
+  const fragments=lec.personalFragments===true;
+  let items=fragments?lec.key_insights:lec.timecodes;
+  if(!fragments && !items?.length && lec.slug && typeof allLectures!=='undefined'){
+    items=allLectures?.find(l=>l.slug===lec.slug)?.timecodes;
   }
-  const chapters=collect(lec.timecodes,true);
-  return chapters.length?chapters:collect(lec.key_insights,false);
+  const marks=[];
+  for(const item of Array.isArray(items)?items:[]){
+    const t=ggTimecodeSeconds(fragments?item?.timecode:item?.time);
+    const text=String((fragments?item?.insight:item?.label)||'').trim().replace(/\s+/g,' ');
+    if(t===null||!text||(dur&&t>=dur)||(!fragments&&text.length>80))continue;
+    marks.push({t,text});
+  }
+  const sorted=marks.sort((a,b)=>a.t-b.t);
+  return sorted.filter((m,i)=>!i||m.t!==sorted[i-1].t);
+}
+
+// Use actual chapter starts. Fill the largest free spaces first on narrow bars.
+// All chapters remain selectable in the full list, including the opening at 0:00.
+function plTickTimes(marks,duration,width){
+  if(!(duration>0 && Number.isFinite(duration) && width>0))return [];
+  const candidates=marks.map(({t})=>({t,x:t/duration*width})).filter(m=>m.x>=5&&m.x<=width-5);
+  for(const m of candidates)m.space=Math.min(m.x,width-m.x);
+  const selected=[];
+  while(candidates.length){
+    const best=candidates.reduce((a,b)=>a.space>=b.space?a:b);
+    selected.push(best.t);
+    for(let i=candidates.length-1;i>=0;i--){
+      const m=candidates[i];
+      m.space=Math.min(m.space,Math.abs(m.x-best.x));
+      if(Math.abs(m.x-best.x)<14)candidates.splice(i,1);
+    }
+  }
+  return selected.sort((a,b)=>a-b);
+}
+
+function plDrawTicks(){
+  const duration=plAudio.duration;
+  const marks=plTrack&&!plTrack.pending&&!plTrack.failed&&!plAudio.error&&plAudio.readyState>=1?plMarksOf(plTrack.lec):[];
+  for(const id of ['mp-bar','fp-bar']){
+    const bar=plEl(id);
+    if(!bar)continue;
+    const layer=bar.querySelector('.pl-ticks');
+    layer.replaceChildren();
+    for(const t of plTickTimes(marks,duration,bar.clientWidth)){
+      const tick=document.createElement('i');
+      tick.style.left=t/duration*100+'%';
+      tick.dataset.t=t;
+      layer.appendChild(tick);
+    }
+  }
 }
 
 function plFmt(t){
@@ -50410,8 +50434,11 @@ function plSeekFromEvent(e, barId){
   if (!bar) return;
   var r = bar.getBoundingClientRect();
   var x = (e.touches && e.touches[0] ? e.touches[0].clientX : e.clientX) - r.left;
-  var ratio = Math.max(0, Math.min(1, x / r.width));
-  plAudio.currentTime = ratio * plAudio.duration;
+  if(!r.width)return;
+  const target=Math.max(0,Math.min(1,x/r.width))*plAudio.duration;
+  const near=Array.from(bar.querySelectorAll('.pl-ticks i'),el=>Number(el.dataset.t))
+    .find(t=>Math.abs(t-target)*r.width/plAudio.duration<=4);
+  plAudio.currentTime=near??target;
 }
 
 function plCycleSpeed(){
@@ -50720,8 +50747,14 @@ function plInit(){
   if (vov) vov.addEventListener('click', function(e){ if (e.target === vov) plCloseVideoOptions(); });
   on('player-video-close','click', plCloseVideoOptions);
 
+  if(typeof ResizeObserver==='function'){
+    const observer=new ResizeObserver(plDrawTicks);
+    for(const id of ['mp-bar','fp-bar'])observer.observe(plEl(id));
+  }
+  for(const name of ['emptied','error','durationchange'])plAudio.addEventListener(name,plDrawTicks);
   plAudio.addEventListener('loadedmetadata', function(){
     if(!plTrack || plTrack.pending || plTrack.failed)return;
+    plDrawTicks();
     if(plTab==='marks')plRenderList();
     plEl('mp-dur').textContent = plFmt(plAudio.duration);
     plEl('fp-dur').textContent = plFmt(plAudio.duration);

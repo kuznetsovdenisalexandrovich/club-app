@@ -12,7 +12,7 @@ function setup(){
   kqLectureItems:[],allLectures:[lesson],playLecture:(i,source)=>calls.push([source,ctx.kqLectureItems[i].slug,ctx.plPendingSeek.sec]),
   plOpenFull:()=>calls.push('open'),plJumpToMark:s=>calls.push(s),kqWatchLecture:key=>calls.push(['lesson',key]),showToast:assert.fail,API_URL:''};
  vm.runInNewContext(html.match(/function plHasAudio.*/)[0]+'\n'+part('function ggTimecodeSeconds(','function ggOpenMaterial(')+
-   part('function plTextingGaps(','function plFmt(')+part('function kqExplanation(','function kqFeedback('),ctx);
+   part('function plMarksOf(','function plFmt(')+part('function kqExplanation(','function kqFeedback('),ctx);
  return {ctx,calls,button:{isConnected:true,setAttribute(){},removeAttribute(){}}};
 }
 test('player prioritizes chapters, handles close marks and respects edited chapters and duration',()=>{
@@ -20,12 +20,11 @@ test('player prioritizes chapters, handles close marks and respects edited chapt
  const l={...lesson,timecodes:['18:00','10:47','10:43','10:05','13:17','31:00','6:92'].map(time=>({time,label:'Тема '+time})),
    key_insights:[{timecode:'10:00',insight:'Текст '.repeat(60)}]};
  const times=()=>Array.from(ctx.plMarksOf(l),m=>m.t);
- assert.deepEqual(times(),[605,647,797,886,1080]);
+ assert.deepEqual(times(),[605,643,647,797,1080]);
  l.timecodes.push({time:'14:30',label:'Новая глава'});
- assert.deepEqual(times(),[605,647,797,870,1080]);
+ assert.deepEqual(times(),[605,643,647,797,870,1080]);
  l.timecodes=[];
- assert.deepEqual(times(),[600]);
- assert.ok(ctx.plMarksOf(l)[0].text.length<=80);
+ assert.deepEqual(times(),[]);
  l.personalFragments=true;
  assert.equal(ctx.plMarksOf(l)[0].text,l.key_insights[0].insight.trim());
 });
@@ -71,4 +70,24 @@ test('returning to a quiz row scrolls the reading area clear of the movable play
  const row={focus(){},getBoundingClientRect:()=>({top:510,height:120})};
  ctx.kqRestoreRow(row,150);
  assert.equal(games.scrollTop,276);
+});
+
+test('ticks only use real, readable chapter positions; the list keeps close chapters',()=>{
+ const {ctx}=setup();
+ const times=[0,5,50,299,300,301,302,490,930,1111,1640,1799,1800];
+ const marks=ctx.plMarksOf({timecodes:times.map(t=>({time:String(t),label:'Глава'}))});
+ assert.equal(marks.length,times.length-1);
+ for(const width of [115,260,480]){
+   const ticks=Array.from(ctx.plTickTimes(marks,1800,width));
+   assert.ok(ticks.length>=(width===115?3:5));
+   ticks.forEach((v,i)=>{
+     assert.ok(times.includes(v)&&v>0&&v<1800);
+     if(i)assert.ok((v-ticks[i-1])/1800*width>=14);
+   });
+ }
+ assert.equal(ctx.plTickTimes(marks,NaN,300).length,0);
+ assert.equal(ctx.plTickTimes(marks,1800,0).length,0);
+ ctx.allLectures=[{slug:'known',timecodes:[{time:'1:20',label:'Цена'}]}];
+ assert.equal(ctx.plMarksOf({slug:'known'})[0].text,'Цена');
+ assert.equal(ctx.plMarksOf({slug:'known',personalFragments:true,key_insights:[{timecode:'0:00',insight:'Фрагмент'}]})[0].text,'Фрагмент');
 });

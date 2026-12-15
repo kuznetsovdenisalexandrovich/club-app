@@ -154,5 +154,5 @@ test('prefer valid chapters to excerpts, within audio duration', () => {
   lec.key_insights=[{timecode:'00:25',insight:'original'}];
   assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[85,120]);
   lec.timecodes=[];
-  assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[25]);
+  assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[]);
 });
