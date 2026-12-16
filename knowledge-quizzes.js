@@ -101,7 +101,8 @@ function kqList(){
  kqLeave();
  document.documentElement.removeAttribute('data-kq-playing');document.querySelector('.kq-categories').hidden=true;kqSetScreen('list');kqStreamKey=null;
  const rows=kqCatalog.quizzes,groups=kqGroups();
- kqPanel().innerHTML='<p class="kq-summary">'+gameProgressSummary(rows)+'</p><div class="kq-stream-list">'+groups.map(group=>'<button class="kq-stream kq-stream-tile" data-stream-key="'+escapeHtml(group.key)+'" onclick="kqStream('+jsArg(group.key)+')"><img src="'+escapeHtml(group.rows[0].stream_cover||GAME_COVER_DEFAULTS.quizzes)+'" alt="" class="game-category-cover" data-game-cover="quizzes" onerror="gameCoverFallback(this)"><span class="kq-stream-name">'+escapeHtml(group.title)+'</span><span class="kq-stream-stats">'+gameProgressSummary(group.rows,'\n')+'</span>'+gameProgressBar(gameProgressStats(group.rows).percent)+'</button>').join('')+'</div>'+(!rows.length?'<p class="kq-summary">Опубликованных квизов пока нет.</p>':kqProgressNote());
+ kqPanel().innerHTML=!rows.length?'<p class="kq-summary">Опубликованных квизов пока нет.</p>':
+  '<p class="kq-summary">'+gameProgressSummary(rows)+'</p><div class="kq-stream-list">'+groups.map(group=>'<button class="kq-stream kq-stream-tile" data-stream-key="'+escapeHtml(group.key)+'" onclick="kqStream('+jsArg(group.key)+')"><img src="'+escapeHtml(group.rows[0].stream_cover||GAME_COVER_DEFAULTS.quizzes)+'" alt="" class="game-category-cover" data-game-cover="quizzes" onerror="gameCoverFallback(this)"><span class="kq-stream-name">'+escapeHtml(group.title)+'</span><span class="kq-stream-stats">'+gameProgressSummary(group.rows,'\n')+'</span>'+gameProgressBar(gameProgressStats(group.rows).percent)+'</button>').join('')+'</div>'+kqProgressNote();
  gameProgressSync();
  const tile=key!==null&&kqStreamTile(key);
  if(tile)kqRestoreRow(tile,kqStreamAnchor?.key===key?kqStreamAnchor.top:null);
