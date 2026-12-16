@@ -156,3 +156,72 @@ test('prefer valid chapters to excerpts, within audio duration', () => {
   lec.timecodes=[];
   assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[]);
 });
+
+function feedbackSetup(ident = {telegram_id:7}) {
+  const requests = [], chat = {session:'a', owner:7};
+  const env = {
+    aiChat:chat, telegramId:7, aiIdent:()=>ident, ggGuestKey:()=>'guest-key',
+    API_URL:'https://test.invalid', t:k=>k,
+    apiRequest(url, opts, timeout) {
+      const request = {...deferred(), url, opts, timeout};
+      requests.push(request);
+      return request.promise;
+    }
+  };
+  vm.runInNewContext(part('function aiCurrent(', 'function aiFmt(') +
+    part('async function aiFeedback(', '/* Кнопки помощника'), env);
+  const buttons = [{},{}];
+  const box = {
+    isConnected:true, dataset:{turn:'19',feedbackToken:'receipt'}, textContent:'',
+    querySelectorAll:()=>buttons, getAttribute(k){return this[k];},
+    setAttribute(k,v){this[k]=v;}, removeAttribute(k){delete this[k];}
+  };
+  buttons.forEach(el=>el.parentNode=box);
+  return {requests, chat, box, buttons, vote:i=>env.aiFeedback(buttons[i], i ? -1 : 1)};
+}
+
+test('feedback waits for confirmation and ignores double taps, including opposite votes',async()=>{
+  const {vote,requests,box,buttons}=feedbackSetup();
+  const first=vote(0);
+  await vote(1);
+  assert.equal(requests.length,1);
+  assert.equal(box.textContent,'');
+  assert.ok(buttons.every(b=>b.disabled));
+  assert.equal(requests[0].timeout,10000);
+  assert.equal(requests[0].opts.rfNoRetry,true);
+  assert.deepEqual(JSON.parse(requests[0].opts.body),{turn_id:19,value:1,feedback_token:'receipt',telegram_id:7});
+  requests[0].resolve({status:'ok'});
+  await first;
+  assert.equal(box.textContent,'ai.thanks');
+});
+
+test('missing confirmation allows manual retry with guest receipt or VK identity',async()=>{
+  for(const ident of [{},{vk_id:17}]){
+    const {vote,requests,box,buttons}=feedbackSetup(ident);
+    const first=vote(0);
+    requests[0].resolve({});
+    await first;
+    assert.ok(buttons.every(b=>!b.disabled));
+    assert.match(buttons[0].textContent,/Повторить/);
+    const again=vote(1);
+    const data=JSON.parse(requests[1].opts.body);
+    assert.deepEqual(data,{turn_id:19,feedback_token:'receipt',value:-1,...(ident.vk_id?ident:{guest_key:'guest-key'})});
+    requests[1].resolve({status:'ok'});
+    await again;
+    assert.equal(box.textContent,'ai.thanks');
+  }
+});
+
+test('network failure leaves both choices available and a late reply cannot confirm a new chat',async()=>{
+  const {vote,requests,box,buttons,chat}=feedbackSetup();
+  const failed=vote(1);
+  requests[0].resolve(Promise.reject(Error('offline')));
+  await failed;
+  assert.ok(buttons.every(b=>!b.disabled));
+  assert.equal(box.textContent,'');
+  const late=vote(1);
+  chat.session='other';
+  requests[1].resolve({status:'ok'});
+  await late;
+  assert.equal(box.textContent,'');
+});

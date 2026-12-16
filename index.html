@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v928 -->
+<!-- FILE_VERSION: index-v929 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v928';
+window.CLUB_BUILD_ID = 'app-v929';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4863,6 +4863,20 @@ html[data-tg-native-back] #view-reviews .review-heading .icon-btn{display:none!i
 #ai-popup .lec-link-btn{color:var(--ai-accent)}
 #ai-popup #ai-ask-btn{flex:0 0 auto;min-height:44px;font-size:13px;border-color:var(--warm)}
 #ai-popup #ai-ask-btn:disabled{opacity:.6}
+#ai-popup .ai-act,#ai-popup #ai-ask-btn{color:var(--text)}
+#ai-popup :is(.ai-act,.ai-chip,.ai-new-link,.ai-fb button){min-height:44px;min-width:44px;max-width:100%;overflow-wrap:anywhere}
+#ai-popup .ai-fb{align-items:center;min-height:44px;font:500 13px/1.4 var(--body);color:var(--text)}
+#ai-popup .ai-fb button,#ai-popup .ai-new-link{color:var(--ai-accent);font-weight:600}
+#ai-popup .ai-fb button:disabled{color:var(--text-dim);text-decoration:none}
+#ai-popup .ai-input-row{margin-top:14px}
+#ai-popup .ai-new-link{margin-top:14px}
+#ai-popup .sched-popup-header{gap:14px;overflow-wrap:anywhere}
+#ai-popup .sched-popup-header .icon-btn{width:44px;height:44px;flex-shrink:0}
+@media(max-height:480px){
+  #ai-popup{padding-top:10px;max-height:calc(100vh - var(--safe-top,0px) - 12px);max-height:calc(min(100dvh,var(--tg-viewport-height,100dvh)) - var(--safe-top,0px) - 12px)}
+  #ai-popup .sched-popup-handle{display:none}
+  #ai-popup .ai-question-input{height:44px;line-height:20px;padding-block:11px}
+}
 #ai-popup :is(button,textarea):focus-visible{outline:2px solid var(--warm);outline-offset:2px}
 /* ⚠️ v395: БЫЛО touch-action:none — и на айфоне шторка с длинным списком не
    листалась пальцем вовсе ([stated] Denis 27.09: выдача ИИ-помощника «не
@@ -42351,7 +42365,7 @@ async function aiRenderExtra(d, session){
     }).join('') + '</div>';
   }
   if (d.turn_id){
-    h += '<div class="ai-fb" data-turn="' + d.turn_id + '" data-feedback-token="' + escapeHtml(d.feedback_token || '') + '"><button onclick="aiFeedback(this,1)">' + escapeHtml(t('ai.useful'))
+    h += '<div class="ai-fb" aria-live="polite" data-turn="' + Number(d.turn_id) + '" data-feedback-token="' + escapeHtml(d.feedback_token || '') + '"><button onclick="aiFeedback(this,1)">' + escapeHtml(t('ai.useful'))
        + '</button><button onclick="aiFeedback(this,-1)">' + escapeHtml(t('ai.useless')) + '</button></div>';
   }
   if (h) aiPush(h, 'ai-extra', false);
@@ -42370,14 +42384,34 @@ async function aiSupport(button){
   }catch(e){button.disabled=false;button.textContent='Не удалось передать — повторить';}
 }
 
-function aiFeedback(el, v){
+async function aiFeedback(el, v){
   const box = el.parentNode;
-  const id = Number(box.getAttribute('data-turn'));
-  box.textContent = t('ai.thanks');
-  const body = Object.assign({ turn_id: id, value: v, feedback_token: box.getAttribute('data-feedback-token') || '' }, aiIdent());
-  if (!body.telegram_id && !body.vk_id) { try { body.guest_key = ggGuestKey(); } catch(e){} }
-  fetch(`${API_URL}/assistant/feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body) }).catch(function(){});
+  if (!box || el.disabled || box.getAttribute('aria-busy') === 'true') return;
+  const session = aiChat.session;
+  if (!aiCurrent(session)) return;
+  const buttons = box.querySelectorAll('button');
+  const label = t(v > 0 ? 'ai.useful' : 'ai.useless');
+  box.setAttribute('aria-busy', 'true');
+  buttons.forEach((button, i) => {
+    button.disabled = true;
+    button.textContent = t(i === 0 ? 'ai.useful' : 'ai.useless');
+  });
+  el.textContent = 'Сохраняю…';
+  try {
+    const body = Object.assign({turn_id:Number(box.dataset.turn), value:v, feedback_token:box.dataset.feedbackToken || ''}, aiIdent());
+    if (!body.telegram_id && !body.vk_id) body.guest_key = ggGuestKey();
+    const result = await apiRequest(API_URL + '/assistant/feedback', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), rfNoRetry:true
+    }, 10000);
+    if (result?.status !== 'ok') throw Error('Feedback not confirmed');
+    if (aiCurrent(session) && box.isConnected) box.textContent = t('ai.thanks');
+  } catch (e) {
+    if (!aiCurrent(session) || !box.isConnected) return;
+    el.textContent = 'Повторить «' + label + '»';
+    buttons.forEach(button => { button.disabled = false; });
+  } finally {
+    box.removeAttribute('aria-busy');
+  }
 }
 
 /* Кнопки помощника → экраны приложения. Подписочные — те же окна, что без
