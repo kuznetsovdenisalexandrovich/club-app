@@ -88,3 +88,18 @@ test('urgent news is shared only once on entry, retried on failure and refreshed
  c.loadUrgentNewsForWebEntry();now+=10001;
  assert.equal(await c.readUrgentNewsForPortal(),6);
 });
+test('web sign-in replaces the guest deck once, during or after the initial home load',async()=>{
+ for(const pending of [true,false]){
+  const owners=[],c={telegramId:null,newsIdentity:()=>'',newsOwner:'',startLiveWatch(){}};
+  for(const name of ['loadNews','loadWidgetMonth','loadRaffle','loadSavedSlugs','loadDigestBlock','loadStories'])c[name]=()=>{};
+  let finish;c.loadContinueWidget=()=>new Promise(resolve=>finish=resolve);
+  c.loadCards=()=>{c.catalogOwner=c.telegramId;owners.push(c.telegramId)};
+  vm.createContext(c);vm.runInContext(slice('let portalDataPending=','// Populate the real app'),c);
+  const first=c.loadPortalData();
+  if(!pending){finish();await first;}
+  c.telegramId=123;
+  const signedIn=c.loadPortalData();assert.equal(c.loadPortalData(),signedIn);
+  finish();await signedIn;
+  assert.deepEqual(owners,[null,123]);
+ }
+});

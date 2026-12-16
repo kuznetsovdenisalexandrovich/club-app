@@ -15,12 +15,12 @@ function fixture(){
  const cardCatalog=cards.map(([key,card_class,rarity,secret])=>({key,title:key,card_class,rarity,secret,active:true}));
  const layer={scrollTop:300,classList:{add(){},remove(){}},style:{}};
  const c={cardCatalog,ownedMap:()=>owned,showToast(){},getShowSecretPref:()=>c.secret,
-  document:{getElementById:()=>layer},window:{},t:String,escapeHtml:String,jsArg:JSON.stringify,
+  telegramId:123,document:{getElementById:()=>layer,querySelector:()=>c.active},window:{},t:String,escapeHtml:String,jsArg:JSON.stringify,
   showCardDetail:card=>{c.shown=card.key;},myCards:{},wireBrowseSwipe(){},browseResetShift(){}};
  vm.createContext(c);
  vm.runInContext(slice('const CARD_RARITY_ORDER','\n')+slice('let albumRarity=', 'function setAlbumRarity')+
   slice('function isRegularCard(c)','function specialShelfHtml')+
-  slice('let cardBrowseList =','function closeShowcase')+
+  slice('let cardBrowseList =','function renderBrowseCard()')+
   slice('function renderBrowseCard()', 'function browseSetShift(')+
   "albumRarity='rare';this.keys=()=>cardBrowseList.map(c=>c.key).join('');",c);
  return {c,owned,layer};
@@ -47,4 +47,17 @@ test('locked badge shelf counts the owned badges in the main grid and omits hidd
  const {c,owned}=fixture();vm.runInContext("albumRarity='all'",c);
  assert.match(c.badgeShelfHtml(owned,[],true),/1\/2/);
  c.secret=true;assert.match(c.badgeShelfHtml(owned,[],true),/2\/3/);
+});
+test('showcase returns after level block layout, without scrolling a different screen',()=>{
+ const {c,layer}=fixture();
+ c.active={classList:{contains:()=>true}};
+ layer.removeAttribute=()=>{};layer.classList.contains=()=>false;
+ c.closeCardShareSheet=c.cardHoloStop=c.loadCards=()=>{};
+ let paint;c.requestAnimationFrame=fn=>paint=fn;
+ c.window.scrollTo=({top})=>c.window.scrollY=top;
+ for(const leave of [false,true]){
+  c.window.scrollY=50;c.openAlbumCard('a',true);c.window.scrollY=0;c.closeShowcase();
+  assert.equal(c.window.scrollY,0);if(leave)c.active.classList.contains=()=>false;
+  paint();assert.equal(c.window.scrollY,leave?0:50);
+ }
 });

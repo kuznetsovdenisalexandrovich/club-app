@@ -34,3 +34,31 @@ test('switching to a guest discards late account data and only requests the publ
  requests[0].resolve([rare]);requests[1].resolve({owned:[rare]});await album;
  assert(vm.runInContext('!cardCatalog.length && myCards===null',c));
 });
+test('returning before a catalog retry finishes refreshes the open album without a new request',async()=>{
+ const {c,requests}=env();
+ const pending=c.loadCards();
+ requests[0].reject(Error('offline'));requests[1].resolve({owned:[]});await pending;
+ let album=0,strip=0;
+ c.renderCardsAlbum=()=>album++;
+ c.renderCollectionStrip=()=>strip++;
+ const retry=c.renderDeckRulesChances();
+ c.document.getElementById=id=>id==='view-cards'?{classList:{contains:k=>k==='active'}}:{};
+ requests[2].resolve([rare]);await retry;
+ assert.equal(requests.length,3);assert.equal(strip,1);assert.equal(album,1);
+});
+test('album and rules restore both previous positions, and discard stale account origins',()=>{
+ const views={portal:{id:'view-portal',contains:()=>true},cards:{id:'view-cards'},rules:{id:'view-deck-rules'}};
+ const focus=[],strip={scrollLeft:86},deck={focus:()=>focus.push('rules')},link={isConnected:true,focus:()=>focus.push('home')};
+ const c={telegramId:123,window:{scrollY:432,scrollTo:({top})=>c.window.scrollY=top},view:views.portal,
+  document:{querySelector:()=>c.view,activeElement:link,getElementById:id=>id==='coll-strip'?strip:deck},
+  switchView(v){if(v==='cards')c.rememberAlbumReturn();c.view=views[v];c.window.scrollY=0;}};
+ vm.createContext(c);
+ vm.runInContext('let albumReturn=null,deckFromCards=null;'+between('function rememberAlbumReturn()', 'async function renderDeckRulesChances()'),c);
+ c.switchView('cards');strip.scrollLeft=0;c.view=views.rules;
+ vm.runInContext('deckFromCards={owner:telegramId,top:98}',c);
+ c.deckBack();assert.equal(c.view,views.cards);assert.equal(c.window.scrollY,98);
+ c.albumBack();assert.equal(c.view,views.portal);assert.equal(c.window.scrollY,432);
+ assert.deepEqual(focus,['rules','home']);assert.equal(strip.scrollLeft,86);
+ c.switchView('cards');c.telegramId=456;c.albumBack();
+ assert.equal(c.view,views.portal);assert.equal(c.window.scrollY,0);assert.equal(focus.length,2);
+});
