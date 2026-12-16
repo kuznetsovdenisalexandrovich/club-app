@@ -64,3 +64,20 @@ test('Stream starts after the most recent visit, skips viewed cards and wraps to
  assert.equal(run("seen.set('d',{at:4});next()"),0);
  assert.equal(run("seen.set('a',{at:5});next()"),-1);
 });
+
+test('a late catalogue refresh keeps the expanded lesson by slug only within a session',()=>{
+ const source=part('let lastCatalogueRow=null;', 'function expandCatalogueRow(');
+ for(const owner of [null,1,2]){
+  const old=[{dataset:{index:0},contains:()=>true},{dataset:{index:1},contains:()=>false}];
+  let focus=null;
+  const fresh=['new','old'].map((slug,index)=>({dataset:{index},open:false,querySelector:()=>({focus:()=>focus=slug})}));
+  const list={querySelectorAll:q=>q.endsWith('[open]')?old:fresh};
+  const ctx=vm.createContext({owner,old,telegramId:1,libraryCardItems:[{slug:'old'},{slug:'removed'}],
+   document:{getElementById:()=>list},applyTagFilter(){ctx.libraryCardItems=[{slug:'new'},{slug:'old'}]}});
+  const last=vm.runInContext(source+';catalogueOwner=owner;lastCatalogueRow=old[0];refreshCatalogueRows();lastCatalogueRow',ctx);
+  assert.equal(fresh[0].open,false);
+  assert.equal(fresh[1].open,owner!==2);
+  assert.equal(focus,owner===2?null:'old');
+  if(owner!==2)assert.equal(last,fresh[1]);
+ }
+});

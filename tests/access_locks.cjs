@@ -41,3 +41,38 @@ test('failed PDF retry never resets a new signed link with a stale timer',async(
  assert.equal(btn.textContent,'lib.pdf_open');assert.equal(btn.dataset.pdfUrl,'signed');
  timers.find(x=>x.ms>3000).fn();assert.equal(btn.textContent,'PDF');assert(!btn.dataset.pdfUrl);
 });
+
+test('PDF refusals distinguish level, paused subscription and other access errors',async()=>{
+ for(const [detail,expected,canEarn] of [
+  ['Буклеты открываются с 7 уровня. У тебя сейчас 4.',/с 7 уровня/,true],
+  ['На паузе выжимки закрыты — они вернутся вместе с подпиской.',/паузы/,false],
+  ['private failure',/подписку/,false]
+ ]){
+  const {c,els}=context(true,4),action={};
+  c.document.getElementById('insights-modal-overlay').classList.contains=()=>true;
+  c.document.getElementById('pdf-lock-overlay').querySelector=()=>action;
+  c.fetch=async()=>({status:403,json:async()=>({detail})});
+  const btn={dataset:{},isConnected:true,textContent:'PDF'};
+  await c.downloadPdf('lesson',btn);
+  assert.match(els['pdf-lock-text'].textContent,expected);
+  assert.equal(action.hidden,!canEarn);
+  assert.equal(btn.disabled,false);
+ }
+});
+test('late PDF response cannot interrupt another lesson or deliver to a switched account',async()=>{
+ for(const change of ['closed','replaced','signedOut']){
+  const {c,calls}=context(true,3),btn={dataset:{},textContent:'PDF',isConnected:true};
+  c.document.getElementById('insights-modal-overlay').classList.contains=()=>change!=='closed';
+  c.fetch=async()=>({status:change==='signedOut'?200:403,ok:change==='signedOut',json:async()=>({url:'stale'})});
+  const request=c.downloadPdf('lesson',btn);
+  if(change==='replaced')btn.isConnected=false;
+  if(change==='signedOut')c.telegramId=null;
+  await request;
+  assert(!calls.includes('pdf-lock-overlay'));assert(!btn.dataset.pdfUrl);assert(!btn.disabled);
+ }
+});
+test('both lock notices use local levels without navigating underneath an open summary',()=>{
+ const locks=html.slice(html.indexOf('id="pdf-lock-overlay"'),html.indexOf('id="insights-modal-overlay"'));
+ assert.equal((locks.match(/openLessonLevels\(\)/g)||[]).length,2);
+ assert.doesNotMatch(locks,/switchView|\p{Emoji_Presentation}|✕/u);
+});
