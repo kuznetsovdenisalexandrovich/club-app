@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v939 -->
+<!-- FILE_VERSION: index-v940 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v939';
+window.CLUB_BUILD_ID = 'app-v940';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -19104,33 +19104,62 @@ let gameShareData=null,gameShareFile=null,gameShareBusy=false,gameInvite=null;
 const gsText=(key)=>t('resultshare.'+key);
 async function gameShareAPI(path,body){return apiRequest(API_URL+'/game-sharing'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined,45000)}
 function closeGameShare(){document.getElementById('game-share-overlay')?.classList.remove('open');if(typeof kqSharePreviewUrl!=='undefined'&&kqSharePreviewUrl){URL.revokeObjectURL(kqSharePreviewUrl);kqSharePreviewUrl=''}appSyncNavigation()}
+// A delayed preview or card must not follow the player into another round.
+// Knowledge quizzes use their own view epoch and a boolean busy flag.
+function cancelGameShare(kind){
+ if(gameShareBusy?.kind===kind)gameShareBusy=false;
+}
 async function openGameShare(kind,skipOffer=false){
  if(gameShareBusy)return;
- if(kind==='gods'&&!skipOffer&&!isMember){if(await quizShareOffer())return}
- gameShareBusy=true;
+ const owner=telegramId,member=isMember;
+ const platform=isInsideVk()?'vk':'tg';
+ const result=kind==='ai'?ggS:kind==='gods'?quizResult:kqAttempt;
+ if(!result)return;
+ const job={kind};
+ const current=()=>gameShareBusy===job&&owner===telegramId&&member===isMember&&
+   platform===(isInsideVk()?'vk':'tg')&&result===(kind==='ai'?ggS:kind==='gods'?quizResult:kqAttempt);
+ gameShareBusy=job;
  try{
-  const platform=isInsideVk()?'vk':'tg';
+  if(kind==='gods'&&!skipOffer&&!member){
+   const offered=await quizShareOffer(current);
+   if(offered||!current())return;
+  }
   const payload={kind,guest_key:ggGuestKey(),platform};
-  if(kind==='ai')payload.result_id=ggS?.session_id||'';
-  if(kind==='quiz')payload.result_id=kqAttempt?.attempt_id||'';
-  if(kind==='gods'){payload.code=quizResult?.code||'';payload.percentages=quizResult?.axes?.map(a=>Math.round(a.share*100))||[];}
-  gameShareData=await gameShareAPI('',payload);gameShareFile=null;
-  closeGameShare();
-  if(!telegramId){
-   const r=await fetch(API_URL+'/game-sharing/'+gameShareData.id+'/card.jpg?platform='+platform);if(!r.ok)throw Error(gsText('error'));
-   gameShareFile=new File([await r.blob()],'game-result.jpg',{type:'image/jpeg'});await gameShareImage();return;
+  if(kind==='ai')payload.result_id=result.session_id||'';
+  if(kind==='quiz')payload.result_id=result.attempt_id||'';
+  if(kind==='gods'){payload.code=result.code;payload.percentages=result.axes?.map(a=>Math.round(a.share*100))||[];}
+  const data=await gameShareAPI('',payload);
+  if(!current())return;
+  if(!data?.id)throw Error('missing result');
+  if(!owner){
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),15000);
+   let blob;
+   try{
+    const r=await fetch(API_URL+'/game-sharing/'+encodeURIComponent(data.id)+'/card.jpg?platform='+platform,{signal:controller.signal});
+    if(!current())return;
+    if(!r.ok)throw Error('card unavailable');
+    blob=await r.blob();
+   }finally{clearTimeout(timer)}
+   if(!current())return;
+   if(!blob.size)throw Error('empty card');
+   gameShareData=data;
+   gameShareFile=new File([blob],'game-result.jpg',{type:'image/jpeg'});
+   await gameShareImage(current);return;
   }
   if(platform==='vk')await vkAskMessages(true);
+  if(!current())return;
   showToast(gsText('sending'));
-  await gameShareAPI('/'+gameShareData.id+'/send',{platform});
-  showToast(gsText('sent'));
- }catch(e){showToast(e.message||gsText('error'))}finally{gameShareBusy=false}
+  await gameShareAPI('/'+encodeURIComponent(data.id)+'/send',{platform});
+  if(current())showToast(gsText('sent'));
+ }catch(e){if(current())showToast(gsText('error'))}
+ finally{if(gameShareBusy===job)gameShareBusy=false}
 }
-async function gameShareImage(){
+async function gameShareImage(current=()=>true){
  if(!gameShareFile||!gameShareData)return;
  const text=gameShareData.caption||gameShareData.title+' — '+gameShareData.score+'\n'+gsText('free')+'\n'+gameShareData.url;
  if(navigator.share&&navigator.canShare?.({files:[gameShareFile]})){
-  try{await navigator.share({files:[gameShareFile],title:gameShareData.title,text})}catch(e){if(e.name!=='AbortError')showToast(gsText('error'))}return;
+  try{await navigator.share({files:[gameShareFile],title:gameShareData.title,text})}catch(e){if(current()&&e.name!=='AbortError')showToast(gsText('error'))}return;
  }
  const href=URL.createObjectURL(gameShareFile),a=document.createElement('a');a.href=href;a.download='game-result.jpg';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),10000);showToast(gsText('saved'));
 }
@@ -25672,7 +25701,7 @@ const APP_TEXTS = {
   'resultshare.error': {c:'Игры',l:'Не получилось подготовить карточку. Попробуй ещё раз.',w:'Результат игры',i:false,t:'Не получилось подготовить карточку. Попробуй ещё раз.'},
   'resultshare.retry': {c:'Игры',l:'Попробовать снова',w:'Результат игры',i:false,t:'Попробовать снова'},
   'resultshare.free': {c:'Игры',l:'Сыграй тоже — бесплатно',w:'Результат игры',i:false,t:'Сыграй тоже — бесплатно'},
-  'resultshare.saved': {c:'Игры',l:'Картинка сохранена. Ссылка также доступна через «Поделиться ссылкой».',w:'Результат игры',i:false,t:'Картинка сохранена. Ссылка также доступна через «Поделиться ссылкой».'},
+  'resultshare.saved': {c:'Игры',l:'Скачивание карточки началось.',w:'Результат игры',i:false,t:'Скачивание карточки началось.'},
   'resultshare.telegramRequired': {c:'Игры',l:'Открой игру в Telegram, чтобы бот мог прислать тебе карточку.',w:'Результат игры',i:false,t:'Открой игру в Telegram, чтобы бот мог прислать тебе карточку.'},
   'resultshare.sending': {c:'Игры',l:'Готовлю карточку и отправляю тебе в бота…',w:'Результат игры',i:false,t:'Готовлю карточку и отправляю тебе в бота…'},
   'resultshare.sent': {c:'Игры',l:'Карточка отправлена тебе в сообщения',w:'Результат игры',i:false,t:'Карточка отправлена тебе в сообщения'},
@@ -49862,6 +49891,7 @@ function quizScore(answers){
 /* ── Экраны ──────────────────────────────────────────────────────────────── */
 
 function openQuiz(restart,context){
+  if(typeof cancelGameShare==='function')cancelGameShare('gods');
   quizEntryContext=context||(isMember?'member':(filmDone||funnelAlreadySeen()?'post_film':'shared'));
   window.QuizRecommendations?.reset();
   quizPauseFilm();
@@ -49883,6 +49913,7 @@ function openQuiz(restart,context){
 }
 
 function closeQuiz(){
+  if(typeof cancelGameShare==='function')cancelGameShare('gods');
   window.GuestExperiment?.dispose();
   window.QuizRecommendations?.dispose();
   if(window.MemberProfiles)MemberProfiles.refreshSummary();
@@ -50116,23 +50147,40 @@ function quizPauseFilm(){
  const film=document.getElementById('funnel-screen');
  if(film && film.classList.contains('pip-mode')) filmDockShut();
 }
-function closeQuizShareOffer(){document.getElementById('quiz-share-offer')?.remove();appSyncNavigation()}
-async function quizShareOffer(){
- if(isMember || !quizResult)return false;
- let gift=quizGiftOf(quizResult.code);
+function closeQuizShareOffer(){
+ const ov=document.getElementById('quiz-share-offer');
+ if(!ov)return;
+ ov.remove();appSyncNavigation();
+ document.getElementById('quiz-img-btn')?.focus({preventScroll:true});
+}
+async function quizShareOffer(current){
+ if(isMember||!quizResult||!current())return false;
+ const code=quizResult.code;
+ let gift=quizGiftOf(code);
  if(!gift){
-  try{const d=await apiRequest(API_URL+'/quiz/gift-card?code='+encodeURIComponent(quizResult.code)+(telegramId?'&telegram_id='+telegramId:''));gift=d.card;quizGifts[quizResult.code]=gift}catch(e){return false}
+  try{
+   const d=await apiRequest(API_URL+'/quiz/gift-card?code='+encodeURIComponent(code)+(telegramId?'&telegram_id='+telegramId:'')+(appDemoMode?'&as_guest=1':''));
+   if(!current())return false;
+   gift=d.card;quizGifts[code]=gift;
+  }catch(e){return false}
  }
- if(!gift?.plus)return false;
+ if(!gift?.plus||!current())return false;
  closeQuizShareOffer();
- const p=gift.plus,me=QUIZ_RESULTS[quizResult.code],ov=document.createElement('div');
+ const p=gift.plus,me=QUIZ_RESULTS[code],ov=document.createElement('div');
+ ov.tabIndex=-1;
+ ov.onkeydown=event=>{
+  if(event.key==='Tab'&&event.shiftKey&&event.target===ov){
+   event.preventDefault();ov.querySelector('.quiz-offer-skip').focus();return;
+  }
+  shareDialogKeys(event,ov,closeQuizShareOffer);
+ };
  ov.id='quiz-share-offer';ov.className='quiz-share-offer open';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Твоя карта участника клуба');
- ov.innerHTML='<div class="quiz-share-offer-body"><button class="quiz-offer-close" aria-label="Закрыть" onclick="closeQuizShareOffer()">×</button>'
- +'<h2>Твоя карта может выглядеть так</h2><p>Вступи в клуб — твоя карта получит другой арт и роскошную рамку.</p>'
+ ov.innerHTML='<div class="quiz-share-offer-body"><button class="quiz-offer-close" aria-label="Закрыть" onclick="closeQuizShareOffer()"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'
+ +'<h2>Твоя карта в клубе</h2><p>Участники получают карту с другим рисунком и рамкой.</p>'
  +'<div class="quiz-offer-card">'+cardSceneHtml({art:p.art_url,frame:p.frame_url,sigil:p.sigil_url||p.sigil_url_soft,god:me.god})+'</div>'
- +'<button class="quiz-share-btn" onclick="quizShareOfferJoin()">Ай, была не была!</button>'
- +'<button class="quiz-offer-skip" onclick="quizShareOfferFree()">Нет, пока заберу бесплатную</button></div>';
- document.getElementById('quiz-overlay').append(ov);appSyncNavigation();track('prologue_plus_seen',p.key||'');return true;
+ +'<button class="quiz-share-btn" onclick="quizShareOfferJoin()">Вступить в клуб</button>'
+ +'<button class="quiz-offer-skip" onclick="quizShareOfferFree()">Поделиться бесплатной картой</button></div>';
+ document.getElementById('quiz-overlay').append(ov);appSyncNavigation();ov.focus({preventScroll:true});track('prologue_plus_seen',p.key||'');return true;
 }
 function quizShareOfferJoin(){closeQuizShareOffer();closeQuiz();if(getComputedStyle(document.getElementById('app-shell')).display==='none')enterDemoMode();openAccessPage()}
 function quizShareOfferFree(){closeQuizShareOffer();openGameShare('gods',true)}
@@ -50620,6 +50668,7 @@ function quizFromUrl(){
    собрать план занятий. Это превращает тест из развлечения в начало пути */
 
 function openQuizShadow(){
+  if(typeof cancelGameShare==='function')cancelGameShare('gods');
   quizHoloStop();
   const r = quizResult;
   if (!r) return;
@@ -51702,7 +51751,7 @@ let ggS = null;             // текущая партия
 let ggBusy = false;
 let ggViewEpoch = 0;
 let ggPendingTurnSession = null;
-function ggLeave(){ggViewEpoch++;ggBusy=false;}
+function ggLeave(){ggViewEpoch++;ggBusy=false;if(typeof cancelGameShare==='function')cancelGameShare('ai')}
 function ggCurrent(epoch){return epoch===ggViewEpoch&&document.getElementById('view-games')?.classList.contains('active');}
 let ggLoadedOnce = false;
 
@@ -55196,12 +55245,30 @@ html[data-lite] #gg-root .kq-tile,html[data-lite] #gg-root .kq-gate,html[data-li
 .qr-shadow-tilt::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,transparent 45%,rgba(6,6,10,.85) 100%)}
 
 /* Guest sharing offer inherits the card screen's actual light/dark palette. */
-.quiz-share-offer{position:fixed;inset:0;z-index:30001;overflow:auto;overscroll-behavior:contain;background:var(--bg,#09090f);color:var(--text);padding:calc(var(--tg-content-safe-top,0px) + 24px) 20px calc(env(safe-area-inset-bottom) + 24px);box-sizing:border-box;display:flex;align-items:center;justify-content:center}
-.quiz-share-offer-body{position:relative;width:min(100%,420px);margin:auto;text-align:center}
-.quiz-share-offer h2{font-size:23px;line-height:1.25;margin:10px 26px 12px}.quiz-share-offer p{font-size:15px;line-height:1.5;color:var(--text-dim);margin:0 0 14px}
-.quiz-offer-close{position:absolute;right:-8px;top:-12px;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:var(--card-bg);color:var(--text);font-size:24px;cursor:pointer}
-.quiz-offer-card{position:relative;overflow:hidden;padding:16px 24px 22px}.quiz-offer-card .qr-stack{width:min(240px,52dvh);max-width:100%;margin:0 auto}.quiz-offer-card .qr-sigil{opacity:.15;mask-image:radial-gradient(ellipse,#000 20%,transparent 68%)}
-.quiz-share-offer .quiz-share-btn{width:100%;margin:0;min-height:48px}.quiz-offer-skip{display:block;border:0;background:none;color:var(--text-dim);font:inherit;font-size:14px;min-height:48px;margin:8px auto 0;padding:10px;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+.quiz-share-offer{
+ --offer-top:max(var(--safe-top,0px),env(safe-area-inset-top,0px));
+ --offer-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px));
+ position:fixed;inset:var(--offer-top) 0 var(--offer-bottom);z-index:30001;
+ overflow:auto;overscroll-behavior:contain;background:var(--bg);color:var(--text);
+ padding:16px 20px;box-sizing:border-box;display:flex;flex-direction:column;scroll-padding-block:16px}
+#quiz-overlay:has(.quiz-share-offer)::after{content:"";position:fixed;inset:0;z-index:30000;background:var(--bg)}
+.quiz-share-offer-body{position:relative;width:min(100%,420px);flex:none;margin:auto;text-align:center;overflow-wrap:anywhere}
+.quiz-share-offer h2{font-size:22px;line-height:1.25;margin:0 54px 12px;min-height:44px;display:grid;align-content:center;text-wrap:balance}
+html[data-tg-native-back] .quiz-share-offer h2{margin-inline:0;min-height:0}
+.quiz-share-offer p{font-size:15px;line-height:1.5;color:var(--text-dim);margin:0}
+.quiz-offer-close{position:absolute;right:-6px;top:0;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:var(--card-bg);color:var(--text);padding:0;cursor:pointer;align-items:center;justify-content:center;display:flex}
+.quiz-offer-card{position:relative;padding:16px 20px 20px}
+.quiz-offer-card .qr-stack{
+ --qr-w:clamp(152px,calc((100vh - var(--offer-top) - var(--offer-bottom) - 298px) * .75),240px);
+ max-width:100%;margin:0 auto;height:auto;aspect-ratio:3/4;container-type:inline-size}
+@supports(height:100dvh){.quiz-offer-card .qr-stack{--qr-w:clamp(152px,calc((100dvh - var(--offer-top) - var(--offer-bottom) - 298px) * .75),240px)}}
+.quiz-offer-card .qr-god{font-size:14px;font-size:min(24px,9.5cqw);letter-spacing:.06em}
+.quiz-offer-card .qr-role:empty{display:none}
+.quiz-offer-card .qr-sigil{width:min(175%,calc(100vw - 4px));height:auto;aspect-ratio:1}
+.quiz-offer-card .qr-sigil{opacity:.15;mask-image:radial-gradient(ellipse,#000 20%,transparent 68%)}
+.quiz-share-offer .quiz-share-btn{width:100%;margin:0;min-height:48px}
+.quiz-offer-skip{display:block;border:0;background:none;color:var(--text);font:inherit;font-size:14px;min-height:44px;margin:16px auto 0;padding:8px;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+.quiz-share-offer button:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
 .quiz-overlay .qr-shadow{background:#111017;border:0}.qr-shadow img.qr-shadow-art{position:absolute;inset:5%;width:90%;height:90%;object-fit:cover;border-radius:14px;filter:brightness(.55) saturate(.55)}
 .qr-shadow img.qr-shadow-frame{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;filter:brightness(.65);z-index:2}.qr-shadow-name{z-index:3}
 body:has(#quiz-overlay.open) #film-chip,body:has(#quiz-overlay.open) #funnel-screen.pip-mode{display:none!important}

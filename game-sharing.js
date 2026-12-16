@@ -3,33 +3,62 @@ let gameShareData=null,gameShareFile=null,gameShareBusy=false,gameInvite=null;
 const gsText=(key)=>t('resultshare.'+key);
 async function gameShareAPI(path,body){return apiRequest(API_URL+'/game-sharing'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined,45000)}
 function closeGameShare(){document.getElementById('game-share-overlay')?.classList.remove('open');if(typeof kqSharePreviewUrl!=='undefined'&&kqSharePreviewUrl){URL.revokeObjectURL(kqSharePreviewUrl);kqSharePreviewUrl=''}appSyncNavigation()}
+// A delayed preview or card must not follow the player into another round.
+// Knowledge quizzes use their own view epoch and a boolean busy flag.
+function cancelGameShare(kind){
+ if(gameShareBusy?.kind===kind)gameShareBusy=false;
+}
 async function openGameShare(kind,skipOffer=false){
  if(gameShareBusy)return;
- if(kind==='gods'&&!skipOffer&&!isMember){if(await quizShareOffer())return}
- gameShareBusy=true;
+ const owner=telegramId,member=isMember;
+ const platform=isInsideVk()?'vk':'tg';
+ const result=kind==='ai'?ggS:kind==='gods'?quizResult:kqAttempt;
+ if(!result)return;
+ const job={kind};
+ const current=()=>gameShareBusy===job&&owner===telegramId&&member===isMember&&
+   platform===(isInsideVk()?'vk':'tg')&&result===(kind==='ai'?ggS:kind==='gods'?quizResult:kqAttempt);
+ gameShareBusy=job;
  try{
-  const platform=isInsideVk()?'vk':'tg';
+  if(kind==='gods'&&!skipOffer&&!member){
+   const offered=await quizShareOffer(current);
+   if(offered||!current())return;
+  }
   const payload={kind,guest_key:ggGuestKey(),platform};
-  if(kind==='ai')payload.result_id=ggS?.session_id||'';
-  if(kind==='quiz')payload.result_id=kqAttempt?.attempt_id||'';
-  if(kind==='gods'){payload.code=quizResult?.code||'';payload.percentages=quizResult?.axes?.map(a=>Math.round(a.share*100))||[];}
-  gameShareData=await gameShareAPI('',payload);gameShareFile=null;
-  closeGameShare();
-  if(!telegramId){
-   const r=await fetch(API_URL+'/game-sharing/'+gameShareData.id+'/card.jpg?platform='+platform);if(!r.ok)throw Error(gsText('error'));
-   gameShareFile=new File([await r.blob()],'game-result.jpg',{type:'image/jpeg'});await gameShareImage();return;
+  if(kind==='ai')payload.result_id=result.session_id||'';
+  if(kind==='quiz')payload.result_id=result.attempt_id||'';
+  if(kind==='gods'){payload.code=result.code;payload.percentages=result.axes?.map(a=>Math.round(a.share*100))||[];}
+  const data=await gameShareAPI('',payload);
+  if(!current())return;
+  if(!data?.id)throw Error('missing result');
+  if(!owner){
+   const controller=new AbortController();
+   const timer=setTimeout(()=>controller.abort(),15000);
+   let blob;
+   try{
+    const r=await fetch(API_URL+'/game-sharing/'+encodeURIComponent(data.id)+'/card.jpg?platform='+platform,{signal:controller.signal});
+    if(!current())return;
+    if(!r.ok)throw Error('card unavailable');
+    blob=await r.blob();
+   }finally{clearTimeout(timer)}
+   if(!current())return;
+   if(!blob.size)throw Error('empty card');
+   gameShareData=data;
+   gameShareFile=new File([blob],'game-result.jpg',{type:'image/jpeg'});
+   await gameShareImage(current);return;
   }
   if(platform==='vk')await vkAskMessages(true);
+  if(!current())return;
   showToast(gsText('sending'));
-  await gameShareAPI('/'+gameShareData.id+'/send',{platform});
-  showToast(gsText('sent'));
- }catch(e){showToast(e.message||gsText('error'))}finally{gameShareBusy=false}
+  await gameShareAPI('/'+encodeURIComponent(data.id)+'/send',{platform});
+  if(current())showToast(gsText('sent'));
+ }catch(e){if(current())showToast(gsText('error'))}
+ finally{if(gameShareBusy===job)gameShareBusy=false}
 }
-async function gameShareImage(){
+async function gameShareImage(current=()=>true){
  if(!gameShareFile||!gameShareData)return;
  const text=gameShareData.caption||gameShareData.title+' — '+gameShareData.score+'\n'+gsText('free')+'\n'+gameShareData.url;
  if(navigator.share&&navigator.canShare?.({files:[gameShareFile]})){
-  try{await navigator.share({files:[gameShareFile],title:gameShareData.title,text})}catch(e){if(e.name!=='AbortError')showToast(gsText('error'))}return;
+  try{await navigator.share({files:[gameShareFile],title:gameShareData.title,text})}catch(e){if(current()&&e.name!=='AbortError')showToast(gsText('error'))}return;
  }
  const href=URL.createObjectURL(gameShareFile),a=document.createElement('a');a.href=href;a.download='game-result.jpg';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),10000);showToast(gsText('saved'));
 }
