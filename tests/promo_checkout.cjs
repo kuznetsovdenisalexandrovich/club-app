@@ -5,7 +5,8 @@ const before=cp.execFileSync('git',['show','HEAD:index.html'],{cwd:repo,encoding
 // Vendored SDK has private duplicate names; application declarations stay guarded.
 const names=s=>[...s.replace(/<script id="club-telegram-sdk">[\s\S]*?<\/script>/,'').matchAll(/(?:async\s+)?function\s+(\w+)\s*\(/g)].map(x=>x[1]);
 // v924 retires the meeting-to-library jump and both scroll observers.
-const retired=new Set(['showMeetingLecture','stopMeetingAlignment','alignMeetingLesson']);
+// v930 removes the assistant rating buttons and their handler.
+const retired=new Set(['showMeetingLecture','stopMeetingAlignment','alignMeetingLesson','aiFeedback']);
 const oldNames=names(before),currentNames=names(html);
 for(const n of retired)assert(!html.includes(n+'('));
 assert.deepEqual(oldNames.filter(n=>!retired.has(n)&&!currentNames.includes(n)),[]);

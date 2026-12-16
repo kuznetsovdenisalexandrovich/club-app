@@ -20,9 +20,13 @@ function setup() {
     if (!elements.has(id)) {
       const flags = new Set();
       elements.set(id, {
+        querySelectorAll(selector) { return this.children.filter(x => x.className?.split(' ').includes(selector.slice(1))); },
         value: '', style: {}, children: [], focus() {}, remove() {},
         classList: {add: x => flags.add(x), remove: x => flags.delete(x), contains: x => flags.has(x)},
-        appendChild(el) { this.children.push(el); },
+        appendChild(el) {
+          this.children.push(el);
+          el.remove=()=>{this.children=this.children.filter(child=>child!==el)};
+        },
       });
     }
     return elements.get(id);
@@ -45,7 +49,7 @@ function setup() {
   };
   vm.runInNewContext([
     part('function cardList(src)', 'let savedSlugs'),
-    part('function openAiPopup(from)', 'async function aiSupport('),
+    part('function openAiPopup(from)', '/* Кнопки помощника'),
     part('async function askAiLegacy(', 'function aiParsePicks('),
     part('function aiParsePicks(', 'function aiFirstSaveHint('),
     part('function plTimecodeToSeconds(', 'function lecSquareCover('),
@@ -157,71 +161,61 @@ test('prefer valid chapters to excerpts, within audio duration', () => {
   assert.deepEqual(Array.from(c.plMarksOf(lec),m=>m.t),[]);
 });
 
-function feedbackSetup(ident = {telegram_id:7}) {
-  const requests = [], chat = {session:'a', owner:7};
-  const env = {
-    aiChat:chat, telegramId:7, aiIdent:()=>ident, ggGuestKey:()=>'guest-key',
-    API_URL:'https://test.invalid', t:k=>k,
-    apiRequest(url, opts, timeout) {
-      const request = {...deferred(), url, opts, timeout};
-      requests.push(request);
-      return request.promise;
-    }
-  };
-  vm.runInNewContext(part('function aiCurrent(', 'function aiFmt(') +
-    part('async function aiFeedback(', '/* Кнопки помощника'), env);
-  const buttons = [{},{}];
-  const box = {
-    isConnected:true, dataset:{turn:'19',feedbackToken:'receipt'}, textContent:'',
-    querySelectorAll:()=>buttons, getAttribute(k){return this[k];},
-    setAttribute(k,v){this[k]=v;}, removeAttribute(k){delete this[k];}
-  };
-  buttons.forEach(el=>el.parentNode=box);
-  return {requests, chat, box, buttons, vote:i=>env.aiFeedback(buttons[i], i ? -1 : 1)};
-}
-
-test('feedback waits for confirmation and ignores double taps, including opposite votes',async()=>{
-  const {vote,requests,box,buttons}=feedbackSetup();
-  const first=vote(0);
-  await vote(1);
+test('a normal assistant reply has no rating controls or leftover starter chips',async()=>{
+  const {c,requests,chat,input}=setup();
+  assert.ok(chat.querySelectorAll('.ai-intro').length);
+  input.value='first';
+  const sent=c.askAi();
+  requests[0].resolve({reply:'Answer',turn_id:19,feedback_token:'receipt',actions:[]});
+  await sent;
+  assert.equal(chat.querySelectorAll('.ai-intro').length,0);
+  assert.equal(chat.querySelectorAll('.ai-extra').length,0);
+  assert.equal(chat.children.length,2);
+  assert.equal(chat.children[1].innerHTML,'Answer');
   assert.equal(requests.length,1);
-  assert.equal(box.textContent,'');
-  assert.ok(buttons.every(b=>b.disabled));
-  assert.equal(requests[0].timeout,10000);
-  assert.equal(requests[0].opts.rfNoRetry,true);
-  assert.deepEqual(JSON.parse(requests[0].opts.body),{turn_id:19,value:1,feedback_token:'receipt',telegram_id:7});
-  requests[0].resolve({status:'ok'});
+});
+
+test('only an offered handoff uses the receipt and requires a confirmed support ticket',async()=>{
+  const {c,requests,chat}=setup();
+  const question=c.aiSend('help');
+  requests[0].resolve({reply:'Need help?',turn_id:19,feedback_token:'receipt',
+    actions:[{do:'support'}],support_inline:true});
+  await question;
+  const extra=chat.children.at(-1).innerHTML;
+  assert.equal((extra.match(/<button/g)||[]).length,1);
+  assert.match(extra,/data-feedback-token="receipt"/);
+  assert.match(extra,/aiSupport/);
+  assert.equal(requests.length,1);
+  const el={dataset:{turn:'19',feedbackToken:'receipt'}};
+  const first=c.aiSupport(el);
+  await c.aiSupport(el);
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].url,'https://test.invalid/assistant/support');
+  assert.deepEqual(JSON.parse(requests[1].opts.body),{turn_id:19,feedback_token:'receipt',telegram_id:7});
+  requests[1].resolve({saved:true});
   await first;
-  assert.equal(box.textContent,'ai.thanks');
+  assert.equal(el.disabled,false);
+  const retry=c.aiSupport(el);
+  requests[2].resolve({saved:true,message_id:7});
+  await retry;
+  assert.equal(el.disabled,true);
+  assert.match(el.textContent,/№7/);
 });
 
-test('missing confirmation allows manual retry with guest receipt or VK identity',async()=>{
-  for(const ident of [{},{vk_id:17}]){
-    const {vote,requests,box,buttons}=feedbackSetup(ident);
-    const first=vote(0);
-    requests[0].resolve({});
-    await first;
-    assert.ok(buttons.every(b=>!b.disabled));
-    assert.match(buttons[0].textContent,/Повторить/);
-    const again=vote(1);
-    const data=JSON.parse(requests[1].opts.body);
-    assert.deepEqual(data,{turn_id:19,feedback_token:'receipt',value:-1,...(ident.vk_id?ident:{guest_key:'guest-key'})});
-    requests[1].resolve({status:'ok'});
-    await again;
-    assert.equal(box.textContent,'ai.thanks');
-  }
+test('new chat clears context but keeps unsent input only for the same person',()=>{
+  const {c,input}=setup();
+  input.value='draft';
+  c.chat.history.push({role:'user',content:'sent'});
+  c.aiChatReset(true);
+  assert.equal(input.value,'draft');
+  assert.equal(c.chat.history.length,0);
+  c.telegramId=8;
+  c.aiChatReset(true);
+  assert.equal(input.value,'');
 });
 
-test('network failure leaves both choices available and a late reply cannot confirm a new chat',async()=>{
-  const {vote,requests,box,buttons,chat}=feedbackSetup();
-  const failed=vote(1);
-  requests[0].resolve(Promise.reject(Error('offline')));
-  await failed;
-  assert.ok(buttons.every(b=>!b.disabled));
-  assert.equal(box.textContent,'');
-  const late=vote(1);
-  chat.session='other';
-  requests[1].resolve({status:'ok'});
-  await late;
-  assert.equal(box.textContent,'');
+test('new chat is in the header and the composer is the last action',()=>{
+  const sheet=part('<div class="sched-popup" id="ai-popup"', '</button>\n    </div>\n  </div>');
+  assert.ok(sheet.includes('id="ai-new-link"') && sheet.indexOf('id="ai-new-link"') < sheet.indexOf('id="ai-chat"'));
+  assert.doesNotMatch(html,/class="ai-fb"|onclick="aiFeedback\(/);
 });
