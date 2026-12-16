@@ -25,3 +25,21 @@ test('a late WebKit exception reports the failing call and line without launch d
  assert.match(requests[0].stack,/:43:6/);
  assert.doesNotMatch(JSON.stringify(requests),/PRIVATE|SECRET|tgWebApp|example\.invalid|https:/i);
 });
+test('extension-only failures stay out of app reports, mixed and unproven failures still report',()=>{
+ const events={},requests=[];
+ const window={__APP_READY:true,addEventListener:(k,fn)=>{events[k]=fn}};
+ const ctx={window,document:{},location:{search:''},fetch:(u,o)=>{requests.push(JSON.parse(o.body));return Promise.resolve({ok:true})}};
+ vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../client-diagnostics.js'),'utf8'),ctx);
+ vm.runInContext(html.slice(start,html.indexOf('\n})();',end)),ctx);
+ const file='chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/scripts/inpage.js';
+ const message='Failed to connect to MetaMask',stack='i: '+message+'\n    at Object.connect ('+file+':9:5361)';
+ events.unhandledrejection({reason:{message,stack}});
+ events.error({target:window,filename:file,error:{stack},message});
+ assert.equal(requests.length,0);
+ events.unhandledrejection({reason:{message,stack:stack+'\n    at checkout (https://club.test/index.html:8:12)'}});
+ events.error({target:window,filename:'https://club.test/index.html',error:{stack},message:'app code'});
+ events.unhandledrejection({reason:{message:'unattributed MetaMask failure'}});
+ events.unhandledrejection({reason:{message:'no extension frame',stack:'Error: '+file+'\n    at fn (index.html:1:2)'}});
+ assert.deepEqual(requests.map(r=>r.where),['unhandledrejection','window.onerror','unhandledrejection','unhandledrejection']);
+});

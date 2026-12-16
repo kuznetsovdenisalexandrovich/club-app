@@ -103,3 +103,15 @@ test('stalled digest never loses or duplicates the technical alert',async()=>{
  [...s.timers.values()].find(t=>t.ms===300).fn();assert.equal(reports.length,1);
  finish(new ArrayBuffer(32));await new Promise(setImmediate);assert.equal(reports.length,1);
 });
+test('extension rejections consume no JS diagnostic slots, unknown and app errors still do',async()=>{
+ const s=setup();s.w.ClubClientDiagnostics.bind(attempt);
+ const target=vm.runInContext('window',s.w);
+ const stack='Error: failed\n    at Object.connect (chrome-extension://fixture/scripts/inpage.js:9:5361)';
+ s.events.unhandledrejection({target,reason:{stack}});
+ s.events.error({target,filename:'moz-extension://fixture/script.js',error:{stack:'connect@moz-extension://fixture/script.js:1:2'}});
+ await s.flush();assert.equal(s.calls.length,0);
+ s.events.unhandledrejection({reason:{stack:stack+'\n    at start (index.html:2:1)'}});
+ s.events.error({target,error:{name:'ReferenceError'}});
+ await s.flush();
+ assert.deepEqual(s.calls.flatMap(c=>JSON.parse(c.options.body).records.map(r=>r.event)),['rejection','error']);
+});

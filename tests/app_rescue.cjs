@@ -218,3 +218,14 @@ test('home film and reload identify the film for rescue after consent, preservin
   assert.equal(failure.target,initial||'film');
  }
 });
+test('the startup watchdog ignores an injected extension without hiding a real failure',async()=>{
+ for(const app of [false,true]){
+  const s=setup();s.w.ClubAppRescue.mark('sdk');
+  s.events.unhandledrejection({reason:{stack:'Error: connection\n    at connect (chrome-extension://fixture/inpage.js:9:1)'}});
+  if(app)s.events.error({filename:'index.html',error:{stack:'Error: app\n at start (index.html:1:2)'}});
+  [...s.timers.values()].find(t=>t.ms===1000).f();await flush();
+  const status=s.calls.find(c=>c.event==='status');assert(status);
+  assert.equal(status.marks.includes('scriptError'),app);
+  await s.deadline();assert(s.calls.some(c=>c.event==='failed'));
+ }
+});

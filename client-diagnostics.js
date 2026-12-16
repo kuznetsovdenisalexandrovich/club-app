@@ -1,6 +1,28 @@
 /* CLIENT_DIAGNOSTICS_V1: independent, anonymous, bounded, never blocks startup. */
 (function(w,d){
  'use strict';
+ // Ignore only exceptions attributed entirely to browser extensions. Never
+ // infer origin from a wallet name or suppress an app frame in a mixed stack.
+ w.clubExtensionOnly=function(event){
+  try{
+   if(!event || (event.target && event.target!==w))return false;
+   var extension=/^(?:chrome|moz|safari-web)-extension:\/\/[^/\s]+\//i;
+   if(event.filename && !extension.test(event.filename))return false;
+   var err=event.reason||event.error, stack=err&&err.stack;
+   if(!stack)return !!event.filename;
+   if(typeof stack!=='string'||stack.length>16000)return false;
+   var lines=stack.trim().split(/\r?\n/),found=false;
+   for(var i=0;i<lines.length;i++){
+    var line=lines[i].trim();
+    if(!i && /^[\w.$]+(?::(?:\s|$)|$)/.test(line))continue;
+    var frame=line.match(/^at\s+(?:[^()]*\()?([^()\s]+:\d+:\d+)\)?$/) ||
+              line.match(/^[^@]*@(\S+:\d+:\d+)$/);
+    if(!frame||!extension.test(frame[1]))return false;
+    found=true;
+   }
+   return found;
+  }catch(ignore){return false;}
+ };
  if(!w.fetch||!w.AbortController)return;
  var fetcher=w.fetch.bind(w),endpoint='https://club-bot-production-2b38.up.railway.app/client-diagnostics';
  var queue=[],sent=0,total=0,busy=false,timer=null,checks=false,parent='',disabled=false;
@@ -97,7 +119,7 @@
  }
  w.ClubClientDiagnostics={reportResources:reportResources,emit:emit,probe:probe,bind:function(id){parent=id;},parent:function(){return parent;},resources:function(){return resourceFacts.map(function(x){return Object.assign({},x);});}};
  function error(event,rejection){
-  if(disabled)return;
+  if(disabled||w.clubExtensionOnly(event))return;
   var resource=!rejection&&event.target&&event.target!==w;
   var info=resource?resourceInfo(event.target,false):null;if(info&&!rememberResource(info))return;
   if(!parent)return;

@@ -129,6 +129,28 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
 /* CLIENT_DIAGNOSTICS_V1: independent, anonymous, bounded, never blocks startup. */
 (function(w,d){
  'use strict';
+ // Ignore only exceptions attributed entirely to browser extensions. Never
+ // infer origin from a wallet name or suppress an app frame in a mixed stack.
+ w.clubExtensionOnly=function(event){
+  try{
+   if(!event || (event.target && event.target!==w))return false;
+   var extension=/^(?:chrome|moz|safari-web)-extension:\/\/[^/\s]+\//i;
+   if(event.filename && !extension.test(event.filename))return false;
+   var err=event.reason||event.error, stack=err&&err.stack;
+   if(!stack)return !!event.filename;
+   if(typeof stack!=='string'||stack.length>16000)return false;
+   var lines=stack.trim().split(/\r?\n/),found=false;
+   for(var i=0;i<lines.length;i++){
+    var line=lines[i].trim();
+    if(!i && /^[\w.$]+(?::(?:\s|$)|$)/.test(line))continue;
+    var frame=line.match(/^at\s+(?:[^()]*\()?([^()\s]+:\d+:\d+)\)?$/) ||
+              line.match(/^[^@]*@(\S+:\d+:\d+)$/);
+    if(!frame||!extension.test(frame[1]))return false;
+    found=true;
+   }
+   return found;
+  }catch(ignore){return false;}
+ };
  if(!w.fetch||!w.AbortController)return;
  var fetcher=w.fetch.bind(w),endpoint='https://club-bot-production-2b38.up.railway.app/client-diagnostics';
  var queue=[],sent=0,total=0,busy=false,timer=null,checks=false,parent='',disabled=false;
@@ -225,7 +247,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
  }
  w.ClubClientDiagnostics={reportResources:reportResources,emit:emit,probe:probe,bind:function(id){parent=id;},parent:function(){return parent;},resources:function(){return resourceFacts.map(function(x){return Object.assign({},x);});}};
  function error(event,rejection){
-  if(disabled)return;
+  if(disabled||w.clubExtensionOnly(event))return;
   var resource=!rejection&&event.target&&event.target!==w;
   var info=resource?resourceInfo(event.target,false):null;if(info&&!rememberResource(info))return;
   if(!parent)return;
@@ -449,8 +471,8 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
  });
  // Unhandled errors are evidence for the watchdog, not immediate proof that
  // the useful page is broken (third-party widgets can fail independently).
- w.addEventListener('error',function(){mark('scriptError');});
- w.addEventListener('unhandledrejection',function(){mark('scriptError');});
+ w.addEventListener('error',function(e){if(!w.clubExtensionOnly || !w.clubExtensionOnly(e))mark('scriptError');});
+ w.addEventListener('unhandledrejection',function(e){if(!w.clubExtensionOnly || !w.clubExtensionOnly(e))mark('scriptError');});
  d.addEventListener('DOMContentLoaded',function(){mark('dom');});
  arm();
 })(window,document);
@@ -4038,6 +4060,7 @@ if(window.ClubAppRescue)ClubAppRescue.mark('card_script');
   if(window.ClubClientDiagnostics)window.ClubClientDiagnostics.reportResources();   // чтобы звать и из основного кода
 
   window.addEventListener('error', function(ev){
+    if(window.clubExtensionOnly && window.clubExtensionOnly(ev))return;
     // Ошибки загрузки картинок и прочих ресурсов не показываем: они не мешают
     // приложению работать, а экран заняли бы собой
     if (ev && ev.target && ev.target !== window && ev.target.tagName) return;
@@ -4063,13 +4086,14 @@ if(window.ClubAppRescue)ClubAppRescue.mark('card_script');
      Правило: аварийный экран рисуем ТОЛЬКО когда падение мешает пользоваться.
      Отложенный отказ (`unhandledrejection`) мешает крайне редко — обычно это
      отказ разрешения, отменённый человеком шеринг или прерванный запрос.
-     Поэтому доносим о нём В ЧАТ всегда, а экран показываем, лишь если
+     Поэтому сообщаем о сбоях приложения в чат, а экран показываем, лишь если
      приложение так и не запустилось: у нас есть отметка о готовом первом
      экране, и если она есть — молчим.
 
      Тот же класс, что «Script error.» выше: ловец ошибок не должен быть
      заметнее самих ошибок. */
   window.addEventListener('unhandledrejection', function(ev){
+    if(window.clubExtensionOnly && window.clubExtensionOnly(ev))return;
     var r = ev && ev.reason;
     var текст = (r && (r.stack || r.message)) || String(r);
     try{if(r && r.name==='AbortError' && window.ClubAbortDiagnostics){текст=window.ClubAbortDiagnostics.describe(r);}}catch(ignore){}
@@ -48281,6 +48305,7 @@ function qaInstallHooks(){
     } catch(x){}
   }, true);
   window.addEventListener('error', function(ev){
+    if(window.clubExtensionOnly && window.clubExtensionOnly(ev))return;
     if (ev && ev.target && ev.target !== window && ev.target.tagName){
       qaLog('Не загрузилось: ' + (ev.target.currentSrc || ev.target.src || ev.target.href || ev.target.tagName));
       return;
@@ -48288,6 +48313,7 @@ function qaInstallHooks(){
     qaLog('Ошибка: ' + ((ev && ev.message) || '?') + (ev && ev.lineno ? ' (строка ' + ev.lineno + ')' : ''));
   }, true);
   window.addEventListener('unhandledrejection', function(ev){
+    if(window.clubExtensionOnly && window.clubExtensionOnly(ev))return;
     const r = ev && ev.reason;
     qaLog('Ошибка: ' + ((r && (r.message || r)) || '?'));
   });
