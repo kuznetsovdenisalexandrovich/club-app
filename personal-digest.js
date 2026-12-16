@@ -2,32 +2,55 @@ const PD_CSS="*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;
 /* Personal digest: one isolated reader, authenticated data from the existing app. */
 let pdRevision=0;
 let pdEdition=null,pdFrame=null,pdActiveOffer="";
-async function openPersonalDigestOffer(){const revision=pdRevision;try{const d=await apiRequest(API_URL+"/digest/personal/offer-access",{method:"POST"});if(revision!==pdRevision)return;await openPersonalDigest(undefined,undefined,d.token)}catch(e){if(revision===pdRevision)showToast(e.message||"Не удалось открыть предложение")}}
+// Waiting for access must not take over a newer tab, reader or dialog.
+let pdIntent=0;
+function cancelPendingDigest(){pdIntent++}
+function pdOpenGuard(){
+ const ticket=++pdIntent,revision=pdRevision;
+ const owner=()=>typeof telegramId==='undefined'?null:telegramId;
+ const reader=()=>typeof dgsRevision==='undefined'?null:dgsRevision;
+ const top=()=>typeof appBackLayer==='function'?appBackLayer()?.el:null;
+ const user=owner(),generation=reader(),layer=top();
+ return ()=>ticket===pdIntent&&revision===pdRevision&&user===owner()&&generation===reader()&&layer===top();
+}
+async function openPersonalDigestOffer(){
+ const current=pdOpenGuard(),returnToOffer=window.pdReturnToWinback;
+ window.pdReturnToWinback=false;
+ try{
+  const d=await apiRequest(API_URL+"/digest/personal/offer-access",{method:"POST"});
+  if(!current())return;
+  window.pdReturnToWinback=returnToOffer;
+  await openPersonalDigest(undefined,undefined,d.token);
+ }catch(e){if(current())showToast(e.message||"Не удалось открыть предложение")}
+}
 async function openPersonalDigest(start,end,offer=""){
+ const current=pdOpenGuard();
+ if(!offer&&typeof kqDigestAccess==='function'&&!await kqDigestAccess(current))return;
+ if(!current())return;
  destroyPersonalDigest();
  const revision=pdRevision;
  pdActiveOffer=offer;document.getElementById('dgs')?.classList.remove('issue-mode');
- if(!offer&&typeof kqDigestAccess==='function'&&!await kqDigestAccess())return;
- if(revision!==pdRevision)return;
  pdFeatureOpened('digest');
-  dgsLoading('Собираем твою выжимку…');dgsPdfBtn(false);dgsShareBtnShow(false);dgsMode='personal';
+  const loading=dgsLoading('Собираем твою выжимку…');
+  dgsPdfBtn(false);dgsShareBtnShow(false);dgsMode='personal';
+  const active=()=>revision===pdRevision&&dgsMode==='personal'&&(!loading||loading());
   try{
     const q=new URLSearchParams();if(start)q.set('start',start);if(end)q.set('end',end);if(offer)q.set('offer',offer);
     const d=await apiRequest(API_URL+'/digest/personal?'+q);
-    if(revision!==pdRevision||dgsMode!=='personal')return;
+    if(!active())return;
     pdEdition=d;
     const host=document.getElementById('dgs-pages');host.innerHTML='';
     pdFrame=document.createElement('iframe');pdFrame.title='Твоя персональная выжимка';pdFrame.sandbox='allow-scripts allow-same-origin';pdFrame.allow='accelerometer; gyroscope';
-    pdFrame.style='width:100%;height:calc(100dvh - 54px - var(--safe-top, 0px));border:0;display:block';host.appendChild(pdFrame);
+    pdFrame.style='width:100%;height:calc(100dvh - 54px - var(--safe-top, 0px) - var(--reader-bottom,0px));border:0;display:block';host.appendChild(pdFrame);
     pdFrame.addEventListener('load',()=>{if(revision!==pdRevision||!pdFrame)return;const el=pdFrame.contentDocument?.scrollingElement;if(el)window.ClubMaterialHistory?.watchScroll('personal_digest',d.start+':'+d.end,'Твоя выжимка · '+d.start+(d.start===d.end?'':' — '+d.end),el);},{once:true});
     pdFrame.srcdoc=pdDocument(d);document.getElementById('dgs-count').textContent='';
   }catch(e){
-    if(revision!==pdRevision||dgsMode!=='personal')return;
+    if(!active())return;
     dgsEmpty('Не получилось загрузить выжимку.');
     const retry=document.createElement('button');
     retry.type='button';retry.className='vp-secondary';retry.style.cssText='margin:20px auto 0;max-width:350px;color:var(--dgs-ink);background:var(--dgs-paper);border:1px solid #ee7238;box-shadow:0 0 16px #ec75343d';
     retry.textContent='Попробовать ещё раз';
-    retry.onclick=()=>{if(revision===pdRevision)openPersonalDigest(start,end,offer)};
+    retry.onclick=()=>{if(active())openPersonalDigest(start,end,offer)};
     document.querySelector('#dgs-pages .dgs-body').append(retry);
   }
 }
@@ -86,9 +109,12 @@ function destroyPersonalDigest(){pdRevision++;pdActiveOffer="";if(pdFrame){windo
 const PD_PERIOD_CSS=`.pd-toolbar{max-width:430px;margin:auto;padding:48px 22px 8px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:12px;color:#d9cdbb;font:13px/1.4 -apple-system,sans-serif}.pd-export{padding:0 22px 4px;justify-content:flex-end}.pd-gyro{cursor:pointer}.pd-toolbar button{appearance:none;font:inherit;color:#dfb991;border:0;border-bottom:1px solid #9a7d4d;background:none;padding:7px 0;cursor:pointer;min-height:44px}#period-dialog{box-sizing:border-box;width:calc(100% - 28px);max-width:400px;max-height:85dvh;overflow:auto;border:1px solid #9a7d4d66;border-radius:22px;padding:24px;background:#f3eadb;color:#211c18;box-shadow:0 22px 70px #0006}#period-dialog::backdrop{background:#171713aa;backdrop-filter:blur(5px)}.pd-dialog-head{display:flex;align-items:start;gap:12px;justify-content:space-between}.pd-dialog-head h2{font:30px/1.15 Georgia,serif;margin:4px 0 18px}.pd-dialog-head button{appearance:none;border:1px solid #9a7d4d66;border-radius:50%;background:transparent;color:#5d5348;width:36px;height:36px;font:24px/1 sans-serif;flex-shrink:0}#period-dialog p{font:15px/1.5 -apple-system,sans-serif;color:#6e6254}.pd-months{display:grid;gap:10px;margin:22px 0;max-height:35dvh;overflow:auto}.pd-months button{appearance:none;text-align:left;border:1px solid #9a7d4d66;border-radius:12px;padding:14px 16px;background:transparent;color:#211c18;font:16px/1.3 -apple-system,sans-serif;min-height:48px}.pd-months button[aria-pressed=true]{border-color:#914b3d;background:#914b3d0c;color:#914b3d;box-shadow:inset 3px 0 #914b3d}#period-apply{appearance:none;border:0;border-radius:12px;min-height:48px;width:100%;padding:14px;background:#30372c;color:#f3eadb;font:16px/1.3 -apple-system,sans-serif}#period-dialog[open]{display:flex;flex-direction:column;gap:12px}#period-dialog p{margin:0;flex-shrink:0}.pd-dialog-head{flex-shrink:0}.pd-dialog-head h2{font-size:26px;margin:0}.pd-months{margin:0 -5px;padding:5px;min-height:96px;flex:1}.pd-months button{padding:10px 12px;min-height:44px}#period-apply{flex-shrink:0}#period-dialog button[hidden]{display:none}#period-dialog button:focus-visible{outline:2px solid #914b3d;outline-offset:3px}`;
 function pdPeriodControls(initial){
  const dialog=document.getElementById('period-dialog'),buttons=[...dialog.querySelectorAll('[data-month]')];let start=initial.start,end=initial.end,anchor=null;
+ const frame=window.frameElement;
  if(initial.nativeBack)document.getElementById('period-close').hidden=true;
+ dialog.addEventListener('close',()=>{if(!dialog.open)frame?.removeAttribute('data-period-open')});
  const paint=()=>{buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.month>=start&&b.dataset.month<=end)));const label=k=>buttons.find(b=>b.dataset.month===k)?.textContent||'';document.getElementById('period-choice').textContent=label(start)+(start===end?'':' — '+label(end))};
  document.getElementById('period-open').onclick=()=>{anchor=null;start=initial.start;end=initial.end;paint();dialog.showModal();
+  frame?.setAttribute('data-period-open','');
   const selected=buttons.find(b=>b.dataset.month===end);
   if(selected)selected.parentElement.scrollTop=selected.offsetTop-buttons[0].offsetTop};document.getElementById('period-close').onclick=()=>dialog.close();
  buttons.forEach(b=>b.onclick=()=>{const key=b.dataset.month;if(!anchor){start=end=anchor=key}else{start=key<anchor?key:anchor;end=key>anchor?key:anchor;anchor=null}paint()});

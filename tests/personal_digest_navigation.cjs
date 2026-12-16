@@ -43,3 +43,48 @@ test('a level lock stops loading before content and analytics',async()=>{
  const f=reader();f.ctx.kqDigestAccess=async()=>false;
  await f.ctx.openPersonalDigest();assert.deepEqual(f.calls,[]);
 });
+const quizzes=require('node:fs').readFileSync(require('node:path').join(__dirname,'../knowledge-quizzes.js'),'utf8');
+const app=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+function waitingForLevel(allowed){
+ const f=reader(),lock={classList:{add(){f.events.push('locked')}}};
+ f.ctx.document.getElementById=id=>id.startsWith('insights-lock-')?lock:null;
+ f.ctx.telegramId=1;f.ctx.dgsRevision=0;
+ f.ctx.kqRefreshLocks=async()=>({personal_digest:{allowed,required_level:3}});
+ vm.runInContext(quizzes.match(/async function kqDigestAccess\([^\n]+/)[0],f.ctx);
+ return f;
+}
+test('navigation while checking the level cancels both the reader and the lock in the shipped app',async()=>{
+ assert.ok(app.includes(source)&&app.includes(quizzes));
+ assert.match(app,/function switchView\(name, preserveGame\)[^]{0,300}cancelPendingDigest\(\)/);
+ for(const allowed of [true,false]){
+  for(const leave of [c=>c.cancelPendingDigest(),c=>c.telegramId++,c=>c.dgsRevision++,c=>c.appBackLayer=()=>({el:{}})]){
+   const f=waitingForLevel(allowed),opening=f.ctx.openPersonalDigest();
+   leave(f.ctx);await opening;
+   assert.deepEqual(f.calls,[]);assert.deepEqual(f.events,[]);
+  }
+ }
+});
+test('a current denial still explains the lock without requesting content',async()=>{
+ const f=waitingForLevel(false);await f.ctx.openPersonalDigest();
+ assert.deepEqual(f.events,['locked']);assert.deepEqual(f.calls,[]);
+});
+test('a late offer cannot reopen the reader or redirect a later close',async()=>{
+ const f=reader();f.ctx.window.pdReturnToWinback=true;
+ const opening=f.ctx.openPersonalDigestOffer();
+ f.ctx.cancelPendingDigest();f.resolve({token:'test'});await opening;
+ assert.equal(f.calls.length,1);assert.equal(f.ctx.window.pdReturnToWinback,false);
+});
+test('a cancelled period change keeps the original edition in place',async()=>{
+ const f=waitingForLevel(true);
+ vm.runInContext("pdEdition={start:'2026-09'}",f.ctx);
+ const opening=f.ctx.openPersonalDigest('2026-10','2026-11');
+ f.ctx.cancelPendingDigest();await opening;
+ assert.equal(vm.runInContext('pdEdition.start',f.ctx),'2026-09');assert.deepEqual(f.calls,[]);
+});
+test('an edition arriving after the reader was replaced cannot repaint it',async()=>{
+ const f=reader();let active=true;
+ f.ctx.dgsLoading=()=>()=>active;
+ const pending=f.ctx.openPersonalDigest();active=false;
+ f.resolve({start:'2026-10',pages:[]});await pending;
+ assert.equal(vm.runInContext('pdEdition',f.ctx),null);assert.deepEqual(f.events,[]);
+});
