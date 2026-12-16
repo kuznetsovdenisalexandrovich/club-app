@@ -19,7 +19,7 @@ function fixture(){
   view.classList.add('active');
   const response=new Promise(r=>resolve=r);
   const c={API_URL:'https://fixture',AbortController,setTimeout,clearTimeout,telegramId:7,isMember:false,isPaused:false,
-    libraryLoading:null,streamsLoading:null,appTextOverrides:{},clubGameReturn:{owner:7},bonusResumeEpoch:0,gtPending:null,
+    libraryLoading:null,streamsLoading:null,appTextOverrides:{},clubGameReturn:{owner:7},bonusResumeEpoch:0,gtPending:null,howtoReturn:null,
     document:{getElementById:el,querySelector:()=>view},window:{scrollY:175,scrollTo(x,y){this.scrollY=y}},
     fetch:()=>{loads++;return response},track:key=>events.push(key),appBackLayer:()=>null,t:k=>k,tf:k=>k,
     show:name=>{view.classList.remove('active');view=el('view-'+name);view.classList.add('active');c.window.scrollY=0;}};
