@@ -96,19 +96,25 @@ function createRFParallelTransport(config){
     const origin=active,target=1-origin;
     const controller=new AbortController(),parent=options.signal;
     if(parent&&parent.aborted)throw new DOMException('Aborted','AbortError');
+    const savedBootstrap=origin===1 && reserveReadRoute && path.split('?')[0]==='/users/me';
+    let aliasTimer,aliasStarted=false;
     let timer,deadline,finished=false,otherStarted=false,completed=0,lastResponse,lastError;
     const began=Date.now(),facts=[];
     const fact=(index,phase,http=0)=>{if(facts.length<12)facts.push({node:['selectel','timeweb'][index],phase,ms:Math.min(60000,Date.now()-began),http});};
     return await new Promise((resolve,reject)=>{
       const finish=(response,error,index,alternate=false)=>{
-        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(deadline);
+        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(aliasTimer);clearTimeout(deadline);
         if(parent)parent.removeEventListener('abort',abort);controller.abort();
         if(response){remember(response,index);if(!alternate&&(!paymentConfig||response.ok)&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
         else {const failure=error||new Error('Both API nodes unavailable');try{failure.rfTrace=facts.slice();}catch(ignore){}reject(failure);}
       };
       const abort=()=>{fact(origin,parent&&parent.aborted?'caller_abort':'deadline');finish(null,new DOMException('Aborted','AbortError'));};
       if(parent)parent.addEventListener('abort',abort,{once:true});
-      const fail=()=>{if(++completed===2)finish(lastResponse,lastError,lastResponse?lastResponse.__rfIndex:origin);};
+      const fail=()=>{
+        completed++;
+        if(savedBootstrap && completed===2 && !aliasStarted)return startAlias();
+        if(completed===(savedBootstrap?3:2))finish(lastResponse,lastError,lastResponse?lastResponse.__rfIndex:origin);
+      };
       const send=async (index,base=endpoints[index])=>{
         try{
           fact(index,'request');
@@ -132,6 +138,21 @@ function createRFParallelTransport(config){
           lastResponse=r;lastResponse.__rfIndex=index;
         }catch(e){if(!finished)fact(index,e&&e.name==='AbortError'?'aborted':'network');lastError=e;}
         if(!finished){fail();startOther();}
+      };
+      // If the saved route is Timeweb, a stalled Selectel probe must not
+      // block the other Timeweb address. Keep the original read deadline.
+      const startAlias=async()=>{
+        if(!savedBootstrap||aliasStarted||finished)return;
+        aliasStarted=true;
+        fact(1,'alternate_readiness');
+        const result=await probeReplicaReadiness(1,controller.signal,reserveReadRoute);
+        if(finished)return;
+        if(!result.node || result.node.own_seq<returnBarrier){
+          fact(1,result.node?'barrier':result.phase,result.http);
+          fail();return;
+        }
+        fact(1,'ready');
+        send(1,reserveReadRoute);
       };
       const startOther=async()=>{
         if(otherStarted||finished)return;otherStarted=true;
@@ -162,6 +183,7 @@ function createRFParallelTransport(config){
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||lectureAudio.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
       timer=setTimeout(startOther,config.hedgeMs||900);
+      if(savedBootstrap)aliasTimer=setTimeout(startAlias,2500);
       send(origin);
     });
   }

@@ -45,23 +45,33 @@
   root.clubPublicFilmManifest=async function(url,signal){
     const requested=new URL(url);
     if(requested.pathname!=='/media/film')throw Error('Invalid film manifest');
-    const controllers=[];
-    const abort=()=>controllers.forEach(c=>c.abort());
+    const controller=new AbortController(),abort=()=>controller.abort();
     if(signal?.aborted)throw new DOMException('Aborted','AbortError');
     signal?.addEventListener('abort',abort,{once:true});
+    const timer=setTimeout(abort,12000);
+    let hedge;
+    const read=async origin=>{
+      const response=await probeFetch(origin+requested.pathname+requested.search,{signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
+      const data=await response.json();
+      if(!response.ok)throw Object.assign(Error(String(data.detail||'Film catalog unavailable')),{status:response.status});
+      if(!Array.isArray(data.sources)||!data.sources.length)throw Error('Empty film catalog');
+      return {ok:true,status:200,url:origin+requested.pathname,json:async()=>data};
+    };
     try{
-      return await Promise.any(['https://selectel-api.youselllikeagod-magazine.ru','https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'].map(async origin=>{
-        const controller=new AbortController();controllers.push(controller);
-        const timer=setTimeout(()=>controller.abort(),12000);
-        try{
-          const response=await probeFetch(origin+requested.pathname+requested.search,{signal:controller.signal,credentials:'omit',cache:'no-store'});
-          const data=await response.json();
-          if(!response.ok)throw Object.assign(Error(String(data.detail||'Film catalog unavailable')),{status:response.status});
-          if(!Array.isArray(data.sources)||!data.sources.length)throw Error('Empty film catalog');
-          return {ok:true,status:200,url:origin+requested.pathname,json:async()=>data};
-        }finally{clearTimeout(timer);}
-      }));
-    }finally{abort();signal?.removeEventListener('abort',abort);}
+      const cancelled=new Promise((_,reject)=>{
+        controller.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+      });
+      const defaults=Promise.any([read('https://selectel-api.youselllikeagod-magazine.ru'),read('https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net')]);
+      // No extra request on a healthy start. All reads share the same deadline.
+      const alternate=new Promise(resolve=>{
+        hedge=setTimeout(resolve,2500);
+        defaults.catch(resolve);
+      }).then(()=>{
+        if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
+        return read('https://reserve-api.youselllikeagod-magazine.ru');
+      });
+      return await Promise.race([Promise.any([defaults,alternate]),cancelled]);
+    }finally{clearTimeout(timer);clearTimeout(hedge);abort();signal?.removeEventListener('abort',abort);}
   };
   root.clubPublicFilmFetch=function(url,signal){
     const u=new URL(url);

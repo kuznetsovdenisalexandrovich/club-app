@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v933 -->
+<!-- FILE_VERSION: index-v934 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v933';
+window.CLUB_BUILD_ID = 'app-v934';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -17728,23 +17728,33 @@ html[data-tg-native-back] .gt-head .gt-back{display:none!important}
   root.clubPublicFilmManifest=async function(url,signal){
     const requested=new URL(url);
     if(requested.pathname!=='/media/film')throw Error('Invalid film manifest');
-    const controllers=[];
-    const abort=()=>controllers.forEach(c=>c.abort());
+    const controller=new AbortController(),abort=()=>controller.abort();
     if(signal?.aborted)throw new DOMException('Aborted','AbortError');
     signal?.addEventListener('abort',abort,{once:true});
+    const timer=setTimeout(abort,12000);
+    let hedge;
+    const read=async origin=>{
+      const response=await probeFetch(origin+requested.pathname+requested.search,{signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
+      const data=await response.json();
+      if(!response.ok)throw Object.assign(Error(String(data.detail||'Film catalog unavailable')),{status:response.status});
+      if(!Array.isArray(data.sources)||!data.sources.length)throw Error('Empty film catalog');
+      return {ok:true,status:200,url:origin+requested.pathname,json:async()=>data};
+    };
     try{
-      return await Promise.any(['https://selectel-api.youselllikeagod-magazine.ru','https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'].map(async origin=>{
-        const controller=new AbortController();controllers.push(controller);
-        const timer=setTimeout(()=>controller.abort(),12000);
-        try{
-          const response=await probeFetch(origin+requested.pathname+requested.search,{signal:controller.signal,credentials:'omit',cache:'no-store'});
-          const data=await response.json();
-          if(!response.ok)throw Object.assign(Error(String(data.detail||'Film catalog unavailable')),{status:response.status});
-          if(!Array.isArray(data.sources)||!data.sources.length)throw Error('Empty film catalog');
-          return {ok:true,status:200,url:origin+requested.pathname,json:async()=>data};
-        }finally{clearTimeout(timer);}
-      }));
-    }finally{abort();signal?.removeEventListener('abort',abort);}
+      const cancelled=new Promise((_,reject)=>{
+        controller.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+      });
+      const defaults=Promise.any([read('https://selectel-api.youselllikeagod-magazine.ru'),read('https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net')]);
+      // No extra request on a healthy start. All reads share the same deadline.
+      const alternate=new Promise(resolve=>{
+        hedge=setTimeout(resolve,2500);
+        defaults.catch(resolve);
+      }).then(()=>{
+        if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
+        return read('https://reserve-api.youselllikeagod-magazine.ru');
+      });
+      return await Promise.race([Promise.any([defaults,alternate]),cancelled]);
+    }finally{clearTimeout(timer);clearTimeout(hedge);abort();signal?.removeEventListener('abort',abort);}
   };
   root.clubPublicFilmFetch=function(url,signal){
     const u=new URL(url);
@@ -19805,19 +19815,25 @@ function createRFParallelTransport(config){
     const origin=active,target=1-origin;
     const controller=new AbortController(),parent=options.signal;
     if(parent&&parent.aborted)throw new DOMException('Aborted','AbortError');
+    const savedBootstrap=origin===1 && reserveReadRoute && path.split('?')[0]==='/users/me';
+    let aliasTimer,aliasStarted=false;
     let timer,deadline,finished=false,otherStarted=false,completed=0,lastResponse,lastError;
     const began=Date.now(),facts=[];
     const fact=(index,phase,http=0)=>{if(facts.length<12)facts.push({node:['selectel','timeweb'][index],phase,ms:Math.min(60000,Date.now()-began),http});};
     return await new Promise((resolve,reject)=>{
       const finish=(response,error,index,alternate=false)=>{
-        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(deadline);
+        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(aliasTimer);clearTimeout(deadline);
         if(parent)parent.removeEventListener('abort',abort);controller.abort();
         if(response){remember(response,index);if(!alternate&&(!paymentConfig||response.ok)&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
         else {const failure=error||new Error('Both API nodes unavailable');try{failure.rfTrace=facts.slice();}catch(ignore){}reject(failure);}
       };
       const abort=()=>{fact(origin,parent&&parent.aborted?'caller_abort':'deadline');finish(null,new DOMException('Aborted','AbortError'));};
       if(parent)parent.addEventListener('abort',abort,{once:true});
-      const fail=()=>{if(++completed===2)finish(lastResponse,lastError,lastResponse?lastResponse.__rfIndex:origin);};
+      const fail=()=>{
+        completed++;
+        if(savedBootstrap && completed===2 && !aliasStarted)return startAlias();
+        if(completed===(savedBootstrap?3:2))finish(lastResponse,lastError,lastResponse?lastResponse.__rfIndex:origin);
+      };
       const send=async (index,base=endpoints[index])=>{
         try{
           fact(index,'request');
@@ -19841,6 +19857,21 @@ function createRFParallelTransport(config){
           lastResponse=r;lastResponse.__rfIndex=index;
         }catch(e){if(!finished)fact(index,e&&e.name==='AbortError'?'aborted':'network');lastError=e;}
         if(!finished){fail();startOther();}
+      };
+      // If the saved route is Timeweb, a stalled Selectel probe must not
+      // block the other Timeweb address. Keep the original read deadline.
+      const startAlias=async()=>{
+        if(!savedBootstrap||aliasStarted||finished)return;
+        aliasStarted=true;
+        fact(1,'alternate_readiness');
+        const result=await probeReplicaReadiness(1,controller.signal,reserveReadRoute);
+        if(finished)return;
+        if(!result.node || result.node.own_seq<returnBarrier){
+          fact(1,result.node?'barrier':result.phase,result.http);
+          fail();return;
+        }
+        fact(1,'ready');
+        send(1,reserveReadRoute);
       };
       const startOther=async()=>{
         if(otherStarted||finished)return;otherStarted=true;
@@ -19871,6 +19902,7 @@ function createRFParallelTransport(config){
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||lectureAudio.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
       timer=setTimeout(startOther,config.hedgeMs||900);
+      if(savedBootstrap)aliasTimer=setTimeout(startAlias,2500);
       send(origin);
     });
   }
