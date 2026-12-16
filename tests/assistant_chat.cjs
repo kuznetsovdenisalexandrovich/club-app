@@ -219,3 +219,41 @@ test('new chat is in the header and the composer is the last action',()=>{
   assert.ok(sheet.includes('id="ai-new-link"') && sheet.indexOf('id="ai-new-link"') < sheet.indexOf('id="ai-chat"'));
   assert.doesNotMatch(html,/class="ai-fb"|onclick="aiFeedback\(/);
 });
+
+test('lesson summary has one direct action and uses the existing gated viewer', async () => {
+  const {c,requests,chat,library}=setup();
+  const question=c.aiSend('Выжимка занятия');
+  assert.equal(JSON.parse(requests[0].opts.body).summary_links,true);
+  requests[0].resolve({reply:'Lesson',lectures:'other',summary_slug:'other'});
+  await question;
+  const h=chat.children.at(-1).innerHTML;
+  assert.match(h,/aiOpenSummary\(this\)/);
+  assert.doesNotMatch(h,/assistant:0:other|digest/);
+  const opened=[];
+  c.openInsightsModal=(i,src)=>opened.push(c.cardList(src)[i].slug);
+  c.allLectures[0].key_insights=[{insight:'Original'}];
+  await c.aiOpenSummary({dataset:{slug:'other'},isConnected:true});
+  assert.deepEqual(opened,['other']);
+  assert.deepEqual(library,[{slug:'original'}]);
+});
+
+test('missing summary retries in place and a late catalogue cannot reopen a closed chat', async () => {
+  const {c}=setup(),button={dataset:{slug:'other'},isConnected:true};
+  let opened=0;
+  c.openInsightsModal=()=>opened++;
+  c.loadLibrary=async()=>{};
+  await c.aiOpenSummary(button);
+  assert.match(button.textContent,/повторить/);
+  assert.equal(button.disabled,false);
+  const load=deferred();
+  c.loadLibrary=()=>load.promise;
+  const pending=c.aiOpenSummary(button);
+  c.closeAiPopup();
+  c.openAiPopup();
+  c.allLectures[0].key_insights=[{insight:'Original'}];
+  load.resolve();
+  await pending;
+  assert.equal(opened,0);
+  await c.aiOpenSummary(button);
+  assert.equal(opened,1);
+});

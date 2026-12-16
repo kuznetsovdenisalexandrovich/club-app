@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v930 -->
+<!-- FILE_VERSION: index-v931 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v930';
+window.CLUB_BUILD_ID = 'app-v931';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -42145,6 +42145,7 @@ function openAiPopup(from){
   if (badge) badge.style.display = 'none';
 }
 function closeAiPopup(){
+  aiChat.pendingSummary = null;
   document.getElementById('ai-popup-overlay').classList.remove('open');
   onbHelpAfterAi();          // отложенное уведомление про справку — теперь можно
   renderLevelCard(); // возвращает бар на место (если он вообще должен быть виден)
@@ -42278,7 +42279,7 @@ async function aiSend(q){
   const wait = aiPush(escapeHtml(t('ai.thinking')), 'ai-msg bot wait');
   try {
     const ident = aiIdent();
-    const body = { question: q, history: aiChat.history.slice(-8), session };
+    const body = { question: q, history: aiChat.history.slice(-8), session, summary_links:true };
     if (ident.telegram_id) body.telegram_id = Number(ident.telegram_id);
     else if (ident.vk_id) body.vk_id = ident.vk_id;
     else { try { body.guest_key = ggGuestKey(); } catch(e){} }
@@ -42341,13 +42342,41 @@ function aiLectureCards(picks){
   return found.join('');
 }
 
+async function aiOpenSummary(button){
+  if (button.disabled) return;
+  const session = aiChat.session, slug = button.dataset.slug;
+  aiChat.pendingSummary = button;
+  const find = () => allLectures.find(l => l.slug === slug && l.key_insights?.length);
+  button.disabled = true;
+  button.textContent = 'Открываю…';
+  try {
+    if (!find()) await loadLibrary();
+    const lesson = find();
+    if (!lesson) throw Error('Summary unavailable');
+    button.textContent = 'Открыть выжимку';
+    if (!aiCurrent(session) || aiChat.pendingSummary !== button || !button.isConnected ||
+        !document.getElementById('ai-popup-overlay').classList.contains('open')) return;
+    let i = aiChat.items.findIndex(l => l.slug === slug);
+    if (i < 0) i = aiChat.items.length;
+    aiChat.items[i] = lesson;
+    openInsightsModal(i, 'assistant');
+  } catch (e) {
+    button.textContent = 'Не удалось открыть выжимку — повторить';
+  } finally {
+    if (aiChat.pendingSummary === button) aiChat.pendingSummary = null;
+    button.disabled = false;
+  }
+}
+
 async function aiRenderExtra(d, session){
   let h = '';
   (d.articles || []).forEach(function(a){
     h += '<div class="ai-answer-card" style="cursor:pointer;white-space:normal" onclick="nbOpenHelpArticle(' + jsArg(a.section_key) + ',' + jsArg(a.key) + ')"><b>' + escapeHtml(a.title) + '</b>'
        + (a.snippet ? '<div class="nb-sub">' + escapeHtml(a.snippet) + '</div>' : '') + '</div>';
   });
-  if (d.lectures){
+  if (d.summary_slug && d.summary_slug === d.lectures){
+    h += '<div class="ai-acts"><button class="ai-act" data-slug="' + escapeHtml(d.summary_slug) + '" onclick="aiOpenSummary(this)">Открыть выжимку</button></div>';
+  } else if (d.lectures){
     const picks = aiParsePicks(d.lectures);
     if (!allLectures.length) { try { await loadLibrary(); } catch (e) {} }
     if (!aiCurrent(session)) return;
@@ -42385,6 +42414,7 @@ const AI_ACTION_ROUTES = { digest:'digest', missed:'missed', library:'library', 
 async function aiDo(key){
   track('assistant_action', String(key || ''));
   closeAiPopup();
+  if (key === 'personal_digest') { await openPersonalDigest(); return; }
   if (key === 'support') { openSupportPopup(); return; }
   if (key === 'shift') { openSubManageAt('sm-shift-block'); return; }
   if (key === 'points_pay') { openSubManageAt('sm-points-block'); return; }
