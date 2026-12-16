@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
-const code=html.slice(html.indexOf('async function ggSend(){'),html.indexOf('/* ⚠️ НЕ fetchWithTimeout:'))+
+const code=html.slice(html.indexOf('function ggQueueFinal('),html.indexOf('/* ⚠️ НЕ fetchWithTimeout:'))+
   html.slice(html.indexOf('async function ggRecoverTurn('),html.indexOf('async function ggRescueFinal('));
 const text='Какие условия вам подходят?';
 const live=n=>({turn_no:n,turns:Array.from({length:n},()=>({player:text,client:'Хочу подробнее'})),status:'live',session_id:'s'});
@@ -56,3 +56,27 @@ test('arbiter intro stays in the task and no delayed bubble blocks the composer'
  assert(!html.includes("showOnbTip('onb.tip_arbiter'"));
  assert(html.slice(html.indexOf('function ggFirstMoveHint('),html.indexOf('function ggTyping(')).includes('onb.tip_arbiter'));
 });
+for(const recovered of [false,true]){
+ test('completed game closes input before the final screen, recovered='+recovered,async()=>{
+  const {c,input,posts}=fixture();
+  const result={status:'won',score:100};
+  let timer,forgot=0,painted=0;
+  Object.assign(c,{
+   ggForget:()=>forgot++,setTimeout:fn=>{timer=fn},
+   ggFinal:f=>{assert.equal(f,result);painted++}
+  });
+  const el=c.document.getElementById;
+  c.document.getElementById=id=>id==='gg-m-quit'?{classList:{contains:()=>false}}:el(id);
+  if(recovered)c.read=async()=>ok({session_id:'s',final:result});
+  else c.post=async()=>ok({kind:'turn',turn_no:1,finished:true,final:result});
+  await c.ggSend();
+  assert.equal(forgot,1);assert.equal(painted,0);
+  assert.equal(input.readOnly,true);assert.equal(el('gg-send').disabled,true);
+  input.value='Не отправлять';
+  await c.ggSend();
+  assert.deepEqual(posts,[text]);
+  c.ggS.showFinal();
+  timer();
+  assert.equal(painted,1);
+ });
+}

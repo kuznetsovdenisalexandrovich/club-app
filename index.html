@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v937 -->
+<!-- FILE_VERSION: index-v938 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v937';
+window.CLUB_BUILD_ID = 'app-v938';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12047,6 +12047,7 @@ html:is([data-gg],[data-audio-dock]) #mini-player button:focus-visible{outline-o
   -webkit-mask-image:linear-gradient(transparent,black 13px,black calc(100% - 13px),transparent);
   mask-image:linear-gradient(transparent,black 13px,black calc(100% - 13px),transparent)}
  html[data-gg]:not([data-gg-play]) body.player-open #gg-root .gg-head{padding-top:14px}
+ html[data-gg]:not([data-gg-play]) body.player-open #gg-root #gg-final-wrap{padding-top:14px;padding-bottom:22px}
  html[data-gg]:not([data-gg-play]) body.player-open #gg-root #kq-panel #kq-feedback:not(:empty){scroll-margin-top:6px;scroll-margin-bottom:6px}
 }
 html[data-kq-screen=feedback] #gg-root #kq-panel .kq-options button:not(.kq-correct)[aria-pressed=false]{
@@ -16242,7 +16243,22 @@ html[data-gg="1"] .reward-level-badge{background:var(--gg-me);
    начинается сразу с `gg-final-hero`. Правило висело мёртвым, и робот
    заезжал под часы. Класс ошибки: стиль на класс, которого нет в разметке */
 #gg-root #gg-final-wrap{padding-top:calc(max(var(--safe-top,0px),8px) + 10px);
-  padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  padding-bottom:10px;overflow-wrap:anywhere}
+#gg-root #gg-final-wrap .gg-verdict{margin-bottom:12px}
+#gg-final-wrap .gg-score{color:var(--gg-ink);background:none;filter:none}
+#gg-final-wrap :is(.gg-block-h,.gg-score-max,.gg-material-why,.gg-final-sub,.gg-share-line,.gg-material-thumb){color:var(--gg-ink-2)}
+#gg-final-wrap .gg-material{width:100%;padding:0;text-align:left;background:transparent;border:0;font:inherit}
+#gg-final-wrap .gg-material :is(.gg-material-name,.gg-material-why){display:block}
+#gg-final-wrap .gg-material-thumb{width:auto;min-width:52px;padding:0 6px}
+#gg-final-wrap .gg-btn-row{gap:16px;margin-bottom:16px}
+#gg-final-wrap .gg-btn-row .gg-btn{flex:1 1 auto;width:auto;min-width:0}
+#gg-final-wrap .gg-btn-row .gg-btn:first-child{flex:0 0 auto;max-width:42%}
+#gg-final-wrap .gg-btn,#gg-final-wrap .gg-share-line{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+#gg-final-wrap .gg-btn{background:var(--gg-pill);border:1px solid var(--gg-pill-brd);color:var(--gg-ink);box-shadow:var(--gg-pill-sh)}
+#gg-final-wrap .gg-btn-primary{border-color:var(--warm);box-shadow:0 4px 16px rgba(245,99,49,.16)}
+#gg-final-wrap>.gg-btn-primary{margin-bottom:16px}
+#gg-final-wrap button:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#gg-final-wrap .gg-btn[aria-busy]{opacity:.65;cursor:progress}
 #gg-root .gg-final-hero{padding:0 0 18px}
 #gg-root .gg-final-robot{width:92px;height:92px;margin-bottom:10px}
 #gg-root .gg-final-robot .gg-robot{width:92px}
@@ -18883,13 +18899,14 @@ function kqUpdateProgress(quiz,a){
 // Route through the normal library access gate; no direct media URL or access grant.
 function kqLectureButton(){return kqQuiz?.lecture_slug?'<button class="lec-link-btn" onclick="kqWatchLecture()">Посмотреть занятие</button>':''}
 let kqLectureDialog=null,kqLectureItems=[];
-async function kqWatchLecture(slug){
+async function kqWatchLecture(slug,game=null){
  const key=slug||(kqScreen==='result'&&kqAttempt?.lecture_slug)||kqQuiz?.lecture_slug;
- if(!key||kqBusy)return;
+ if(!key||(game?!game.current():kqBusy))return;
  // Keep the existing guest preview, consent and tour routes.
  if(typeof isMember==='undefined'||!isMember||tourActive||!window.HTMLDialogElement)return openLectureByKey(key);
  const epoch=kqViewEpoch;
- if(!ensureBotAccess(()=>{if(kqCurrent(epoch))kqWatchLecture(key)}))return;
+ const current=game?game.current:()=>kqCurrent(epoch);
+ if(!ensureBotAccess(()=>{if(current())kqWatchLecture(key,game)}))return;
  if(kqLectureDialog?.open)return;
  const dialog=document.createElement('dialog');
  kqLectureDialog=dialog;
@@ -18907,15 +18924,20 @@ async function kqWatchLecture(slug){
  dialog.onclose=()=>{controller.abort();dialog.remove();if(kqLectureDialog===dialog)kqLectureDialog=null};
  document.body.append(dialog);
  dialog.showModal();
- const active=()=>dialog.open&&dialog===kqLectureDialog&&kqCurrent(epoch);
+ const active=()=>dialog.open&&dialog===kqLectureDialog&&current();
  try{
   let l=allLectures.find(item=>item.slug===key);
-  if(!l||l.recording_access===false||(!l.link&&!l.link_vk)){
+  if(!l||l.recording_access===false||(!l.link&&!l.link_vk&&!(game&&plHasAudio(l)))){
    l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(key),{signal:controller.signal},10000);
   }
   if(!active())return;
   if(!l||l.slug!==key||!l.title)throw Error('missing');
-  if(!isMember||l.recording_access===false){dialog.close();return openLectureByKey(key)}
+  if(!isMember||l.recording_access===false){dialog.close();return game?openLectureByKey(key,'video',null,current):openLectureByKey(key)}
+  if(game && game.seconds!==null && plHasAudio(l)){
+   dialog.close();
+   game.play(l);
+   return;
+  }
   kqLectureItems=[l];
   dialog.querySelector('h2').textContent=l.title;
   body.replaceChildren();
@@ -18929,9 +18951,14 @@ async function kqWatchLecture(slug){
   }
   if(l.link)lessonAction('Смотреть в ТГ',()=>openLectureLink(0,'tg','quiz-lesson'));
   if(l.link_vk)lessonAction('Смотреть в VK',()=>openLectureLink(0,'vk','quiz-lesson'));
-  if(l.has_audio||l.audio_url)lessonAction('Слушать',()=>playLecture(0,'quiz-lesson'));
+  if(l.has_audio||l.audio_url)lessonAction('Слушать',()=>game?game.play(l):playLecture(0,'quiz-lesson'));
   if(l.key_insights?.length)lessonAction('Главные идеи',()=>openInsightsModal(0,'quiz-lesson'));
   if(!links.childElementCount)throw Error('empty');
+  if(game && game.seconds!==null){
+   const moment=document.createElement('p');
+   moment.textContent='В записи перейди к '+plFmt(game.seconds)+'.';
+   body.append(moment);
+  }
   body.append(links);
   if(l.description){
    const desc=document.createElement('p');desc.textContent=l.description;body.append(desc);
@@ -18939,7 +18966,7 @@ async function kqWatchLecture(slug){
  }catch(e){
   if(!active())return;
   body.innerHTML='<p>Не удалось открыть занятие.</p><div class="lec-links"><button class="lec-link-btn">Попробовать ещё раз</button></div>';
-  body.querySelector('button').onclick=()=>{dialog.close();kqWatchLecture(key)};
+  body.querySelector('button').onclick=()=>{dialog.close();kqWatchLecture(key,game)};
  }
 }
 
@@ -20933,7 +20960,7 @@ function tgBackHandler(){
     if (field && field.classList.contains('show')){ closePlanField(); return; }
     const reader = document.getElementById('view-magazine-read');
     if (reader && reader.classList.contains('active')){ closeMagazineReader(); return; }
-    if(document.getElementById('view-games')?.classList.contains('active')&&document.getElementById('gg-final-wrap')?.style.display!=='none'){ggBackToList();return;}
+    if(document.getElementById('view-games')?.classList.contains('active')&&document.getElementById('gg-final-wrap')?.style.display!=='none'){ggAfterFinal(false);return;}
     if(document.getElementById('view-cards')?.classList.contains('active')){albumBack();return;}
     if(document.getElementById('view-stream')?.classList.contains('active')){streamBack();return;}
     if(document.getElementById('view-magazine')?.classList.contains('active')){magazineBack();return;}
@@ -52143,7 +52170,12 @@ function ggShow(which){
   /* ⚠️⚠️ ПАРТИЯ — СЛОЙ ПО ВИДИМОЙ ОБЛАСТИ. Признак включает раскладку, при
      которой документ неподвижен, а прокручивается только лента. Ставим ДО
      первой отрисовки экрана, иначе браузер успеет прокрутить страницу */
-  if (which === 'play'){ document.documentElement.setAttribute('data-gg-play',''); ggViewportSync(); }
+  if (which === 'play'){
+    document.getElementById('gg-send').disabled=false;
+    document.getElementById('gg-input').readOnly=false;
+    document.documentElement.setAttribute('data-gg-play','');
+    ggViewportSync();
+  }
   else { document.documentElement.removeAttribute('data-gg-play'); ggViewportRelease(); }
   /* Кнопка «назад» Telegram: в партии ведёт к списку игр, на списке её нет */
   if (typeof syncTgBackButton === 'function') syncTgBackButton('games');
@@ -52351,10 +52383,10 @@ async function ggStart(key){
     if(!ggCurrent(epoch))return;   // то же и на старте: партия пишется на субъекта
     const body = { game_key: key, source: 'app', invitation:gameInviteToken(key) };
     if (telegramId) body.telegram_id = telegramId; else body.guest_key = ggGuestKey();
-    const r = await fetch(API_URL + '/games/session/start', {
+    const r = await ggFetch(API_URL + '/games/session/start', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
-    });
+    }, 20000);
     const d = await r.json().catch(function(){ return {}; });
     if(!ggCurrent(epoch))return;
     if (!r.ok){
@@ -52365,6 +52397,7 @@ async function ggStart(key){
       else showToast(d.detail || 'Не удалось начать партию');
       return;
     }
+    if(!d?.session_id){showToast('Не удалось начать партию');return;}
     const g = ggFind(key) || {};
     ggS = { session_id: d.session_id, game_key: key, title: g.title || '',
             score: d.score, max_turns: d.max_turns, turn_no: 0,
@@ -52602,7 +52635,7 @@ function ggConfused(d){
   if (d.confused_force){
     const session=ggS,epoch=ggViewEpoch;
     setTimeout(function(){
-      if(ggCurrent(epoch)&&ggS===session&&session&&!appBackLayer()&&document.documentElement.hasAttribute('data-gg-play'))ggRules();
+      if(ggCurrent(epoch)&&ggS===session&&session&&!session.finished&&!appBackLayer()&&document.documentElement.hasAttribute('data-gg-play'))ggRules();
     },900);
   }
 }
@@ -52610,6 +52643,23 @@ function ggConfused(d){
 /* ⚠️ ХОД ПРИХОДИТ ОДНИМ ОТВЕТОМ: реплика клиента, дельта шкалы и разбор
    вместе. Поэтому «печатает» гаснет один раз, и всё появляется разом — двух
    моментов появления быть не должно */
+// The last client line remains readable, but the server has already ended this game.
+function ggQueueFinal(result,delay){
+  const session=ggS,epoch=ggViewEpoch;
+  if(!session||session.finished)return;
+  session.finished=true;
+  ggForget();
+  document.getElementById('gg-send').disabled=true;
+  document.getElementById('gg-input').readOnly=true;
+  session.showFinal=()=>{
+    if(!ggCurrent(epoch)||ggS!==session||!session.showFinal)return;
+    session.showFinal=null;
+    if(document.getElementById('gg-m-quit').classList.contains('gg-open'))ggClose('gg-m-quit');
+    ggFinal(result);
+  };
+  setTimeout(session.showFinal,delay);
+}
+
 async function ggSend(){
   return ggSubmitTurn(false);
 }
@@ -52621,7 +52671,7 @@ function ggRetryTurn(){
 }
 
 async function ggSubmitTurn(retry){
-  if (!ggS || ggBusy || ggPendingTurnSession===ggS.session_id) return;
+  if (!ggS || ggS.finished || ggBusy || ggPendingTurnSession===ggS.session_id) return;
   const inp = document.getElementById('gg-input');
   const failed = ggS.failedTurn;
   const text = retry ? failed.text : (inp.value || '').trim();
@@ -52703,14 +52753,14 @@ async function ggSubmitTurn(retry){
        не больше 6, чтобы ожидание не начало раздражать */
     if (d.finished && d.final){
       const readMs = Math.min(6000, Math.max(3400, 1400 + String(d.client || '').length * 35));
-      const finishedSession=ggS.session_id;setTimeout(function(){if(ggCurrent(epoch)&&ggS?.session_id===finishedSession)ggFinal(d.final);},readMs);
+      ggQueueFinal(d.final,readMs);
     } else if (d.turn_no && d.max_turns && d.turn_no >= d.max_turns){
       /* ⚠⚠ ХОДЫ КОНЧИЛИСЬ, А ФИНАЛА НЕТ. [stated] Denis 20.08: «ходы
          засчитались, просто финал не сработал». Не гадаем, почему ответ
          пришёл без финала — СПРАШИВАЕМ СЕРВЕР О ПАРТИИ и показываем то, что
          он о ней думает. Тупик «пятый ход из пяти и ничего не происходит»
          недопустим ни при какой причине */
-      ggRescueFinal();
+      await ggRescueFinal();
     }
   } catch(e){
     if(!current())return;
@@ -52725,7 +52775,7 @@ async function ggSubmitTurn(retry){
     if(epoch===ggViewEpoch){
       ggBusy = false;
       const s = document.getElementById('gg-send');
-      if (s) s.disabled = false;
+      if (s) s.disabled = !!ggS?.finished;
     }
   }
 }
@@ -52759,7 +52809,7 @@ async function ggRecoverTurn(sentText,restoreBubble=false){
     if(!ggCurrent(epoch)||ggS!==session||d?.session_id!==session.session_id)return false;
     if (d.final){
       ggTyping(false);
-      setTimeout(function(){ if(ggCurrent(epoch)&&ggS===session)ggFinal(d.final); }, 1200);
+      ggQueueFinal(d.final,1200);
       return true;
     }
     if(d.status!=='live'||!Array.isArray(d.turns))return false;
@@ -52798,10 +52848,10 @@ async function ggRescueFinal(){
   track('game_final_rescue', String(ggS.game_key || ggS.key || ''));
   const epoch=ggViewEpoch;
   try {
-    const r = await fetch(API_URL + '/games/session/' + encodeURIComponent(ggS.session_id));
+    const r = await ggFetch(API_URL + '/games/session/' + encodeURIComponent(ggS.session_id),{},15000);
     const d = await r.json().catch(function(){ return {}; });
     if(!ggCurrent(epoch))return;
-    if (d && d.final){ setTimeout(function(){ if(ggCurrent(epoch))ggFinal(d.final); }, 1200); return; }
+    if (r.ok && d?.final && d.session_id===ggS.session_id){ggQueueFinal(d.final,1200);return;}
     ggMsg(t('games.no_final') || 'Партия не закрылась — попробуй выйти и сыграть заново.', false);
   } catch (e){
     console.warn('[игры] не смог достать финал:', e && e.message || e);
@@ -52825,7 +52875,7 @@ function ggFinal(f){
     + '<div class="gg-verdict">' + escapeHtml(
         won ? (f.perfect ? (t('games.win_perfect') || 'Безупречно') : (f.win_text || t('games.win') || 'Клиент купил'))
             : (t('games.lost') || 'В этот раз не сложилось')) + '</div>'
-    + '<div><span class="gg-score">' + (f.score || 0) + '</span><span class="gg-score-max">/ 100</span></div>';
+    + '<div><span class="gg-score">' + (Number(f.score) || 0) + '</span><span class="gg-score-max">/ 100</span></div>';
   if (f.comment) h += '<div class="gg-final-sub">' + escapeHtml(f.comment) + '</div>';
   h += '</div>';
 
@@ -52849,11 +52899,11 @@ function ggFinal(f){
   if (f.material && String(f.material.slug || '').trim()){
     const m = f.material;
     h += '<div class="gg-block"><div class="gg-block-h">' + escapeHtml(t('games.material') || 'Разобрать теорию') + '</div>'
-      + '<div class="gg-material" onclick="ggOpenMaterial(' + jsArg(m.slug || '') + ',' + jsArg(m.timecode || '') + ')">'
-      + '<div class="gg-material-thumb">' + (m.timecode?escapeHtml(m.timecode):'<span class="story-play" aria-hidden="true"></span>') + '</div>'
-      + '<div><div class="gg-material-name">' + escapeHtml(m.title || 'Занятие') + '</div>'
-      + '<div class="gg-material-why">' + escapeHtml(t('games.material_why') || 'Ровно про то, где ты просел') + '</div></div>'
-      + '</div></div>';
+      + '<button type="button" class="gg-material" onclick="ggOpenMaterial(' + jsArg(m.slug || '') + ',' + jsArg(m.timecode || '') + ')">'
+      + '<span class="gg-material-thumb">' + (m.timecode?escapeHtml(m.timecode):'<span class="story-play" aria-hidden="true"></span>') + '</span>'
+      + '<span><span class="gg-material-name">' + escapeHtml(m.title || 'Занятие') + '</span>'
+      + '<span class="gg-material-why">' + escapeHtml(won?'Закрепить приём':t('games.material_why') || 'Разобрать приём') + '</span></span>'
+      + '</button></div>';
   }
 
   if (!isMember){
@@ -52862,7 +52912,7 @@ function ggFinal(f){
 
   h += '<div class="gg-btn-row">'
     + '<button class="gg-btn gg-btn-ghost gg-btn-md" onclick="ggAfterFinal()">' + escapeHtml(t('games.to_list') || 'К играм') + '</button>';
-  if (f.next_game){
+  if (f.next_game?.key){
     h += '<button class="gg-btn '+(isMember?'gg-btn-primary':'gg-btn-quiet')+' gg-btn-md" onclick="ggNext(' + jsArg(f.next_game.key) + ')">'
       + escapeHtml(f.next_game.title || 'Дальше') + '</button>';
   } else {
@@ -52902,35 +52952,74 @@ function ggOpenMaterial(slug,timecode){
   if(!slug)return;
   if(typeof openLectureByKey==='function'&&typeof safeContentKey==='function'){
     const seconds=ggTimecodeSeconds(timecode);
+    if(typeof ggS!=='undefined'&&ggS?.finished){
+      const epoch=ggViewEpoch,session=ggS;
+      if(session.starting)return;
+      const current=()=>ggCurrent(epoch)&&ggS===session&&!session.starting;
+      if(isMember&&!tourActive&&window.HTMLDialogElement){
+        const play=lec=>{
+          if(!current())return;
+          const mounted=document.body.classList.contains('player-open');
+          if(seconds!==null)plPendingSeek={slug:lec.slug,sec:seconds};
+          playOneLecture(lec);
+          // Mounting the dock transfers scrolling from the page to the game panel.
+          if(mounted||!matchMedia('(max-width:1023px)').matches)return;
+          // The dock computes its reserved height during its first animation frame.
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{
+            if(!current()||!document.body.classList.contains('player-open'))return;
+            const panel=document.getElementById('view-games');
+            const card=panel.querySelector('#gg-final-wrap .gg-material');
+            if(!card)return;
+            const box=panel.getBoundingClientRect(),lesson=card.getBoundingClientRect();
+            const actions=panel.querySelector('#gg-final-wrap .gg-btn-row').getBoundingClientRect();
+            const shift=Math.min(lesson.top-box.top-18,actions.bottom-box.bottom+18);
+            if(shift>0)panel.scrollTop+=shift;
+          }));
+        };
+        return kqWatchLecture(slug,{current,seconds,play});
+      }
+      return openLectureByKey(safeContentKey(slug),seconds===null?'video':'moment',seconds,current);
+    }
     return openLectureByKey(safeContentKey(slug),seconds===null?'video':'moment',seconds);
   }
   switchView('library');
 }
 
-async function ggAfterFinal(){
-  if (ivAskGameWon){ ivAskGameWon = false; ivAskSoon('game'); }   // v458
-  ggForget();
-  ggS = null;
-  ggShow('list');
-  await ggLoad();          /* уровень и открытые ступени могли измениться */
+function ggAfterFinal(invite=true){
+  if (invite && ivAskGameWon) ivAskSoon('game');
+  ivAskGameWon=false;
+  ggBackToList();
+  return ggLoad(false);
 }
 
-async function ggNext(key){
-  await ggLoad();
-  const g = ggFind(key);
-  ggForget();
-  ggS = null;
-  if (g && !g.locked) ggStart(key); else ggShow('list');
+async function ggNext(key,refresh=true){
+  const epoch=ggViewEpoch,session=ggS;
+  if(!session?.finished||session.starting||!key||!ggCurrent(epoch)||appBackLayer())return;
+  const action=document.querySelector('#gg-final-wrap .gg-btn-row button:last-child');
+  session.starting=true;
+  action.disabled=true;
+  action.setAttribute('aria-busy','true');
+  try{
+    if(refresh){
+      const loaded=await ggLoad(false);
+      if(!ggCurrent(epoch)||session!==ggS||appBackLayer())return;
+      if(!loaded){showToast('Не удалось обновить список игр. Попробуй ещё раз.');return;}
+      const g=ggFind(key);
+      if(!g){showToast('Следующая игра пока недоступна');return;}
+      if(g.locked){ggTap(key);return;}
+    }
+    // Keep the result and retry key until the new session is confirmed.
+    await ggStart(key);
+  }finally{
+    session.starting=false;
+    action.disabled=false;
+    action.removeAttribute('aria-busy');
+  }
 }
 
-function ggRetry(){
-  const key = ggS && ggS.game_key;
-  ggForget();
-  ggS = null;
-  if (key) ggStart(key); else ggShow('list');
-}
+function ggRetry(){return ggNext(ggS?.game_key,false);}
 
-function ggQuitAsk(){ ggPop('gg-m-quit'); }
+function ggQuitAsk(){ if(ggS?.showFinal)ggS.showFinal();else ggPop('gg-m-quit'); }
 function ggHelp(){
   const category=document.documentElement.dataset.gamesCategory;
   const section=category==='quizzes'?'quizzes':category==='ai'?'howto':'categories';

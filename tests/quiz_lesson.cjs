@@ -35,3 +35,21 @@ test('guest retains the existing preview path',async()=>{
  const c=context();c.isMember=false;let key;c.openLectureByKey=k=>key=k;
  await c.kqWatchLecture();assert.equal(key,'first');assert(!c.dialog);
 });
+test('AI game keeps its own session guard and opens the exact audio even at zero',async()=>{
+ const c=context(),played=[];
+ c.kqCurrent=()=>false;
+ c.plHasAudio=l=>l.has_audio;
+ c.allLectures=[{slug:'game',title:'Game',has_audio:true}];
+ await c.kqWatchLecture('game',{seconds:0,current:()=>true,play:l=>played.push(l.slug)});
+ assert.deepEqual(played,['game']);assert.equal(c.dialog.open,false);
+});
+test('leaving a game while audio is loading never starts playback afterwards',async()=>{
+ const c=context();
+ let resolve,here=true,played=0;
+ c.apiRequest=()=>new Promise(r=>resolve=r);
+ c.plHasAudio=l=>l.has_audio;
+ const pending=c.kqWatchLecture('game',{seconds:15,current:()=>here,play:()=>played++});
+ here=false;c.kqLeave();
+ resolve({slug:'game',title:'Game',has_audio:true});await pending;
+ assert.equal(played,0);assert.equal(c.dialog.open,false);
+});

@@ -447,13 +447,14 @@ function kqUpdateProgress(quiz,a){
 // Route through the normal library access gate; no direct media URL or access grant.
 function kqLectureButton(){return kqQuiz?.lecture_slug?'<button class="lec-link-btn" onclick="kqWatchLecture()">Посмотреть занятие</button>':''}
 let kqLectureDialog=null,kqLectureItems=[];
-async function kqWatchLecture(slug){
+async function kqWatchLecture(slug,game=null){
  const key=slug||(kqScreen==='result'&&kqAttempt?.lecture_slug)||kqQuiz?.lecture_slug;
- if(!key||kqBusy)return;
+ if(!key||(game?!game.current():kqBusy))return;
  // Keep the existing guest preview, consent and tour routes.
  if(typeof isMember==='undefined'||!isMember||tourActive||!window.HTMLDialogElement)return openLectureByKey(key);
  const epoch=kqViewEpoch;
- if(!ensureBotAccess(()=>{if(kqCurrent(epoch))kqWatchLecture(key)}))return;
+ const current=game?game.current:()=>kqCurrent(epoch);
+ if(!ensureBotAccess(()=>{if(current())kqWatchLecture(key,game)}))return;
  if(kqLectureDialog?.open)return;
  const dialog=document.createElement('dialog');
  kqLectureDialog=dialog;
@@ -471,15 +472,20 @@ async function kqWatchLecture(slug){
  dialog.onclose=()=>{controller.abort();dialog.remove();if(kqLectureDialog===dialog)kqLectureDialog=null};
  document.body.append(dialog);
  dialog.showModal();
- const active=()=>dialog.open&&dialog===kqLectureDialog&&kqCurrent(epoch);
+ const active=()=>dialog.open&&dialog===kqLectureDialog&&current();
  try{
   let l=allLectures.find(item=>item.slug===key);
-  if(!l||l.recording_access===false||(!l.link&&!l.link_vk)){
+  if(!l||l.recording_access===false||(!l.link&&!l.link_vk&&!(game&&plHasAudio(l)))){
    l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(key),{signal:controller.signal},10000);
   }
   if(!active())return;
   if(!l||l.slug!==key||!l.title)throw Error('missing');
-  if(!isMember||l.recording_access===false){dialog.close();return openLectureByKey(key)}
+  if(!isMember||l.recording_access===false){dialog.close();return game?openLectureByKey(key,'video',null,current):openLectureByKey(key)}
+  if(game && game.seconds!==null && plHasAudio(l)){
+   dialog.close();
+   game.play(l);
+   return;
+  }
   kqLectureItems=[l];
   dialog.querySelector('h2').textContent=l.title;
   body.replaceChildren();
@@ -493,9 +499,14 @@ async function kqWatchLecture(slug){
   }
   if(l.link)lessonAction('Смотреть в ТГ',()=>openLectureLink(0,'tg','quiz-lesson'));
   if(l.link_vk)lessonAction('Смотреть в VK',()=>openLectureLink(0,'vk','quiz-lesson'));
-  if(l.has_audio||l.audio_url)lessonAction('Слушать',()=>playLecture(0,'quiz-lesson'));
+  if(l.has_audio||l.audio_url)lessonAction('Слушать',()=>game?game.play(l):playLecture(0,'quiz-lesson'));
   if(l.key_insights?.length)lessonAction('Главные идеи',()=>openInsightsModal(0,'quiz-lesson'));
   if(!links.childElementCount)throw Error('empty');
+  if(game && game.seconds!==null){
+   const moment=document.createElement('p');
+   moment.textContent='В записи перейди к '+plFmt(game.seconds)+'.';
+   body.append(moment);
+  }
   body.append(links);
   if(l.description){
    const desc=document.createElement('p');desc.textContent=l.description;body.append(desc);
@@ -503,7 +514,7 @@ async function kqWatchLecture(slug){
  }catch(e){
   if(!active())return;
   body.innerHTML='<p>Не удалось открыть занятие.</p><div class="lec-links"><button class="lec-link-btn">Попробовать ещё раз</button></div>';
-  body.querySelector('button').onclick=()=>{dialog.close();kqWatchLecture(key)};
+  body.querySelector('button').onclick=()=>{dialog.close();kqWatchLecture(key,game)};
  }
 }
 
