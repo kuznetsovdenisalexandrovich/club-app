@@ -5,3 +5,51 @@ test('link is authenticated, reused and clipboard never copies public URL',async
 test('failure never substitutes demo link; next explicit tap retries',async()=>{let fails=true;const x=setup(async()=>{if(fails)throw Error('offline');return {url:'https://club.test/?startapp=link_'+'b'.repeat(32)}});assert.equal(await x.c.prepareHomeScreenLink(),'');assert.equal(x.copied.length,0);fails=false;await x.c.prepareHomeScreenLink();assert.equal(x.calls(),2)});
 test('double opening shares a single request',async()=>{let release;const gate=new Promise(r=>release=r);const x=setup(async()=>{await gate;return {url:'https://club.test/?startapp=link_'+'c'.repeat(32)}});const a=x.c.prepareHomeScreenLink(),b=x.c.prepareHomeScreenLink();assert.equal(x.calls(),1);release();assert.equal(await a,await b)});
 test('explicit failed browser login does not fall into guest film or erase retry token',async()=>{let changed=false;const c={URL,Promise,JSON,AbortController,clearTimeout,API_URL:'https://api.test',appStartParam:()=> 'link_'+'d'.repeat(32),currentPlatform:()=>'',location:{href:'https://club.test/?startapp=link_'+'d'.repeat(32)},history:{replaceState:()=>changed=true},fetch:async()=>({ok:false,json:async()=>({detail:'offline'})}),setTimeout:()=>{},funnelSuppressed:false};vm.createContext(c);vm.runInContext(html.slice(html.indexOf('async function webLinkLogin(){'),html.indexOf('async function proceedToWebLogin(')),c);assert.equal(await c.webLinkLogin(),false);assert.equal(c.funnelSuppressed,true);assert.equal(changed,false)});
+
+test('closing and reopening ignores a delayed link and resets the manual copy field',async()=>{
+  const answers=[];
+  const x=setup(()=>new Promise(resolve=>answers.push(resolve)));
+  const old=x.c.prepareHomeScreenLink();
+  x.c.closeAddToHomeScreenPopup();
+  const next=x.c.prepareHomeScreenLink();
+  const link=n=>'https://club.test/?startapp=link_'+n.repeat(32);
+  answers[1]({url:link('b')});
+  await next;
+  answers[0]({url:link('a')});
+  assert.equal(await old,'');
+  x.c.copyAppLink();
+  assert.deepEqual(x.copied,[link('b')+'&install=1']);
+  x.c.navigator.clipboard=null;
+  x.c.copyAppLink();
+  assert.equal(x.nodes['home-copy-help'].hidden,false);
+  x.c.closeAddToHomeScreenPopup();
+  assert.equal(x.nodes['home-copy-help'].hidden,true);
+  assert(!x.nodes['home-screen-link-status'].textContent.includes('link_'));
+});
+test('a late clipboard failure cannot reveal a link after closing',async()=>{
+  const x=setup(()=>({url:'https://club.test/?startapp=link_'+'a'.repeat(32)}));
+  await x.c.prepareHomeScreenLink();
+  let reject;
+  x.c.navigator.clipboard.writeText=()=>new Promise((_,fail)=>reject=fail);
+  x.c.copyAppLink();
+  x.c.closeAddToHomeScreenPopup();
+  reject(Error('permission denied'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(x.nodes['home-copy-help'].hidden,true);
+  assert(!x.nodes['home-screen-link-status'].textContent.includes('link_'));
+});
+test('simultaneous retries handle one failed request without an unhandled rejection',async()=>{
+  const x=setup(async()=>{throw Error('offline')});
+  assert.deepEqual(await Promise.all([x.c.prepareHomeScreenLink(),x.c.prepareHomeScreenLink()]),['','']);
+  assert.equal(x.calls(),1);
+  assert.match(x.nodes['home-screen-link-status'].textContent,/повторить/);
+});
+test('a link arriving after an account switch is discarded',async()=>{
+  const x=setup(()=>({url:'https://club.test/?startapp=link_'+'a'.repeat(32)}));
+  const pending=x.c.prepareHomeScreenLink();
+  x.c.ivIdent=()=>({telegram_id:89});
+  assert.equal(await pending,'');
+  x.c.copyAppLink();
+  assert.deepEqual(x.copied,[]);
+  assert.equal(x.calls(),2);
+});
