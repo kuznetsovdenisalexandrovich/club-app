@@ -248,19 +248,39 @@ function createRFParallelTransport(config){
     const retry=options.rfNoRetry!==true;
     const path=u.pathname+u.search;
     const send=async i=>{if(i===0&&returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));else headers.delete('x-rf-min-timeweb');const r=await timed(endpoints[i]+path,{...options,headers,redirect:'error'},i);remember(r,i);return r;};
-    // The profile/analytics may just have written to Timeweb. Wait for the
-    // billing owner to catch up. Retry only the anonymous readiness check.
+    // Choose the route before the single financial POST. Only probe a pinned
+    // alias of the same owner after a transport failure, never on sync lag.
     if(method==='POST' && u.pathname==='/subscription/card-change'){
-      let reason='unreachable';
+      const alias='https://api.youselllikeagod-magazine.ru';
+      const hasAlias=endpoints[0]==='https://selectel-api.youselllikeagod-magazine.ru' &&
+        config.aliases?.includes(alias);
+      const current=()=>{
+        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
+      };
+      const facts=[];
+      let retryAlias=false,reason='unreachable';
       for(const delay of [0,500,1300,2500]){
         if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
-        const ready=await readiness(0);
-        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
-        if(ready && ready.peer_seq>=returnBarrier)return send(0);
-        reason=ready?'sync':'unreachable';
+        current();
+        const alternate=retryAlias;
+        let result;
+        if(alternate){
+          const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+          try{result=await probeReplicaReadiness(0,controller.signal,alias);}
+          finally{clearTimeout(timer);}
+        }else result=await sharedProbe(0);
+        current();
+        if(result.node && result.node.peer_seq>=returnBarrier){
+          if(!alternate)return send(0);
+          if(returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));
+          else headers.delete('x-rf-min-timeweb');
+          return timed(alias+path,{...options,headers,redirect:'error',rfCardAlias:true},0);
+        }
+        reason=result.node?'sync':'unreachable';
+        facts.push((alternate?'alias':'primary')+'.'+(result.node?'lag':result.phase)+(result.http?'_'+result.http:''));
+        retryAlias=hasAlias && !alternate && ['readiness_network','readiness_timeout'].includes(result.phase);
       }
-      throw Object.assign(new Error('Card change was not submitted'),{cardNotSent:reason});
+      throw Object.assign(new Error('Card change was not submitted'),{cardNotSent:reason,cardProbes:facts.join(',')});
     }
     // Assistant and public quiz sessions are not installed on the pinned reserve runtime.
     // Keep the ordinary route unchanged; never replay their writes on that node.

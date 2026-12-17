@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v941 -->
+<!-- FILE_VERSION: index-v942 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v941';
+window.CLUB_BUILD_ID = 'app-v942';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -19781,6 +19781,11 @@ function clubPassUse(id){
       let owned = false;
       try {
         owned = typeof input === 'string' && [API_PROD,API_STANDBY,'https://selectel-api.youselllikeagod-magazine.ru','https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net'].some(base=>new URL(input,location.href).origin === new URL(base).origin);
+        // Only the card transport can select this pre-verified Selectel route.
+        if(init?.rfCardAlias===true && init.method?.toUpperCase()==='POST' && typeof input==='string'){
+          const cardUrl=new URL(input);
+          owned=cardUrl.origin==='https://api.youselllikeagod-magazine.ru' && cardUrl.pathname==='/subscription/card-change';
+        }
         // Keep readiness anonymous. The extra Timeweb domain may receive
         // credentials only for the verified, read-only bootstrap path.
         if(typeof input==='string' && input.startsWith('https://reserve-api.youselllikeagod-magazine.ru/')){
@@ -19808,6 +19813,7 @@ function clubPassUse(id){
         }
       } catch(e){if(init && init.signal && init.signal.aborted)throw e;}
       if(init && init.signal && init.signal.aborted)throw new DOMException('Aborted','AbortError');
+      if(init?.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
       const response = await origFetch(input, init);
       if (owned && response.status === 403){
         const body = await response.clone().json().catch(()=>null);
@@ -20091,19 +20097,39 @@ function createRFParallelTransport(config){
     const retry=options.rfNoRetry!==true;
     const path=u.pathname+u.search;
     const send=async i=>{if(i===0&&returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));else headers.delete('x-rf-min-timeweb');const r=await timed(endpoints[i]+path,{...options,headers,redirect:'error'},i);remember(r,i);return r;};
-    // The profile/analytics may just have written to Timeweb. Wait for the
-    // billing owner to catch up. Retry only the anonymous readiness check.
+    // Choose the route before the single financial POST. Only probe a pinned
+    // alias of the same owner after a transport failure, never on sync lag.
     if(method==='POST' && u.pathname==='/subscription/card-change'){
-      let reason='unreachable';
+      const alias='https://api.youselllikeagod-magazine.ru';
+      const hasAlias=endpoints[0]==='https://selectel-api.youselllikeagod-magazine.ru' &&
+        config.aliases?.includes(alias);
+      const current=()=>{
+        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
+      };
+      const facts=[];
+      let retryAlias=false,reason='unreachable';
       for(const delay of [0,500,1300,2500]){
         if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
-        const ready=await readiness(0);
-        if(options.signal?.aborted || options.rfCardCurrent?.()===false)throw new DOMException('Aborted','AbortError');
-        if(ready && ready.peer_seq>=returnBarrier)return send(0);
-        reason=ready?'sync':'unreachable';
+        current();
+        const alternate=retryAlias;
+        let result;
+        if(alternate){
+          const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+          try{result=await probeReplicaReadiness(0,controller.signal,alias);}
+          finally{clearTimeout(timer);}
+        }else result=await sharedProbe(0);
+        current();
+        if(result.node && result.node.peer_seq>=returnBarrier){
+          if(!alternate)return send(0);
+          if(returnBarrier)headers.set('x-rf-min-timeweb',String(returnBarrier));
+          else headers.delete('x-rf-min-timeweb');
+          return timed(alias+path,{...options,headers,redirect:'error',rfCardAlias:true},0);
+        }
+        reason=result.node?'sync':'unreachable';
+        facts.push((alternate?'alias':'primary')+'.'+(result.node?'lag':result.phase)+(result.http?'_'+result.http:''));
+        retryAlias=hasAlias && !alternate && ['readiness_network','readiness_timeout'].includes(result.phase);
       }
-      throw Object.assign(new Error('Card change was not submitted'),{cardNotSent:reason});
+      throw Object.assign(new Error('Card change was not submitted'),{cardNotSent:reason,cardProbes:facts.join(',')});
     }
     // Assistant and public quiz sessions are not installed on the pinned reserve runtime.
     // Keep the ordinary route unchanged; never replay their writes on that node.
@@ -23507,7 +23533,7 @@ async function startCardChange(owner,promo){
         financeProfile?.id===owner && financeProfile.member && !financeProfile.paused &&
         (promo ? isCardMonthOffer(cardChangeOffer) : !cardChangeOffer),
       body: JSON.stringify({ telegram_id: telegramId, reason: chargeFailInfo.group || '', expected_offer: promo ? 'card30' : '' })
-    }, 30000);
+    }, 50000);
     if(String(telegramId)!==owner||attempt!==cardChangeSerial)return;
     chargeFailInfo.changing = true;
     if(promo){
@@ -23533,10 +23559,14 @@ async function startCardChange(owner,promo){
     const failure=blocked?(e.cardNotSent||'sync'):(e?.status?'http_'+e.status:'unknown');
     if(typeof window!=='undefined' && typeof window.__reportError==='function'){
       window.__reportError('Смена карты не подтверждена',
-        'plan='+(promo?'card30':'monthly')+'; phase='+(blocked?'before_change':'request')+'; reason='+failure,'card_change');
+        'plan='+(promo?'card30':'monthly')+'; phase='+(blocked?'before_change':'request')+'; reason='+failure+(e.cardProbes?'; probes='+e.cardProbes:''),'card_change');
     }
     if(blocked){
-      showCardMessage('Смена карты не началась. Можно попробовать ещё раз.');
+      const networkBlocked=failure==='unreachable' && e.cardProbes?.split(',').every(
+        probe=>/^(primary|alias)\.readiness_(network|timeout)$/.test(probe));
+      showCardMessage(networkBlocked
+        ? 'Смена карты не началась. Переключись между Wi-Fi и мобильной сетью и попробуй ещё раз.'
+        : 'Смена карты не началась. Можно попробовать ещё раз.');
       const retry=body.querySelector('button');
       retry.textContent=promo?'Повторить за 1 ₽':'Попробовать ещё раз';
       retry.onclick=()=>startCardChange(owner,promo);
