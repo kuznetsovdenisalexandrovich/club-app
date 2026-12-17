@@ -6,7 +6,22 @@ window.QuizRecommendations=(function(){
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const owner=()=>isMember&&telegramId?'member:'+telegramId:'';
   const api=(path,body)=>apiRequest(API_URL+'/learning'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{},15000);
-  function qrDispose(){generation++;if(player){player.destroy();player=null;}if(audio){audio.destroy();audio=null;}owned=null;}
+  function qrDispose(retrying=false){
+    const previous=owned;
+    owned=null;
+    const ticket=++generation;
+    if(player){player.destroy();player=null;}
+    if(audio){audio.destroy();audio=null;}
+    if(!retrying&&previous?.context==='resume'){
+      document.querySelector('#quiz-overlay .quiz-close')?.setAttribute('aria-label','Закрыть тест');
+      // Opening the overlay hides the level panel. Wait for navigation to restore its height.
+      const origin=previous.origin;
+      if(origin?.view)requestAnimationFrame(()=>{
+        if(ticket!==generation||!origin.view.classList.contains('active')||window.appBackLayer?.())return;
+        if(origin.focus?.isConnected&&origin.focus!==document.body)origin.focus.focus({preventScroll:true});
+        window.scrollTo({top:origin.y,behavior:'instant'});
+      });
+    }}
   function qrReset(){qrDispose();bypass=false;prepared=null;}
   async function qrLoadPersonal(){
     const who=owner();if(!who){personal=[];personalOwner='';return;}
@@ -69,11 +84,15 @@ window.QuizRecommendations=(function(){
   async function qrRender(data,context,ticket){
     const l=data.lecture,member=!!isMember;
     window.ClubAppRescue?.target('l_'+safeContentKey(l.slug));
-    document.getElementById('quiz-inner').innerHTML='<div class="learning-result"><p class="learning-kicker">'+esc(QUIZ_RESULTS[data.code]?.god||'По твоему вопросу')+' · следующий шаг</p><h2>'+esc(l.title)+'</h2><p>'+esc(data.reason)+'</p><div id="learning-slot"></div><p id="learning-note" role="status"></p>'+(member?'':'<button class="learning-primary" data-learning="join">'+(data.video_ready?'Смотреть полное видео':'Получить полный доступ')+'</button><button class="learning-quiet" data-learning="more">Хочу ещё контента</button>')+'<button class="learning-quiet" data-learning="result">← К теневой стороне</button></div>';
+    const resume=context==='resume';
+    const intro=resume?'':'<p class="learning-kicker">'+esc(QUIZ_RESULTS[data.code]?.god||'По твоему вопросу')+' · следующий шаг</p>';
+    const reason=resume?'':'<p>'+esc(data.reason)+'</p>';
+    const back=resume?'':'<button class="learning-quiet" data-learning="result">← К теневой стороне</button>';
+    document.getElementById('quiz-inner').innerHTML='<div class="learning-result'+(resume?' learning-resume':'')+'">'+intro+'<h2>'+esc(l.title)+'</h2>'+reason+'<div id="learning-slot"></div><p id="learning-note" role="status">Загружаем занятие…</p>'+(member?'':'<button class="learning-primary" data-learning="join">'+(data.video_ready?'Смотреть полное видео':'Получить полный доступ')+'</button><button class="learning-quiet" data-learning="more">Хочу ещё контента</button>')+back+'</div>';
     if(!member&&window.GuestExperiment?.branch()==='A')GuestExperiment.signal('access_shown');
     if(data.video_ready){
       try{const [manifest]=await Promise.all([api('/media/'+encodeURIComponent(l.slug)),filmEngineReady()]);if(ticket!==generation)return;
-        player=new ClubFilmPlayer(document.getElementById('learning-slot'),{position:window.ClubMaterialHistory?.get('learning',l.slug)?.position||0,sources:manifest.sources,expiresIn:manifest.expires_in,text:k=>k==='film.start'?'Смотреть фрагмент':t(k),refreshSources:()=>api('/media/'+encodeURIComponent(l.slug)),onEvent:e=>{if(window.GuestExperiment?.branch()==='A'){if(e.method==='play')GuestExperiment.signal('started');if(e.method==='stop')GuestExperiment.signal('completed');}window.ClubMaterialHistory?.media('learning',l.slug,l.title,{...e,method:e.method==='stop'?'pause':e.method});if(e.method==='stop')qrEnded(data,context);},onFault:code=>{if(code==='film_unavailable')window.ClubAppRescue?.fail('content_error');},onDiagnostic:filmDiagnostics('bonus')});
+        player=new ClubFilmPlayer(document.getElementById('learning-slot'),{position:window.ClubMaterialHistory?.get('learning',l.slug)?.position||0,sources:manifest.sources,expiresIn:manifest.expires_in,text:k=>k==='film.start'?'Смотреть фрагмент':t(k),refreshSources:()=>api('/media/'+encodeURIComponent(l.slug)),onEvent:e=>{if(ticket!==generation)return;if(window.GuestExperiment?.branch()==='A'){if(e.method==='play')GuestExperiment.signal('started');if(e.method==='stop')GuestExperiment.signal('completed');}window.ClubMaterialHistory?.media('learning',l.slug,l.title,e);if(e.method==='stop')qrEnded(data,context);},onFault:code=>{if(ticket===generation&&code==='film_unavailable')window.ClubAppRescue?.fail('content_error');},onDiagnostic:filmDiagnostics('bonus')});
         qrNote('Фрагмент занятия · около 10 минут');return;
       }catch(e){if(ticket!==generation)return;}
     }
@@ -87,10 +106,13 @@ window.QuizRecommendations=(function(){
       const slot=document.getElementById('learning-slot');slot.innerHTML='';
       audio=new ClubLessonAudio(slot,{url:full?manifest.url:manifest.sources[0].url,lecture:l,
         onPlaying:()=>{if(typeof rememberLastLecture==='function')rememberLastLecture(l,'audio');if(window.GuestExperiment?.branch()==='A')GuestExperiment.signal('started');},
-        onEnded:()=>{if(window.GuestExperiment?.branch()==='A')GuestExperiment.signal('completed');qrEnded(data,context);},
+        onEnded:()=>{if(ticket!==generation)return;if(window.GuestExperiment?.branch()==='A')GuestExperiment.signal('completed');qrEnded(data,context);},
         onError:()=>{if(ticket!==generation)return;window.ClubAppRescue?.fail('content_error');qrNote('Не удалось загрузить аудио. Нажми «Воспроизвести», чтобы повторить.');}});
       qrNote(full?'Полная аудиоверсия. Видео этого занятия пока открывается на внешней площадке.':'Короткая аудиоверсия · около 10 минут. Видео готовится.');
-    }catch(e){if(ticket!==generation)return;document.getElementById('learning-slot').innerHTML='<button class="learning-primary" data-learning="retry">Повторить загрузку</button>';qrNote('Сейчас не удалось открыть занятие.');window.ClubAppRescue?.fail('content_error');}
+    }catch(e){if(ticket!==generation)return;document.getElementById('learning-slot').innerHTML='<button class="learning-primary" data-learning="retry">Повторить загрузку</button>';
+      qrNote('Сейчас не удалось открыть занятие.');
+      // A retry is still available in the resumed lesson. Keep it reachable.
+      if(context!=='resume'||owned?.retried)window.ClubAppRescue?.fail('content_error');}
   }
   function qrEnded(data,context){
     const member=!!isMember;
@@ -101,17 +123,30 @@ window.QuizRecommendations=(function(){
       return;
     }
     if(player){player.destroy();player=null;}if(audio){audio.destroy();audio=null;}
-    document.getElementById('quiz-inner').innerHTML='<div class="learning-result"><h2>'+(member?'Продолжим по твоей задаче?':'Продолжение — в клубе')+'</h2><p>'+(member?'Полное занятие и другие рекомендации доступны на твоей карте.':'Полные занятия, практика и личные разборы твоих ситуаций с Денисом.')+'</p><button class="learning-primary" data-learning="'+(member?'map':'join')+'">'+(member?'Открыть мою карту':'Посмотреть условия клуба')+'</button><button class="learning-quiet" data-learning="'+(member?'result':'more')+'">'+(member?'← К теневой стороне':'Хочу ещё контента')+'</button></div>';
+    const resume=context==='resume';
+    document.getElementById('quiz-overlay').scrollTop=0;
+    document.getElementById('quiz-inner').innerHTML='<div class="learning-result'+(resume?' learning-resume':'')+'"><h2>Продолжим по твоей задаче?</h2><p>Полное занятие и другие рекомендации доступны на твоей карте.</p><button class="learning-primary" data-learning="map">Открыть мою карту</button>'+(resume?'':'<button class="learning-quiet" data-learning="result">← К теневой стороне</button>')+'</div>';
   }
-  async function qrResume(slug){
-    qrDispose();const ticket=generation;
+  async function qrResume(slug,current=()=>true){
+    const ticket=generation,who=owner();
     const l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(slug),{},8000);
-    if(ticket!==generation)return;
-    const data={lecture:l,reason:'Продолжи с того места, где остановился',video_ready:true,code:''};
-    owned={data,context:'resume'};document.getElementById('quiz-overlay').classList.add('open');
-    await qrRender(data,'resume',ticket);
+    if(ticket!==generation||!current()||owner()!==who||window.appBackLayer?.())return;
+    if(!l?.title||l.slug!==slug)throw new Error('incomplete_resume_lecture');
+    qrReset();
+    const data={lecture:l,video_ready:true,code:''};
+    const origin={view:document.querySelector('.view.active'),focus:document.activeElement,y:window.scrollY};
+    owned={data,context:'resume',origin};
+    const overlay=document.getElementById('quiz-overlay');
+    qzSetLook(null);
+    overlay.querySelector('.quiz-close')?.setAttribute('aria-label','Закрыть занятие');
+    overlay.classList.add('open');
+    overlay.scrollTop=0;
+    await qrRender(data,'resume',generation);
   }
-  function qrOriginal(){const resume=owned?.context==='resume';qrDispose();if(resume){closeQuiz();switchView('library');return;}bypass=true;openQuizShadow();}
+  function qrOriginal(){
+    if(owned?.context==='resume'){closeQuiz();return;}
+    qrDispose();bypass=true;openQuizShadow();
+  }
   document.addEventListener('click',async e=>{
     const button=e.target.closest('[data-learning]');if(!button)return;
     const action=button.dataset.learning;
@@ -121,8 +156,20 @@ window.QuizRecommendations=(function(){
       return qrPrepare(quizResult,quizEntryContext);
     }
     if(action==='result')return qrOriginal();
-    if(action==='retry'&&owned?.data){const data=owned.data,ctx=owned.context;qrDispose();owned={code:data.code,context:ctx,data};return qrRender(data,ctx,generation);}
-    if(action==='map'){closeQuiz();await qrLoadPersonal();renderPersonalPlanBody();return openPersonalPlan();}
+    if(action==='retry'&&owned?.data){
+      const previous=owned;
+      qrDispose(true);
+      owned={...previous,retried:true};
+      return qrRender(owned.data,owned.context,generation);
+    }
+    if(action==='map'){
+      closeQuiz();
+      openPersonalPlan();
+      const ticket=generation,who=owner();
+      await qrLoadPersonal();
+      if(ticket===generation&&owner()===who&&document.getElementById('view-library')?.classList.contains('active'))renderPersonalPlanBody();
+      return;
+    }
     if(action==='join')return openQuizFullAccess();
     if(action==='more'){if(window.GuestExperiment?.active())return GuestExperiment.next();closeQuiz();switchView('library');}
   });

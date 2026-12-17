@@ -40,3 +40,71 @@ test('incomplete offer before the shadow card mounts is never cached, and retry 
   assert.equal(reads,3);
   assert.equal(e.players.length,0);
 });
+
+function resumeEnv(request){
+ const e=env(true,request|| (async url=>url.endsWith('/lectures/lesson')?{slug:'lesson',title:'Занятие'}:{sources:[{url:'https://media.invalid/short.mp4'}]}));
+ const events=[];
+ let opened=false,look,closed=0;
+ const overlay=e.c.document.getElementById('quiz-overlay');
+ overlay.querySelector=()=>null;
+ overlay.classList={add(){opened=true}};
+ e.c.document.querySelector=()=>null;
+ e.c.closeQuiz=()=>{closed++;opened=false;e.q.dispose()};
+ e.c.qzSetLook=v=>{look=v};
+ e.c.switchView=()=>assert.fail('Unexpected tab switch');
+ e.c.ClubMaterialHistory={get:()=>({position:37}),media:(kind,id,title,event)=>events.push({kind,id,event})};
+ return {...e,events,state:()=>({opened,look,closed})};
+}
+test('history resumes the selected fragment and Back only closes its overlay',async()=>{
+ const e=resumeEnv();
+ await e.q.resume('lesson');
+ assert.deepEqual(e.state(),{opened:true,look:null,closed:0});
+ assert.equal(e.players[0].options.position,37);
+ assert.doesNotMatch(e.hosts['quiz-inner'].innerHTML,/теневой стороне|По твоему вопросу/);
+ e.q.back();
+ assert.deepEqual(e.state(),{opened:false,look:null,closed:1});
+ assert.ok(e.players[0].destroyed);
+ e.players[0].options.onEvent({method:'stop',time:60,duration:60});
+ assert.deepEqual(e.events,[]);
+});
+test('history ignores late responses after another action, login or modal',async()=>{
+ for(const exit of ['leave','owner','layer','quiz']){
+  let done,current=true;
+  const e=resumeEnv(()=>new Promise(r=>done=r));
+  const pending=e.q.resume('lesson',()=>current);
+  if(exit==='leave')current=false;
+  if(exit==='owner')e.c.telegramId=99;
+  if(exit==='layer')e.c.appBackLayer=()=>({el:{}});
+  if(exit==='quiz')e.q.reset();
+  done({slug:'lesson',title:'Занятие'});await pending;
+  assert.equal(e.state().opened,false,exit);assert.equal(e.calls.length,1,exit);
+ }
+});
+test('history rejects an incomplete or different lesson before creating a player',async()=>{
+ for(const data of [null,{}, {slug:'other',title:'Другое занятие'}]){
+  const e=resumeEnv(async()=>data);
+  await assert.rejects(e.q.resume('lesson'),/incomplete_resume_lecture/);
+  assert.equal(e.state().opened,false);
+ }
+});
+test('finished fragment leaves history as completed and does not invent a quiz return',async()=>{
+ const e=resumeEnv();await e.q.resume('lesson');
+ e.players[0].options.onEvent({method:'stop',time:60,duration:60});
+ assert.equal(e.events[0].event.method,'stop');assert.equal(e.events[0].kind,'learning');
+ assert.match(e.hosts['quiz-inner'].innerHTML,/data-learning="map"/);
+ assert.doesNotMatch(e.hosts['quiz-inner'].innerHTML,/теневой стороне/);
+});
+test('recoverable history failure leaves the retry reachable',async()=>{
+ let failed=true;
+ const e=resumeEnv(async url=>{
+  if(url.endsWith('/lectures/lesson'))return {slug:'lesson',title:'Занятие'};
+  if(failed)throw Error('offline');
+  return {sources:[{url:'https://media.invalid/short.mp4'}]};
+ });
+ let rescues=0;e.c.ClubAppRescue={target(){},fail(){rescues++}};
+ await e.q.resume('lesson');
+ assert.match(e.hosts['learning-slot'].innerHTML,/data-learning="retry"/);
+ assert.equal(rescues,0);failed=false;
+ await e.listeners.click({target:{closest:()=>({dataset:{learning:'retry'}})}});
+ assert.equal(e.players.length,1);e.q.back();assert.equal(e.state().closed,1);
+});

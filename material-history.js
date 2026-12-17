@@ -114,11 +114,11 @@
   const id=serial;
   const current=()=>serial===id&&identity()===request.owner;
   root.hideOnbHelp?.();
-  if(item.kind==='magazine'||(item.kind==='game'&&!row)){
+  if(item.kind==='magazine'||item.kind==='learning'||(item.kind==='game'&&!row)){
    request.row=row;
    request.timer=setTimeout(()=>{
     if(!current()||opening!==request)return;
-    const message=item.kind==='game'?'Открываю игру…':'Открываю выпуск…';
+    const message=item.kind==='game'?'Открываю игру…':item.kind==='learning'?'Открываю видео…':'Открываю выпуск…';
     if(row){
      request.caption=row.textContent;
      row.textContent=message+' · '+item.title;
@@ -154,7 +154,7 @@
    else if(x.kind==='game'){
     if(x.platform)return false;
     await ggContinueHistory(x,current);
-   }else if(x.kind==='learning'){await QuizRecommendations.resume(x.id);}
+   }else if(x.kind==='learning'){await QuizRecommendations.resume(x.id,current);}
    return true;
   }catch(e){
    if(current())showToast(item.kind==='game'?'Не удалось открыть партию. Попробуй ещё раз.':'Не удалось открыть материал. Попробуй ещё раз.');
@@ -162,7 +162,7 @@
   }
   finally{
    if(opening===request){
-    if(item.kind==='game'||item.kind==='magazine')cancelPending();
+    if(item.kind==='game'||item.kind==='magazine'||item.kind==='learning')cancelPending();
     else opening=null;
    }
   }

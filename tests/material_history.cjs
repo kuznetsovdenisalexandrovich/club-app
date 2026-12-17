@@ -155,3 +155,16 @@ test('magazine Back restores the library position only for the same account',()=
   assert.equal(ctx.magazineReturn,null);
  }
 });
+
+test('continuing a video passes the history guard and ignores repeat taps',async()=>{
+ const {h,c}=env();
+ let current,release,opens=0;
+ c.QuizRecommendations={resume:(slug,guard)=>{
+  assert.equal(slug,'lesson');opens++;current=guard;
+  return new Promise(resolve=>{release=resolve});
+ }};
+ h.remember('learning','lesson','Видео',{position:20});
+ const first=h.open();
+ await h.open();assert.equal(opens,1);assert.equal(current(),true);
+ h.cancelPending();assert.equal(current(),false);release();await first;
+});
