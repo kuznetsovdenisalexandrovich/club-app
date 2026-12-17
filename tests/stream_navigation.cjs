@@ -5,7 +5,7 @@ const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'
 function app(){
   const nodes={'streams-row':{scrollLeft:72,querySelectorAll:()=>[]},'view-stream':{classList:{contains:()=>true}}};
   const calls=[];
-  const c={telegramId:7,calls,appBackLayer:()=>null,
+  const c={telegramId:7,calls,nbPtsReturn:null,appBackLayer:()=>null,
     document:{documentElement:{hasAttribute:()=>false},getElementById:id=>nodes[id]},
     window:{scrollTo:opts=>calls.push(opts.top)},switchView:view=>calls.push(view)};
   vm.createContext(c);
