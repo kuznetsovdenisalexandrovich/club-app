@@ -135,7 +135,7 @@ test('a failed ticket can be retried without an extra shelf request',async()=>{
  assert.deepEqual(calls,[{external:'https://example.test/retry'}]);
 });
 
-test('magazine Back restores the library position only for the same account',()=>{
+test('magazine Back restores the home or library position only for the same account',()=>{
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const remember=html.slice(html.indexOf("  if(name==='magazine' && !document.getElementById('view-magazine')"),html.indexOf("  if(name==='deck-rules')deckFromCards="));
  const back=html.slice(html.indexOf('var magazineReturn = null;'),html.indexOf('function openMagazine(){'));
@@ -143,14 +143,14 @@ test('magazine Back restores the library position only for the same account',()=
   const log=[],row={scrollLeft:124};
   const ctx=vm.createContext({
    name:'magazine',telegramId:77,window:{scrollY:310,scrollTo:opts=>log.push(opts.top)},
-   document:{getElementById:id=>id==='streams-row'?row:{classList:{contains:()=>origin!=='portal'&&id==='view-library'}}},
+   document:{querySelector:()=>({focus:()=>log.push('focus')}),getElementById:id=>id==='streams-row'?row:{classList:{contains:()=>id===(origin==='portal'?'view-portal':'view-library')}}},
    switchView:name=>log.push(name)
   });
   vm.runInContext(back+remember,ctx);
   row.scrollLeft=0;
   if(origin==='changed')ctx.telegramId=88;
   ctx.magazineBack();
-  assert.deepEqual(log,origin==='library'?['library',310]:['portal']);
+  assert.deepEqual(log,origin==='library'?['library',310]:origin==='portal'?['portal',310,'focus']:['portal']);
   assert.equal(row.scrollLeft,origin==='library'?124:0);
   assert.equal(ctx.magazineReturn,null);
  }
