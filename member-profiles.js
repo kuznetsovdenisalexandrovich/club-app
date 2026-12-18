@@ -253,7 +253,117 @@ function field(label,id,value,max,type='text'){return '<label class="mp-field" f
 function edit(){if(!state)return;resetCoverDraft();if(state.profile_deleted){open('<h2>Профиль удалён</h2><p class="mp-muted">Для восстановления обратись в поддержку.</p><div class="mp-actions"><button data-mp="close">Закрыть</button></div>');return;}crop=null;avatarDraft=null;photoSequence++;photoLoading=false;const p=state;open('<div class="mp-editor-head"><div><span class="mp-eyebrow">Участникам клуба</span><h2>Мой профиль</h2></div><button class="mp-save" type="button" data-mp="save">Сохранить</button><button class="mp-editor-close ui-close-control" type="button" data-mp="close" aria-label="Закрыть редактор"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div class="mp-photo-row">'+zoomPhoto(p)+'<div><button class="mp-button" type="button" data-mp="choose-photo">Изменить фото</button><button class="mp-photo-remove" type="button" data-mp="remove-avatar" '+(!p.avatar?'disabled':'')+'>Убрать</button><p class="mp-muted">JPG, PNG или WebP · до 12 МБ</p></div><input id="mp-avatar-file" type="file" accept="image/jpeg,image/png,image/webp" hidden></div><div id="mp-crop-wrap" hidden></div>'+coverEditor(p)+'<div class="mp-editor-fields">'+field('Имя в клубе','mp-name',p.display_name,80)+'<label class="mp-field" for="mp-bio">О себе<textarea id="mp-bio" aria-describedby="mp-link-note" maxlength="500" placeholder="Чем занимаешься и что тебе интересно">'+esc(p.bio)+'</textarea></label><p class="mp-field-help" id="mp-link-note" role="status" hidden></p>'+field('Профессия','mp-profession',p.profession||'',100)+field('Специализация','mp-tags',(p.tags||[]).join(', '),270)+'<p class="mp-field-help">До 8 тегов через запятую. Например: психолог, коуч, продюсер.</p>'+field('Сайт','mp-website',p.website,500,'url')+'<p class="mp-field-help">Сайт виден в карточке только с '+premiumLink('премиумом')+'.</p>'+(p.premium_active?'<label class="mp-field">Оформление<select id="mp-theme">'+[['graphite','Графит'],['lavender','Лаванда'],['sand','Песок']].map(([v,t])=>'<option value="'+v+'" '+(p.theme===v?'selected':'')+'>'+t+'</option>').join('')+'</select></label>':'')+'</div><div class="mp-choices" role="group" aria-label="Видимость и связь"><label class="mp-field mp-visibility"><input id="mp-directory" type="checkbox" '+(p.directory||p.specialist?'checked':'')+'><span>Показывать в поиске участников<small>Так одноклубники смогут тебя найти</small></span></label><label class="mp-field mp-visibility"><input id="mp-contact" type="checkbox" '+(p.allow_contact?'checked':'')+'><span>Разрешить участникам связываться со мной<small>В профиле появится кнопка «Связаться»</small></span></label></div><p class="mp-privacy">Имя, фото'+(p.premium_active?', обложка':'')+' и описание видны участникам клуба. Когда подписка заканчивается, профиль скрывается до возвращения.</p><div class="mp-actions mp-editor-actions"><button class="mp-save" type="button" data-mp="save">Сохранить профиль</button>'+(p.premium_active?'<button type="button" data-mp="project-edit">Мой проект</button>':'')+'</div>');watchProfileLinks(document.getElementById('mp-bio'),document.getElementById('mp-website'),document.getElementById('mp-link-note'));}
 function draft(){return {revision:state.revision,...(Object.prototype.hasOwnProperty.call(state,'profession')?{profession:document.getElementById('mp-profession').value,specialist:false}:{}),display_name:document.getElementById('mp-name').value,bio:document.getElementById('mp-bio').value,tags:document.getElementById('mp-tags').value.split(',').map(s=>s.trim()).filter(Boolean),directory:document.getElementById('mp-directory').checked,website:document.getElementById('mp-website').value,allow_contact:document.getElementById('mp-contact').checked,theme:state.premium_active?document.getElementById('mp-theme').value:'graphite'};}
 async function mutate(action,closeAfter=false){let success=false;if(busy)return;busy=true;const controls=[...overlay().querySelectorAll('button,input,textarea,select')].map(e=>[e,e.disabled]);controls.forEach(([e])=>e.disabled=true);try{await action();ownCard();success=true;}catch(e){status(e.message||'Не удалось сохранить. Попробуй ещё раз.');document.getElementById('mp-status')?.scrollIntoView({block:'nearest'});}finally{busy=false;controls.forEach(([e,disabled])=>{if(e.isConnected)e.disabled=disabled;});if(success&&closeAfter){close();window.ClubIntroduction?.profileSaved();}}}
-function projectEdit(){const p=state.project||{};const labels={draft:'Черновик',pending:'На рассмотрении у Дениса',approved:'Одобрено',rejected:'Нужны изменения',hidden:'Скрыто администратором'};open('<h2>Мой проект</h2><p class="mp-muted">Один проект на участника. После одобрения Дениса карточка появится в каталоге клуба. Изменения тоже проходят одобрение; до него остаётся прежняя опубликованная версия.</p><p>'+esc(labels[state.project_status]||'Черновик')+'</p>'+(state.review_note?'<p class="mp-bio">'+esc(state.review_note)+'</p>':'')+field('Название проекта','mp-project-title',p.title,100)+'<label class="mp-field">Чем полезен участникам<textarea id="mp-project-description" maxlength="1200">'+esc(p.description)+'</textarea></label>'+field('Ссылка на проект','mp-project-url',p.url,500,'url')+'<div class="mp-actions"><button data-mp="project-submit">Отправить на одобрение</button><button data-mp="project-hide">Скрыть проект и отозвать заявку</button><button data-mp="edit">Назад в профиль</button></div>');}
+// Keep unfinished project edits only for the lifetime of the parent editor.
+const projectDrafts=new WeakMap();
+let projectFlight=null;
+function projectWithdrawal(profile){
+ const pending=profile.project_status==='pending';
+ return profile.published?(pending?'Скрыть проект и отозвать заявку':'Скрыть проект'):pending?'Отозвать заявку':'';
+}
+function sameSubmission(profile,values){
+ return ['pending','approved'].includes(profile.project_status)&&
+  ['title','description','url'].every(k=>values[k].trim()===(profile.project?.[k]||'').trim());
+}
+function projectEdit(feedback){
+ const trigger=editorReturn.trigger,p=projectDrafts.get(trigger)||state.project||{};
+ const labels={draft:'После одобрения проект появится в каталоге.',pending:'Заявка на рассмотрении у Дениса.',approved:'Проект одобрен.',rejected:'Нужны изменения.',hidden:'Проект скрыт администратором.'};
+ const hint=feedback||labels[state.project_status]||labels.draft;
+ const note=state.published?' До одобрения изменений в каталоге останется прежняя версия.':'';
+ const withdraw=projectWithdrawal(state);
+ open('<h2>Мой проект</h2><button type="button" class="ui-close-control mp-editor-close" data-mp="close" aria-label="Закрыть редактор"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>'+
+  '<p class="mp-muted" id="mp-project-state">'+hint+note+'</p>'+
+  (state.review_note?'<p class="mp-bio">'+esc(state.review_note)+'</p>':'')+
+  '<div class="mp-editor-fields mp-project-fields">'+field('Название проекта','mp-project-title',p.title,100)+
+  '<label class="mp-field">Чем полезен участникам<textarea id="mp-project-description" maxlength="1200">'+esc(p.description)+'</textarea></label>'+
+  field('Ссылка на проект','mp-project-url',p.url,500,'url')+'</div>'+
+  '<div class="mp-actions mp-editor-actions mp-project-actions"><button type="button" data-mp="project-submit" class="mp-save">Отправить на одобрение</button>'+
+  (withdraw?'<button type="button" data-mp="project-hide">'+withdraw+'</button>':'')+
+  '<button type="button" data-mp="edit">Назад в профиль</button></div>');
+ const fields=sheet().querySelector('.mp-project-fields');
+ fields.addEventListener('input',e=>{
+  if(e.target.hasAttribute('aria-invalid')){
+   document.getElementById('mp-project-error')?.remove();
+   e.target.removeAttribute('aria-invalid');
+   e.target.removeAttribute('aria-describedby');
+  }
+  projectDrafts.set(trigger,projectValues());
+  status('');
+  syncProjectActions();
+ });
+ syncProjectActions();
+}
+function projectValues(){
+ return Object.fromEntries(['title','description','url'].map(k=>[k,document.getElementById('mp-project-'+k).value]));
+}
+function syncProjectActions(){
+ const form=sheet().querySelector('.mp-project-fields');
+ if(!form)return;
+ const waiting=!!projectFlight;
+ for(const el of form.querySelectorAll('input,textarea'))el.readOnly=waiting;
+ const submit=sheet().querySelector('[data-mp=project-submit]');
+ submit.disabled=waiting||sameSubmission(state,projectValues());
+ const hide=sheet().querySelector('[data-mp=project-hide]');
+ if(hide)hide.disabled=waiting;
+ if(waiting)status(projectFlight.hide?'Сохраняю изменения…':'Отправляю заявку…');
+}
+function projectError(values){
+ if(!values.title.trim())return ['title','Введи название проекта.'];
+ if(!values.description.trim())return ['description','Опиши, чем проект полезен участникам.'];
+ const url=values.url.trim();
+ if(!/^https?:\/\//i.test(url)||/[\s\\]/.test(url)||!safeLink(url))return ['url','Укажи полную ссылку с https:// или http://'];
+}
+async function changeProject(hide){
+ if(projectFlight||!editorReturn||!state?.premium_active||!document.getElementById('mp-project-title'))return;
+ const values=projectValues();
+ if(hide ? !projectWithdrawal(state) : sameSubmission(state,values))return;
+ status('');
+ document.getElementById('mp-project-error')?.remove();
+ const error=!hide&&projectError(values);
+ if(error){
+  const input=document.getElementById('mp-project-'+error[0]);
+  input.setAttribute('aria-invalid','true');
+  input.focus();
+  input.setAttribute('aria-describedby','mp-project-error');
+  const message=document.createElement('span');
+  message.id='mp-project-error';
+  message.setAttribute('role','alert');
+  message.textContent=error[1];
+  input.after(message);
+  input.scrollIntoView({block:'center'});
+  return;
+ }
+ const owner=state.id,revision=state.revision,trigger=editorReturn.trigger,user=telegramId;
+ const withdrawn=state.published?'Проект скрыт.':'Заявка отозвана.';
+ const current=()=>isMember&&telegramId===user&&state?.id===owner;
+ const visible=()=>current()&&!overlay().hidden&&editorReturn?.trigger===trigger&&document.getElementById('mp-project-title');
+ let confirmed=false;
+ projectFlight={hide};
+ syncProjectActions();
+ try{
+  const result=await api('/me/project',hide?'DELETE':'POST',hide?{revision}:{revision,project:values});
+  if(!current())return;
+  if(!result||result.id!==owner||result.revision!==revision+1||result.project_status!==(hide?'draft':'pending')||
+     (hide?result.published!==false:!result.project))throw Error('Unconfirmed project');
+  if(state.revision>result.revision)return;
+  state=result;
+  if(!hide)projectDrafts.delete(trigger);
+  confirmed=true;
+  ownCard();
+ }catch(e){
+  if(visible()){
+   status(e.status===409?'Профиль изменился. Открой его заново и проверь статус проекта.':
+    e.status===403?'Проверь доступ к премиум-профилю.':
+    e.status===422?'Проверь название, описание и ссылку проекта.':'Не удалось подтвердить изменения. Проверь подключение и статус проекта.');
+   document.getElementById('mp-status').scrollIntoView({block:'nearest'});
+  }
+ }finally{
+  projectFlight=null;
+  if(current()&&!overlay().hidden&&editorReturn){
+   if(confirmed&&document.getElementById('mp-project-title'))projectEdit(hide?withdrawn:'');
+   else syncProjectActions();
+  }
+ }
+}
 function directoryCard(p){return '<article class="mp-person '+theme(p)+'"><div class="mp-head">'+profilePhoto(p)+'<div class="mp-person-heading"><div class="mp-name">'+esc(p.display_name)+'</div>'+(p.profession?'<p class="mp-person-profession">'+esc(p.profession)+'</p>':'')+'</div></div>'+badges(p)+(p.bio?'<p class="mp-person-summary">'+esc(p.bio)+'</p>':'')+'<div class="mp-tags">'+(p.tags||[]).map(t=>'<span class="mp-tag">'+esc(t)+'</span>').join('')+'</div><button class="mp-person-open" type="button" data-mp="person" data-id="'+Number(p.id)+'">Посмотреть профиль'+arrow+'</button><div class="mp-person-links">'+contact(p)+(p.premium_active?link(p.website,'Сайт участника'):'')+'</div></article>';}
 function setupDirectorySheet(){
  sheet().classList.add('mp-directory');
@@ -324,6 +434,7 @@ async function action(name,button){if(busy)return;if(name==='close')return close
   editorReturn={nodes:Array.from(sheet().childNodes),scroll:sheet().scrollTop,trigger:button};
   return projectEdit();
  }
+ if(name==='save'&&projectFlight)return status('Дождись сохранения проекта.');
  if(name==='save'&&(photoLoading||coverLoading)){status(tx('mp.photo_loading'));return;}
  if(name==='save'){
   const bio=document.getElementById('mp-bio'),site=document.getElementById('mp-website');
@@ -332,8 +443,8 @@ async function action(name,button){if(busy)return;if(name==='close')return close
  }
  if(name==='save')return mutate(async()=>{const values=draft();const cover=stagedCover();if(cover!==undefined)values.cover=cover;if(crop)state=await api('/me/avatar','PUT',{revision:state.revision,image:crop.canvas.toDataURL('image/jpeg',.9).split(',')[1]});else if(avatarDraft==='remove')state=await api('/me/avatar','DELETE',{revision:state.revision});crop=null;avatarDraft=null;state=await api('/me','PUT',{...values,revision:state.revision});answered.set(state.id,state.revision);contactPrompt(telegramId,null);if(typeof onbDone==='function')onbDone('profile');},true);
  if(name==='remove-avatar'){crop=null;avatarDraft='remove';photoSequence++;photoLoading=false;document.getElementById('mp-crop-wrap').hidden=true;const file=document.getElementById('mp-avatar-file');if(file)file.value='';const img=sheet().querySelector('.mp-avatar');if(img)(img.closest('[data-mp=zoom]')||img).outerHTML=avatar({...state,avatar:''});status(tx('mp.photo_staged'));return;}
- if(name==='project-submit')return mutate(async()=>{state=await api('/me/project','POST',{revision:state.revision,project:{title:document.getElementById('mp-project-title').value,description:document.getElementById('mp-project-description').value,url:document.getElementById('mp-project-url').value}});status('Проект отправлен Денису на одобрение.');});
- if(name==='project-hide')return mutate(async()=>{state=await api('/me/project','DELETE',{revision:state.revision});status('Проект скрыт, заявка отозвана.');});}
+ if(name==='project-submit'||name==='project-hide')return changeProject(name==='project-hide');
+}
 
 // The two editors may be open simultaneously. Keep crop and request state independent.
 let coverDraft,coverCrop,coverLoading=false,coverSequence=0;
