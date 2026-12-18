@@ -6,7 +6,8 @@ const before=cp.execFileSync('git',['show','HEAD:index.html'],{cwd:repo,encoding
 const names=s=>[...s.replace(/<script id="club-telegram-sdk">[\s\S]*?<\/script>/,'').matchAll(/(?:async\s+)?function\s+(\w+)\s*\(/g)].map(x=>x[1]);
 // v924 retires the meeting-to-library jump and both scroll observers.
 // v930 removes the assistant rating buttons and their handler.
-const retired=new Set(['showMeetingLecture','stopMeetingAlignment','alignMeetingLesson','aiFeedback']);
+// v952 replaces facts with profileActions and moves clamping and encoding into the two image editors.
+const retired=new Set(['showMeetingLecture','stopMeetingAlignment','alignMeetingLesson','aiFeedback','facts','clampCrop','cropData']);
 const oldNames=names(before),currentNames=names(html);
 for(const n of retired)assert(!html.includes(n+'('));
 assert.deepEqual(oldNames.filter(n=>!retired.has(n)&&!currentNames.includes(n)),[]);
