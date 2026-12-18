@@ -41,7 +41,7 @@ test('failed catalog page retries at the same offset and retains prior results',
 });
 function reports(apiRequest){
   const ctx=vm.createContext({API_URL:'http://localhost',telegramId:1,qaVkId:()=>'',qaPlatform:()=> 'web',qaOn:false,
-    qaLinkedItem:null,qaTab:'bug',qaWhoQuery:()=>String(ctx.telegramId),qaShrink:async()=> 'image',
+    qaLinkedItem:null,qaTab:'bug',qaWhoQuery:()=>String(ctx.telegramId),qaShrink:async f=>({data:'image'+f,preview:'local'+f}),
     qaScreen:()=> 'profile',qaAppBuild:()=>'',navigator:{},apiRequest,qaSyncForm(){},qaLog(){},
     qaRender(){},qaClose(){ctx.closed=true},showToast(){},t:x=>x,loadNews(){}});
   vm.runInContext(block(html,'let qaReport=null;', 'let qaAssignedItem')+
@@ -60,7 +60,7 @@ test('report stays pending across reopen and draft clears only on ticket receipt
 });
 test('overlapping selections stay within the four screenshot limit',async()=>{
   let count=0;
-  const c=reports(async()=>({url:'shot-'+ ++count}));
+  const c=reports(async()=>({url:'/media/shot-'+ ++count}));
   const pick=()=>c.qaAddShots({files:[1,2,3],value:'batch'});
   await Promise.all([pick(),pick()]);await pick();
   assert.equal(count,4);assert.equal(c.qaReportForUser().shots.length,4);
@@ -72,4 +72,34 @@ test('late receipt never closes another account’s report',async()=>{
   c.telegramId=2;assert.equal(c.qaDraft(),'');c.qaReportForUser().text='second';
   resolve({ok:true,id:17});await pending;
   assert.equal(c.qaDraft(),'second');assert(!c.closed);
+});
+test('report includes only confirmed, retained URLs after partial screenshot failure',async()=>{
+  const sent=[];
+  const c=reports(async(url,opts)=>{
+    const b=JSON.parse(opts.body);
+    if(url.endsWith('/upload'))return {url:b.data==='image2'?'bad':'/media/'+b.data};
+    sent.push(b);return {ok:true,id:17};
+  });
+  const r=c.qaReportForUser();r.text='описание';
+  await c.qaAddShots({files:[1,2,3],value:'batch'});
+  assert.match(r.note,/№2/);
+  assert.equal(r.shots[1].preview,'local3');
+  c.qaDropShot(0);
+  await c.qaSend();
+  assert.deepEqual(sent[0].shots,['/media/image3']);
+  assert(!JSON.stringify(sent).includes('local3'));
+  assert.equal(r.shots.length,0);
+});
+test('switching accounts discards a late upload and stops the batch',async()=>{
+  let resolve,count=0;
+  const c=reports(()=>{count++;return new Promise(done=>{resolve=done})});
+  const old=c.qaReportForUser();
+  const pending=c.qaAddShots({files:[1,2],value:'batch'});
+  await new Promise(setImmediate);
+  c.telegramId=2;const fresh=c.qaReportForUser();
+  resolve({url:'/media/first'});await pending;
+  assert.equal(count,1);
+  assert.equal(old.shots.length,0);
+  assert.equal(fresh.shots.length,0);
+  assert(!old.uploading);
 });
