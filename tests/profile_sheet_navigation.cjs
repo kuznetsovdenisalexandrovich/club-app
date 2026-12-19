@@ -103,3 +103,68 @@ test('switching accounts discards a late upload and stops the batch',async()=>{
   assert.equal(fresh.shots.length,0);
   assert(!old.uploading);
 });
+
+function pendingDirectory(){
+ const list={children:['first'],insertAdjacentHTML(_,html){this.children.push(html)}};
+ const more={},feedback={},panel={dataset:{offset:'24',query:'дизайн'}},requests=[];
+ const elements={'mp-results':list,'mp-more':more,'mp-status':feedback};
+ const ctx=vm.createContext({
+  document:{getElementById:id=>elements[id]},sheet:()=>panel,overlay:()=>({hidden:false}),
+  sequence:0,directoryPending:null,isMember:true,directoryCard:p=>p.name,
+  api:url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject}))
+ });
+ vm.runInContext(block(mp,'async function directory(', 'function returnToDirectory()'),ctx);
+ return {ctx,list,more,feedback,panel,requests,elements};
+}
+test('opening a profile during pagination keeps the list request and its feedback independent',async()=>{
+ const {ctx,list,more,feedback,requests,panel,elements}=pendingDirectory();
+ const pending=ctx.directory('people',true);
+ ctx.sequence++; // opening the nested profile replaces the visible status
+ elements['mp-status']={textContent:'profile'};
+ await ctx.directory('people',true);
+ assert.equal(requests.length,1);
+ assert.equal(requests[0].url,'/people?offset=24&q='+encodeURIComponent('дизайн'));
+ assert(more.disabled);
+ requests[0].resolve({items:[{name:'second'}],next_offset:48});
+ await pending;
+ assert.deepEqual(list.children,['first','second']);
+ assert.equal(panel.dataset.offset,'48');
+ assert.equal(feedback.textContent,'');
+ assert.equal(elements['mp-status'].textContent,'profile');
+ assert(!more.disabled&&!more.hidden);
+});
+test('a late error stays in the list and can be retried after visiting a profile',async()=>{
+ const {ctx,list,more,feedback,requests,elements}=pendingDirectory();
+ const pending=ctx.directory('people',true);
+ ctx.sequence++;
+ elements['mp-status']={textContent:'profile'};
+ requests[0].reject(Error('offline'));
+ await pending;
+ assert.equal(elements['mp-status'].textContent,'profile');
+ assert.match(feedback.textContent,/Не удалось/);
+ assert.equal(more.textContent,'Повторить');
+ assert(!more.disabled);
+ elements['mp-status']=feedback;
+ const retry=ctx.directory('people',true);
+ assert.equal(requests[0].url,requests[1].url);
+ requests[1].resolve({items:[{name:'second'}],next_offset:null});
+ await retry;
+ assert.equal(feedback.textContent,'');
+ assert.deepEqual(list.children,['first','second']);
+ assert(more.hidden);
+});
+test('a superseded page cannot append to the next search or unlock its button',async()=>{
+ const {ctx,list,more,requests,panel,elements}=pendingDirectory();
+ const old=ctx.directory('people',true);
+ panel.dataset.offset='0';
+ elements['mp-search']={value:'новый запрос'};
+ const next=ctx.directory('people',true);
+ requests[0].resolve({items:[{name:'stale'}],next_offset:48});
+ await old;
+ assert(more.disabled);
+ assert.equal(panel.dataset.offset,'0');
+ requests[1].resolve({items:[{name:'current'}],next_offset:null});
+ await next;
+ assert.deepEqual(list.children,['first','current']);
+ assert(!more.disabled);
+});

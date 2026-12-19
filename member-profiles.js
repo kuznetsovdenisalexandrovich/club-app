@@ -369,50 +369,88 @@ function setupDirectorySheet(){
  sheet().classList.add('mp-directory');
  document.getElementById('mp-more').parentElement.before(document.getElementById('mp-status'));
 }
-async function directory(kind='people',append=false){if(kind==='specialists')kind='people';if(!isMember){openPaywall();return;}const query=append&&sheet().dataset.offset!=='0'?sheet().dataset.query||'':document.getElementById('mp-search')?.value||'';const key=kind+'|'+(append?sheet().dataset.offset:'0')+'|'+query;if(directoryPending?.key===key)return;const n=++sequence;directoryPending={key,n};if(!append){
+async function directory(kind='people',append=false){
+ if(kind==='specialists')kind='people';
+ if(!isMember){openPaywall();return;}
+ const offset=append?sheet().dataset.offset:'0';
+ const query=kind!=='people'||!append?'':offset==='0'?document.getElementById('mp-search')?.value||'':sheet().dataset.query||'';
+ const key=kind+'|'+offset+'|'+query;
+ if(directoryPending?.key===key)return;
+ const n=++sequence;
+ directoryPending={key,n};
+ if(!append){
  const title=kind==='people'?'Участники клуба':kind==='specialists'?'Биржа специалистов':'Проекты участников';
  const close='<button class="ui-close-control" type="button" data-mp="close" aria-label="Закрыть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>';
- open('<h2>'+title+'</h2>'+close+'<p class="mp-directory-intro">'+(kind==='catalog'?'Проекты участников с '+premiumLink('премиумом')+', одобренные Денисом.':'Ищи по имени, описанию или тегам. Здесь только действующие участники, включившие видимость в поиске.')+'</p>'+(kind!=='catalog'?'<div class="mp-search-panel"><label class="mp-search-label" for="mp-search">'+(kind==='specialists'?'Поиск специалиста':'Найти участника')+'</label><div class="mp-search-row"><input id="mp-search" maxlength="80" placeholder="Например, дизайнер"><button class="mp-search-submit" type="button" data-mp="search">Найти</button></div></div>':'')+'<div id="mp-results"></div><div class="mp-actions"><button id="mp-more" data-mp="more" hidden>Показать ещё</button></div>');
+ open('<h2>'+title+'</h2>'+close+'<p class="mp-directory-intro">'+(kind==='catalog'?'Проекты участников с '+premiumLink('премиумом')+', одобренные Денисом.':'В поиске видны участники, которые разрешили себя находить.')+'</p>'+(kind!=='catalog'?'<div class="mp-search-panel"><label class="mp-search-label" for="mp-search">Имя, описание или тег</label><div class="mp-search-row"><input id="mp-search" maxlength="80" placeholder="Дизайнер" enterkeyhint="search"><button class="mp-search-submit" type="button" data-mp="search">Найти</button></div></div>':'')+'<div id="mp-results"></div><div class="mp-actions"><button id="mp-more" data-mp="more" hidden>Показать ещё</button></div>');
  setupDirectorySheet();sheet().dataset.kind=kind;sheet().dataset.offset='0';const input=document.getElementById('mp-search');if(input)input.value=query;}
  const results=document.getElementById('mp-results'),more=document.getElementById('mp-more');
- if(!append||sheet().dataset.offset==='0')sheet().dataset.query=query;
+ // A detail sheet may temporarily own #mp-status while this page is loading.
+ const feedback=document.getElementById('mp-status');
+ const report=text=>{if(feedback)feedback.textContent=text;};
+ if(offset==='0')sheet().dataset.query=query;
  more.disabled=true;
  try{
-  status('Загружаю…');
-  const data=await api('/'+kind+'?offset='+sheet().dataset.offset+'&q='+encodeURIComponent(query));
-  if(n!==sequence||(overlay().hidden&&!premiumOrigin))return;
+  report('Загружаю…');
+  const data=await api('/'+kind+'?offset='+offset+'&q='+encodeURIComponent(query));
+  if(directoryPending?.n!==n||(overlay().hidden&&!premiumOrigin))return;
   if(!Array.isArray(data?.items))throw Error('directory');
   const html=data.items.map(p=>kind==='catalog'?'<article class="mp-person '+theme(p)+'">'+card(p,true)+'</article>':directoryCard(p)).join('');
   results.insertAdjacentHTML('beforeend',html);
   more.textContent='Показать ещё';
   more.hidden=data.next_offset==null;
   sheet().dataset.offset=String(data.next_offset||0);
-  status(results.children.length||!more.hidden?'':kind==='catalog'?'В каталоге пока нет проектов.':'Пока никого не найдено.');
+  report(results.children.length||!more.hidden?'':kind==='catalog'?'В каталоге пока нет проектов.':'Пока никого не найдено.');
  }catch(e){
-  if(n!==sequence)return;
+  if(directoryPending?.n!==n)return;
   more.hidden=false;
   more.textContent='Повторить';
-  status(kind==='catalog'?'Не удалось загрузить проекты.':'Не удалось загрузить список.');
+  report(kind==='catalog'?'Не удалось загрузить проекты.':'Не удалось загрузить список.');
  }finally{
   if(directoryPending?.n===n){directoryPending=null;more.disabled=false;}
  }
 }
-function returnToDirectory(){if(!directoryReturn)return directory();const saved=directoryReturn;directoryReturn=null;sequence++;open(saved.html);setupDirectorySheet();sheet().dataset.kind=saved.kind;sheet().dataset.offset=saved.offset;sheet().dataset.query=saved.search;
- const field=document.getElementById('mp-search');if(field)field.value=saved.query;
- document.getElementById('mp-more').disabled=false;
+function returnToDirectory(){
+ if(!directoryReturn)return directory();
+ const saved=directoryReturn;
+ directoryReturn=null;
+ sequence++;
+ sheet().replaceChildren(...saved.nodes);
+ sheet().classList.add('mp-directory');
  sheet().scrollTop=saved.scroll;
- sheet().querySelector((saved.photo||saved.kind==='catalog'?'.mp-open-photo':'.mp-person-open')+'[data-id="'+saved.id+'"]')?.focus({preventScroll:true});}
-async function person(path,sharedId=0){if(!isMember){openPaywall();return;}directoryReturn=!sharedId&&!overlay().hidden&&sheet().classList.contains('mp-directory')?{html:sheet().innerHTML.replace(/<p class="mp-status"[^>]*>[\s\S]*?<\/p>/,''),kind:sheet().dataset.kind,offset:sheet().dataset.offset,search:sheet().dataset.query,photo:document.activeElement?.classList.contains('mp-open-photo'),id:Number(path.split('/').pop()),query:document.getElementById('mp-search')?.value||'',scroll:sheet().scrollTop}:null;const n=++sequence;open('<h2>Профиль участника</h2><div id="mp-person-view"></div>'+(!directoryReturn?'':'<div class="mp-actions"><button data-mp="back-search">К результатам поиска</button></div>')+'<button data-mp="close" class="ui-close-control" aria-label="Закрыть" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>');status('Загружаю…');
- try{
-  const p=await api(path);
-  if(sharedId && p?.id!==sharedId)throw new Error('Профиль сейчас недоступен');
-  if(n!==sequence||overlay().hidden)return;document.getElementById('mp-person-view').innerHTML='<article class="mp-person '+theme(p)+'">'+card(p)+'</article>';status('');}catch(e){
-  if(n!==sequence||overlay().hidden)return;
-  if(!sharedId){status(e.status===404?'Профиль сейчас недоступен.':'Не удалось открыть профиль. Попробуй ещё раз позже.');return;}
-  if([401,403,404].includes(e.status)){status('Профиль сейчас недоступен.');return;}
-  document.getElementById('mp-person-view').innerHTML='<p class="mp-muted">Не удалось загрузить профиль.</p><button class="mp-button" type="button" data-mp="retry-shared" data-id="'+sharedId+'">Повторить</button>';
-  status('');
+ (saved.trigger||sheet()).focus({preventScroll:true});
+}
+async function person(path,sharedId=0,trigger=null){
+ if(!isMember){openPaywall();return;}
+ // Preserve the actual list, including pending pagination, search input and focus.
+ directoryReturn=!sharedId&&!overlay().hidden&&sheet().classList.contains('mp-directory')?
+  {nodes:Array.from(sheet().childNodes),trigger,scroll:sheet().scrollTop,kind:sheet().dataset.kind}:null;
+ const backLabel=directoryReturn?.kind==='catalog'?'К проектам':'К результатам поиска';
+ const back=directoryReturn?'<div class="mp-actions mp-person-back"><button type="button" data-mp="back-search">'+backLabel+'</button></div>':'';
+ open('<h2>Профиль участника</h2><div id="mp-person-view"></div>'+back+'<button data-mp="close" class="ui-close-control" aria-label="Закрыть" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>');
+ const view=document.getElementById('mp-person-view');
+ view.after(document.getElementById('mp-status'));
+ const expected=sharedId||(path.startsWith('/people/')?Number(path.split('/').pop()):0);
+ async function readPerson(){
+  if(!isMember||overlay().hidden||!view.isConnected)return;
+  const n=++sequence;
+  if(view.contains(document.activeElement))sheet().focus({preventScroll:true});
+  view.replaceChildren();
+  status('Загружаю…');
+  try{
+   const p=await api(path);
+   if(n!==sequence||overlay().hidden||!view.isConnected||!isMember)return;
+   if(!Number.isSafeInteger(p?.id)||p.id<1||(expected&&p.id!==expected))throw Error('profile');
+   view.innerHTML='<article class="mp-person '+theme(p)+'">'+card(p)+'</article>';
+   status('');
+  }catch(e){
+   if(n!==sequence||overlay().hidden||!view.isConnected)return;
+   if([401,403,404].includes(e.status)){status('Профиль сейчас недоступен.');return;}
+   status('');
+   view.innerHTML='<p class="mp-muted">Не удалось загрузить профиль.</p><button class="mp-button mp-person-retry" type="button">Повторить</button>';
+   view.querySelector('button').addEventListener('click',readPerson,{once:true});
+  }
  }
+ return readPerson();
 }
 function shared(id){
  if(Number.isSafeInteger(id)&&id>0&&id<=2147483647)return person('/people/'+id,id);
@@ -429,7 +467,7 @@ async function action(name,button){if(busy)return;if(name==='close')return close
   if(payload)return shareWithChoice('Мой профиль в клубе',payload);
   return;
  }
- if(name==='specialists')return directory('specialists');if(name==='people'||name==='projects')return directory(name==='people'?'people':'catalog');if(name==='search')return search();if(name==='back-search')return returnToDirectory();if(name==='more')return directory(sheet().dataset.kind,true);if(name==='retry-shared')return shared(Number(button.dataset.id));if(name==='person')return person('/people/'+Number(button.dataset.id));if(name==='project-edit'){
+ if(name==='specialists')return directory('specialists');if(name==='people'||name==='projects')return directory(name==='people'?'people':'catalog');if(name==='search')return search();if(name==='back-search')return returnToDirectory();if(name==='more')return directory(sheet().dataset.kind,true);if(name==='person')return person('/people/'+Number(button.dataset.id),0,button);if(name==='project-edit'){
   if(photoLoading||coverLoading)return status(tx('mp.photo_loading'));
   editorReturn={nodes:Array.from(sheet().childNodes),scroll:sheet().scrollTop,trigger:button};
   return projectEdit();
