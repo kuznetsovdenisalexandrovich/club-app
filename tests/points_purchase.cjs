@@ -47,3 +47,18 @@ test('quick amounts change the quote without creating an order and allow manual 
  const pending=ctx.submitDonation();ctx.selectPointsAmount(1000);await pending;
  assert.equal(input.valueAsNumber,351);assert.equal(calls[0][1].amount,351);
 });
+
+test('a confirmed balance refresh updates all counters and invalidates earlier history only on change',async()=>{
+ const {ctx}=setup();
+ const events=[];
+ Object.assign(ctx,{
+  points:100,rewardsBalanceEpoch:2,pointsRewardRead:1,
+  loadRewardsData:async()=>({points:110,rewards:[]}),
+  showRewardBalance:n=>{ctx.points=n;events.push(['balance',n]);},
+  rewardsListHtml:()=>'',loadPointsFeed:()=>events.push(['feed',ctx.rewardsBalanceEpoch])
+ });
+ await ctx.refreshPurchasedPoints();
+ await ctx.refreshPurchasedPoints();
+ assert.deepEqual(events,[['balance',110],['feed',3],['balance',110],['feed',3]]);
+ assert.equal(ctx.document.getElementById('donate-refresh').disabled,false);
+});
