@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v961 -->
+<!-- FILE_VERSION: index-v962 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v961';
+window.CLUB_BUILD_ID = 'app-v962';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11187,13 +11187,15 @@ async function openMeetingRecording(id){
  const header=document.createElement('header');header.className='meeting-replay-header';
  const close=document.createElement('button');close.type='button';close.textContent='×';close.className='meeting-replay-close';close.setAttribute('aria-label','Закрыть запись');close.onclick=closeMeetingRecording;
  const title=document.createElement('h2');title.id='meeting-recording-title';title.textContent='Запись встречи';
- const body=document.createElement('div');body.className='meeting-replay-body';body.textContent='Загружаем…';header.append(title,close);panel.append(header,body);overlay.append(panel);document.body.append(overlay);
+ const body=document.createElement('div');body.className='meeting-replay-body';const loading=document.createElement('p');loading.setAttribute('role','status');loading.textContent='Загружаем запись…';body.append(loading);
+ header.append(title,close);panel.append(header,body);overlay.append(panel);document.body.append(overlay);
  document.addEventListener('keydown',meetingKeydown);close.focus?.({preventScroll:true});window.appSyncNavigation?.();
  try{
   const data=await apiRequest(API_URL+'/meetings/'+id);
   if(gen!==meetingGeneration)return;
   if(!['library','recording','live','waiting','expired'].includes(data?.state))throw Error('Missing meeting');
-  title.textContent=data.title||'Запись встречи';body.replaceChildren();
+  title.textContent=data.title||'Запись встречи';
+  if(data.state!=='recording')body.replaceChildren();
   if(data.state==='library'){
    meetingLessons(body,data.lectures,gen);
    if(window.ClubAppRescue)ClubAppRescue.mark('content');return;
@@ -11207,6 +11209,7 @@ async function openMeetingRecording(id){
   const path=API_URL+'/media/meeting/'+id+'/replay?direct_capable=1';
   const media=await apiRequest(path);
   if(gen!==meetingGeneration)return;
+  body.replaceChildren();
   meetingPlayer=new ClubFilmPlayer(body,{position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
  }catch(e){if(gen!==meetingGeneration)return;body.replaceChildren();const message=document.createElement('p');message.textContent='Запись пока не загрузилась. Попробуй ещё раз.';body.append(message);const b=document.createElement('button');b.className='lec-link-btn';b.textContent='Повторить';b.onclick=()=>openMeetingRecording(id);body.append(b);}
 }
@@ -21506,6 +21509,7 @@ function switchView(name, preserveGame) {
   ++bonusResumeEpoch;
   if(typeof cancelPendingDigest==='function')cancelPendingDigest();
   if(typeof cancelNowRoute==='function')cancelNowRoute();
+  if(typeof cancelScheduleLive==='function')cancelScheduleLive();
   if(gtPending)gtCancelStart();
   if(nbPtsReturn && name!==nbPtsReturn.target)nbPtsReturn=null;
   scheduleVisit++;
@@ -40598,6 +40602,7 @@ function calWidgetShiftWeek(delta){
   const next=delta?widgetOffset+delta:0;
   if(widgetRange(next).dates[0]<widgetRange(next).min)return;
   widgetOffset=next;
+  if(typeof cancelScheduleLive==='function')cancelScheduleLive();
   widgetSelected='';
   return loadWidgetMonth(true);
 }
@@ -40633,7 +40638,6 @@ function updateWeekTip(opened=false){
   if(state.calendarTipSeen&&(opened||state.ready)&&!homeHasMark(mark))homeMark(mark);
 }
 function widgetOpen(d,replay=false){
-  if(typeof cancelScheduleLive==='function')cancelScheduleLive();
   const records=widgetRecords(d);
   if(records.length===1 && (replay || (widgetDaysData[d]?.length||0)<=1 && (d<widgetRange(0).today || !widgetDaysData[d]?.length || records[0].meeting || records[0].live))){
     updateWeekTip(true);
@@ -40643,10 +40647,12 @@ function widgetOpen(d,replay=false){
   }
   openDayPopup(d,widgetDaysData[d]);
 }
-function widgetPick(d){
-  widgetSelected=d;
-  renderWidgetDays();
-  widgetOpen(d);
+function widgetPick(d,replay=false){
+  if(widgetSelected!==d){
+    widgetSelected=d;
+    renderWidgetDays();
+  }
+  widgetOpen(d,replay);
 }
 function renderWidgetDays(){
   const grid=document.getElementById('cal-widget-grid');
@@ -40669,7 +40675,7 @@ function renderWidgetDays(){
   if(focused)grid.querySelector('[data-day="'+focused+'"]')?.focus({preventScroll:true});
   tip.dataset.recorded=recorded.length?'1':'';
   updateWeekTip();
-  tip.onclick=()=>widgetOpen(recorded.at(-1),true);
+  tip.onclick=()=>widgetPick(recorded.at(-1),true);
   line.hidden=!selected;
   if(!selected){
     if(!widgetOffset && !line.dataset.next && widgetMonths.has(today.slice(0,7))){line.dataset.next='1';line.hidden=false;renderTodayLine();}
@@ -40967,9 +40973,9 @@ function schedEventActionsHtml(e, i, dateStr){
   if (!e) return '';
   if (!isMember && !((e.replay_state||e.live_record_id) && typeof isPaused!=='undefined' && isPaused)) return `<div class="lec-links" style="margin-top:10px"><button class="lec-link-btn locked" onclick="openPaywall()">${e.replay_state||e.live_record_id ? 'Смотреть запись' : 'Попасть на занятие'}</button></div>`;
   if(e.replay_state||e.live_record_id){
-    const live=e.live_record_id?`<button class="lec-link-btn" onclick="openScheduleLiveRecording(${Number(e.live_record_id)})">Запись эфира</button>`:'';
+    const live=e.live_record_id?`<button class="lec-link-btn" onclick="openScheduleLiveRecording(${Number(e.live_record_id)},this)">Запись эфира</button>`:'';
     const meet=e.replay_state?`<button class="lec-link-btn" onclick="openMeetingRecording(${Number(e.id)})">${e.live_record_id?'Запись практики':'Смотреть запись'}</button>`:'';
-    return `<div class="lec-links sched-replays" style="margin-top:14px">${live}${meet}</div>`;
+    return `<div class="lec-links sched-replays" style="margin-top:14px">${live}${meet}</div>${live?'<div class="sched-alert-status" role="status"></div>':''}`;
   }
   if(e.meeting_finished)return '';
   var w = schedEventWindow(e, dateStr), key = schedEventKey(e), now = Date.now();
@@ -40983,20 +40989,51 @@ function schedEventActionsHtml(e, i, dateStr){
   return `<div class="sched-cal-row"><button class="lec-link-btn" onclick="schedRemind(${i},this)">${esc2(nbT('live.remind') || 'Напомнить о занятии')}</button></div><div class="sched-alert-status" role="status"></div>`
     + (e.link ? `<div class="sched-not-yet">${esc2(nbT('live.not_yet') || '')}</div>` : '');
 }
-async function openScheduleLiveRecording(id){
+async function openScheduleLiveRecording(id,button){
   if(!isMember && !isPaused)return openPaywall();
+  const view=document.querySelector('.view.active'),owner=telegramId;
+  const previous=openScheduleLiveRecording.pending;
+  if(previous && previous.id===id && previous.owner===owner && previous.view===view && previous.button===button)return;
   cancelScheduleLive();
   const request=new AbortController();
-  openScheduleLiveRecording.pending=request;
-  const view=document.querySelector('.view.active'),owner=telegramId;
-  const active=()=>!request.signal.aborted && view?.classList.contains('active') && owner===telegramId;
+  const label=button || document.getElementById?.('cal-widget-today')?.querySelector('small');
+  const status=button?.closest('.sched-event-item')?.querySelector('.sched-alert-status');
+  const original=label?.textContent;
+  if(status)status.textContent='';
+  if(label)label.textContent='Открываю…';
+  button?.setAttribute('aria-busy','true');
+  const pending={id,owner,view,button,request,restore(){
+    if(label)label.textContent=original;
+    button?.removeAttribute('aria-busy');
+  }};
+  openScheduleLiveRecording.pending=pending;
+  const active=()=>!request.signal.aborted && view?.classList.contains('active') && owner===telegramId && (isMember||isPaused);
   try{
     const data=await apiRequest(API_URL+'/meetings/live-recordings/'+Number(id),{signal:request.signal});
-    if(active() && data.url)openUrl(data.url);
-  }catch(e){if(active())showToast('Не удалось открыть запись. Попробуй ещё раз.');}
-  finally{if(openScheduleLiveRecording.pending===request)openScheduleLiveRecording.pending=null;}
+    if(!active())return;
+    if(!data?.url?.trim())throw Error('Missing recording URL');
+    openUrl(data.url);
+  }catch(e){
+    if(!active())return;
+    const message=e.status===404?'Запись эфира больше недоступна.':'Не удалось открыть запись эфира. Попробуй ещё раз.';
+    if(status){
+      status.textContent=message;
+      status.scrollIntoView({block:'nearest'});
+    }else showToast(message);
+  }finally{
+    if(openScheduleLiveRecording.pending===pending){
+      openScheduleLiveRecording.pending=null;
+      pending.restore();
+    }
+  }
 }
-function cancelScheduleLive(){openScheduleLiveRecording.pending?.abort();}
+function cancelScheduleLive(){
+  const pending=openScheduleLiveRecording.pending;
+  if(!pending)return;
+  openScheduleLiveRecording.pending=null;
+  pending.request.abort();
+  pending.restore();
+}
 function schedRemind(i,button){
   var e = popupDayEvents[i]; if (!e) return;
   var key = schedEventKey(e); if (!key) return;
@@ -41004,6 +41041,7 @@ function schedRemind(i,button){
 }
 function schedJoin(i){
   var e = popupDayEvents[i]; if (!e || !e.link) return;
+  if(typeof cancelScheduleLive==='function')cancelScheduleLive();
   openUrl(e.link);
   try { nbEvent('live', 'зашёл на встречу из расписания'); } catch(err){}
 }

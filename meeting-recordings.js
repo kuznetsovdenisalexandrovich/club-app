@@ -75,13 +75,15 @@ async function openMeetingRecording(id){
  const header=document.createElement('header');header.className='meeting-replay-header';
  const close=document.createElement('button');close.type='button';close.textContent='×';close.className='meeting-replay-close';close.setAttribute('aria-label','Закрыть запись');close.onclick=closeMeetingRecording;
  const title=document.createElement('h2');title.id='meeting-recording-title';title.textContent='Запись встречи';
- const body=document.createElement('div');body.className='meeting-replay-body';body.textContent='Загружаем…';header.append(title,close);panel.append(header,body);overlay.append(panel);document.body.append(overlay);
+ const body=document.createElement('div');body.className='meeting-replay-body';const loading=document.createElement('p');loading.setAttribute('role','status');loading.textContent='Загружаем запись…';body.append(loading);
+ header.append(title,close);panel.append(header,body);overlay.append(panel);document.body.append(overlay);
  document.addEventListener('keydown',meetingKeydown);close.focus?.({preventScroll:true});window.appSyncNavigation?.();
  try{
   const data=await apiRequest(API_URL+'/meetings/'+id);
   if(gen!==meetingGeneration)return;
   if(!['library','recording','live','waiting','expired'].includes(data?.state))throw Error('Missing meeting');
-  title.textContent=data.title||'Запись встречи';body.replaceChildren();
+  title.textContent=data.title||'Запись встречи';
+  if(data.state!=='recording')body.replaceChildren();
   if(data.state==='library'){
    meetingLessons(body,data.lectures,gen);
    if(window.ClubAppRescue)ClubAppRescue.mark('content');return;
@@ -95,6 +97,7 @@ async function openMeetingRecording(id){
   const path=API_URL+'/media/meeting/'+id+'/replay?direct_capable=1';
   const media=await apiRequest(path);
   if(gen!==meetingGeneration)return;
+  body.replaceChildren();
   meetingPlayer=new ClubFilmPlayer(body,{position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
  }catch(e){if(gen!==meetingGeneration)return;body.replaceChildren();const message=document.createElement('p');message.textContent='Запись пока не загрузилась. Попробуй ещё раз.';body.append(message);const b=document.createElement('button');b.className='lec-link-btn';b.textContent='Повторить';b.onclick=()=>openMeetingRecording(id);body.append(b);}
 }

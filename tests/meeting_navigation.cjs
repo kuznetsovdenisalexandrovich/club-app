@@ -76,3 +76,14 @@ test('when only a related lecture is cached the requested practice stays visible
  const selected={family_kind:'practice',slug:'practice',parent_slug:'parent'};
  assert.equal(c.lectureFamilyOf(selected)[0],selected);
 });
+test('practice keeps a loading status until the media arrives, and closing cancels display',async()=>{
+ const {c,body}=setup();
+ let release;
+ c.filmEngineReady=async()=>{};
+ c.apiRequest=async path=>path.includes('/meetings/')?{state:'recording',title:'Практика'}:new Promise(r=>release=r);
+ const wait=c.openMeetingRecording(42);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(body().children[0].textContent,/Загружаем/);
+ c.closeMeetingRecording();release({sources:[]});await wait;
+ assert.equal(c.appBackLayer(),null);
+});
