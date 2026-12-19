@@ -40,3 +40,25 @@ test('correct browser touch adjustment only for a backdrop tap, never a control 
   handlers.pointerdown(tap);handlers.click(tap);handlers.click(tap);
   assert.equal(dismissals,1);
 });
+
+test('changing the discount requires fresh confirmation and one submission',async()=>{
+  const btn={isConnected:true}, slider={value:'500'}, calls=[];
+  const fields={'fd-slider':slider,'fd-preview':{},'freediscount-overlay':{classList:{contains:()=>false}}};
+  const ctx=vm.createContext({
+    document:{querySelector:()=>btn,getElementById:id=>fields[id]},
+    telegramId:7,API_URL:'',smSliderFill(){},t:s=>s,showToast(){},
+    async apiRequest(url,opts){calls.push(JSON.parse(opts.body));return {new_price:390}}
+  });
+  vm.runInContext(html.slice(html.indexOf('let freeDiscountRevision='),html.indexOf('function openSubManageAt(')),ctx);
+  vm.runInContext('freeDiscountStatus={cost:990}',ctx);
+  await ctx.applyFreeDiscount(btn);
+  slider.value='600';
+  ctx.updateFreeDiscountPreview();
+  assert.equal(btn.textContent,'freediscount.apply');
+  await ctx.applyFreeDiscount(btn);
+  assert.deepEqual(calls,[]);
+  const pending=ctx.applyFreeDiscount(btn);
+  assert.ok(slider.disabled && btn.disabled);
+  await Promise.all([pending,ctx.applyFreeDiscount(btn)]);
+  assert.deepEqual(calls,[{telegram_id:7,amount:600}]);
+});
