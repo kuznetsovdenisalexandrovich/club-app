@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v960 -->
+<!-- FILE_VERSION: index-v961 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v960';
+window.CLUB_BUILD_ID = 'app-v961';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12075,6 +12075,13 @@ body:has(#view-schedule.active){overflow-x:clip}
 #live-entry-overlay[data-compact-dialog] .access-btn{color:var(--text)}
 #postcancel-body .access-btn{min-height:44px;margin:0}
 #postcancel-body .ai-question-input{box-sizing:border-box;width:100%;margin:0}
+#now-event-card,#now-pop-text,#now-pop-title{overflow-wrap:anywhere}
+#now-event-card .lec-link-btn,#now-event-overlay .lec-link-btn{color:var(--text);font:700 13px/1.35 var(--body);min-height:44px;white-space:normal;overflow-wrap:anywhere}
+#now-event-card button:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#now-event-overlay .center-modal-header{gap:14px}
+#now-event-overlay .icon-btn{flex-shrink:0}
+#now-event-overlay .now-actions{display:flex;gap:12px;flex-wrap:wrap}
+#now-event-overlay .now-actions button{flex:1 1 auto;min-width:0}
 #nb-cal-overlay button{min-height:44px}
 #nb-cal-overlay .icon-btn{flex-shrink:0}
 #nb-cal-overlay :is(.nb-btn,.lec-link-btn){font:700 14px/1.35 var(--body);white-space:normal;overflow-wrap:anywhere;width:100%;margin:0}
@@ -17746,7 +17753,7 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
     <div class="live-frame-wrap" id="live-record-wrap" style="display:none;border-radius:14px;overflow:hidden;margin-bottom:12px">
       <iframe id="live-record-frame" allow="autoplay; fullscreen" allowfullscreen frameborder="0"></iframe>
     </div>
-    <button class="lec-link-btn access-btn" id="live-entry-retry" type="button" style="display:none" onclick="openLiveEntry()">Повторить</button>
+    <button class="lec-link-btn access-btn" id="live-entry-retry" type="button" style="display:none" onclick="this.retryNow?openNowRoute('retry'):openLiveEntry()">Повторить</button>
     <button class="lec-link-btn access-btn" id="live-entry-library-btn" onclick="closeLiveEntryPopup();switchView('library')" data-text="live.none.btn">Открыть библиотеку</button>
     <button class="lec-link-btn access-btn" id="live-entry-remind-btn" style="display:none" onclick="liveRemindMe()" data-text="live.soon.remind">Напомнить за 15 минут</button>
     <button class="lec-link-btn access-btn" id="live-entry-access-btn" style="display:none" onclick="closeLiveEntryPopup();openAccessPage()" data-text="live.guest.btn">Открыть доступ</button>
@@ -17853,15 +17860,15 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
 </div>
 
 <div class="center-modal-overlay" id="now-event-overlay" data-compact-dialog onclick="if(event.target===this) closeNowEventPop()">
-  <div class="center-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="now-pop-title" style="max-width:380px">
+  <div class="center-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="now-pop-title" onkeydown="scheduleDayKeys(event,closeNowEventPop)" style="max-width:380px">
     <div class="center-modal-header">
       <div class="center-modal-title" id="now-pop-title">Началось</div>
       <button class="icon-btn" onclick="closeNowEventPop()" aria-label="Закрыть" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
     <div class="sm-hint" id="now-pop-text" style="font-size:14px;line-height:1.55;margin-bottom:14px"></div>
-    <div style="display:flex;gap:12px">
-      <button class="lec-link-btn" style="flex:1" onclick="closeNowEventPop()" id="now-pop-later">Позже</button>
-      <button class="lec-link-btn" style="flex:1" onclick="joinNowEvent('popup')" id="now-pop-join">Присоединиться</button>
+    <div class="now-actions">
+      <button class="lec-link-btn" onclick="closeNowEventPop()" id="now-pop-later">Позже</button>
+      <button class="lec-link-btn" onclick="joinNowEvent('popup')" id="now-pop-join">Присоединиться</button>
     </div>
   </div>
 </div>
@@ -21498,6 +21505,7 @@ function switchView(name, preserveGame) {
   if(name!=='portal' && document.body?.classList?.contains?.('home-edit')) stopHomeEdit();
   ++bonusResumeEpoch;
   if(typeof cancelPendingDigest==='function')cancelPendingDigest();
+  if(typeof cancelNowRoute==='function')cancelNowRoute();
   if(gtPending)gtCancelStart();
   if(nbPtsReturn && name!==nbPtsReturn.target)nbPtsReturn=null;
   scheduleVisit++;
@@ -39230,48 +39238,99 @@ let liveEnterMarked = '';
    всплывающее окно браузера и оно не блокируется. В вебе всплывающее окно
    молча блокируют, но `openUrl` в этом случае уводит текущую вкладку —
    человек всё равно попадает куда шёл, за один тап. */
-async function openNowRoute(){
-  let d = null;
-  try {
-    const q = telegramId ? ('?telegram_id=' + encodeURIComponent(telegramId)) : '';
-    const r = await fetch(`${API_URL}/now${q}`);
-    d = await r.json();
-  } catch (e){
-    console.warn('[разводка] не спросил, что сейчас:', e && e.message || e);
+function cancelNowRoute(){
+  const job=openNowRoute.pending;
+  if(!job)return;
+  openNowRoute.pending=null;
+  job.controller.abort();
+  if(job.button){
+    job.button.disabled=false;
+    job.button.textContent=job.label;
   }
-  const kind = (d && d.kind) || 'none';
-
-  // Эфир и запись живут ВНУТРИ приложения — там своя готовая точка входа
-  if (kind === 'live' || kind === 'record'){ openLiveEntry(); return; }
-
-  if (kind === 'meeting'){
-    // Живые встречи — платное содержимое. Ссылку могли переслать кому угодно
-    await waitProfile();
-    if (!isMember){ showToast(t('meet.members_only')); openPaywall(); return; }
-    showToast(t('meet.opening'));
-    let link = d.link || '';
-    try {
-      const r = await fetch(`${API_URL}/meeting/click`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telegram_id: Number(telegramId) || 0 })
-      });
-      const res = await r.json();
-      if (res && res.link) link = res.link;
-      const n = Number(res && res.points_awarded || 0);
-      if (n > 0){
-        showToast(tf('meet.points.got', { n: n }));
-        if (typeof loadProfile === 'function') loadProfile();
-      }
-    } catch (e){
-      // Баллы — довесок. Ссылку открываем в любом случае: человек шёл на встречу,
-      // а не за баллами, и оставить его ни с чем из-за упавшего запроса нельзя
-      console.warn('[разводка] не отметил переход:', e && e.message || e);
+}
+async function openNowRoute(source){
+  if(openNowRoute.pending)return;
+  const owner=telegramId,origin=document.querySelector('.view.active'),layer=appBackLayer()?.el;
+  const selector={popup:'#now-pop-join',home:'#now-event-card button',retry:'#live-entry-retry'}[source];
+  const button=selector && document.querySelector(selector);
+  const job={controller:new AbortController(),button,label:button?.textContent};
+  const signal=job.controller.signal;
+  openNowRoute.pending=job;
+  const current=()=>openNowRoute.pending===job && owner===telegramId && !document.hidden &&
+    origin===document.querySelector('.view.active') && layer===appBackLayer()?.el;
+  if(button){
+    button.disabled=true;
+    button.textContent='Проверяю…';
+  }
+  // Release the initiating layer only after we have a destination. Back can cancel the wait.
+  const leave=()=>{
+    cancelNowRoute();
+    if(source==='popup')closeNowEventPop();
+    if(source==='retry')closeLiveEntryPopup();
+  };
+  const ended=()=>{
+    leave();
+    nowEventAt=Date.now();
+    nowEvent=null;
+    renderNowEventCard();
+    showLiveNothing();
+    document.getElementById('live-entry-title').textContent='Сейчас нет занятия';
+    document.getElementById('live-entry-text').textContent='Ближайшие занятия — в расписании. Записи можно посмотреть в библиотеке.';
+  };
+  try{
+    const q=owner?'?telegram_id='+encodeURIComponent(owner):'';
+    const d=await apiRequest(API_URL+'/now'+q,{signal},10000);
+    if(!current())return;
+    if(d?.kind==='live'||d?.kind==='record'){
+      leave();
+      return openLiveEntry();
     }
-    if (link) openUrl(link); else showLiveNothing();
-    return;
+    if(d?.kind==='none')return ended();
+    if(d?.kind!=='meeting')throw Error('Unknown meeting state');
+    await waitProfile();
+    if(!current())return;
+    if(liveViewerRole()==='pending')throw Error('Profile pending');
+    if(!isMember){
+      leave();
+      showToast(t('meet.members_only'));
+      openPaywall();
+      return;
+    }
+    let result;
+    try{
+      result=await apiRequest(API_URL+'/meeting/click',{
+        method:'POST',headers:{'Content-Type':'application/json'},signal,
+        body:JSON.stringify({telegram_id:Number(owner)||0})
+      },d.link?3000:10000);
+    }catch(error){
+      // Only a transport failure or 5xx can use the member link from this /now response.
+      if(!current() || !d.link || (error.status && error.status<500))throw error;
+      result={ok:true,link:d.link};
+    }
+    if(!current())return;
+    if(result?.no_meeting)return ended();
+    if(!isMember || !result?.ok || !result.link)throw Error('Meeting unavailable');
+    try{openUrl(result.link);}catch(e){
+      leave();
+      liveEntryUnavailable('Не удалось открыть ссылку на встречу. Попробуй ещё раз.');
+      return;
+    }
+    leave();
+    try{localStorage.setItem(nowEventKey(d),'1');}catch(e){}
+    const n=Number(result.points_awarded||0);
+    if(n>0){
+      showToast(tf('meet.points.got',{n}));
+      if(typeof loadProfile==='function')loadProfile();
+    }
+  }catch(error){
+    if(!current())return;
+    leave();
+    liveEntryUnavailable(error.status===401||error.status===403
+      ? 'Не удалось подтвердить доступ к встрече. Попробуй ещё раз.'
+      : 'Не удалось проверить, идёт ли занятие. Попробуй ещё раз.');
+  }finally{
+    if(openNowRoute.pending===job)cancelNowRoute();
   }
-
-  showLiveNothing();
 }
 
 async function markLiveEnter(){
@@ -39419,14 +39478,14 @@ function renderLiveBlock(){
 /* Точка входа по диплинку. Три состояния приходят с бэкенда — апп их только
    показывает, чтобы правило «что считать актуальным» жило в одном месте. */
 let liveEntryEpoch=0;
-function liveEntryUnavailable(){
+function liveEntryUnavailable(nowError){
   liveEntryShareShow(false);
   for(const id of ['record-wrap','entry-library-btn','entry-remind-btn','entry-access-btn'])
     document.getElementById('live-'+id).style.display='none';
-  document.getElementById('live-entry-title').textContent=t('live.title.default');
-  document.getElementById('live-entry-text').textContent='Не удалось проверить эфир. Попробуй ещё раз.';
+  document.getElementById('live-entry-title').textContent=nowError?'Занятие':t('live.title.default');
+  document.getElementById('live-entry-text').textContent=nowError || 'Не удалось проверить эфир. Попробуй ещё раз.';
   const retry=document.getElementById('live-entry-retry');
-  retry.style.display='';retry.disabled=false;retry.textContent='Повторить';
+  retry.retryNow=!!nowError;retry.style.display='';retry.disabled=false;retry.textContent='Повторить';
   document.getElementById('live-entry-overlay').classList.add('open');
 }
 async function openLiveEntry(){
@@ -39490,6 +39549,7 @@ async function openLiveEntry(){
 }
 
 function closeLiveEntryPopup(){
+  cancelNowRoute();
   ++liveEntryEpoch;
   liveUpcoming=null;
   document.getElementById('live-entry-retry').style.display='none';
@@ -39845,11 +39905,11 @@ async function refreshNowEvent(){
   const busy = liveNow && liveNow.found;
   if (!busy && Date.now() - nowEventAt < 60000) return;
   nowEventAt = Date.now();
+  const owner=telegramId,stamp=nowEventAt;
   try {
     const q = telegramId ? ('?telegram_id=' + encodeURIComponent(telegramId)) : '';
-    const r = await fetch(`${API_URL}/now${q}`);
-    if (!r.ok) return;
-    const d = await r.json();
+    const d = await apiRequest(API_URL+'/now'+q,{},10000);
+    if(owner!==telegramId || stamp!==nowEventAt || openNowRoute.pending)return;
     const kind = d && d.kind;
     if (kind === 'live' || (kind === 'meeting' && isMember)){
       nowEvent = { kind: kind, title: d.title || t(kind === 'live' ? 'now.live_default' : 'now.meet_default') };
@@ -39859,6 +39919,8 @@ async function refreshNowEvent(){
   } catch (e){
     return;   // сеть молчит — оставляем как было, следующий круг спросит снова
   }
+  const popup=document.getElementById('now-event-overlay');
+  if(popup.classList.contains('open') && (!nowEvent || popup.dataset.event!==nowEventKey(nowEvent)))closeNowEventPop();
   renderNowEventCard();
   maybeNowEventPop();
 }
@@ -39874,6 +39936,7 @@ function renderNowEventCard(){
   el.style.display = 'block';
 }
 function nowEventLayerBusy(){
+  if(document.hidden || openNowRoute.pending || appBackLayer())return true;
   if (document.querySelector('.center-modal-overlay.open, .sched-popup-overlay.open, .tour-overlay.open, .fullscreen-popup-overlay.open, .fp-overlay.open, .quiz-overlay.open, .god-overlay.open')) return true;
   if (typeof liveFullOpen !== 'undefined' && liveFullOpen) return true;
   return false;
@@ -39894,16 +39957,18 @@ function maybeNowEventPop(){
   document.getElementById('now-pop-text').textContent = tf('now.pop_text', { 'название': nowEvent.title });
   document.getElementById('now-pop-join').textContent = t('now.join');
   document.getElementById('now-pop-later').textContent = t('now.pop_later');
+  document.getElementById('now-event-overlay').dataset.event=key;
   document.getElementById('now-event-overlay').classList.add('open');
   track('now_event_popup', nowEvent.kind);
 }
 function closeNowEventPop(){
+  cancelNowRoute();
   document.getElementById('now-event-overlay').classList.remove('open');
 }
 function joinNowEvent(where){
-  closeNowEventPop();
+  if(openNowRoute.pending)return;
   track('now_event_join', where + ':' + (nowEvent ? nowEvent.kind : ''));
-  openNowRoute();
+  openNowRoute(where);
 }
 
 let liveWatchTimer = null;
