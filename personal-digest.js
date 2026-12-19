@@ -72,26 +72,67 @@ function pdDocument(d){
   if(p.kind==='idea')return sheet('<p class="eyebrow">'+ideasTitle+'</p><article class="quote"><h3>'+E(p.title)+'</h3><blockquote>'+E(p.text)+'</blockquote><p class="source">'+E(p.lecture)+'<br>'+E(p.time)+'</p><div class="actions">'+(p.has_audio?button('Слушать с '+p.time,'audio',i):'')+button('Открыть занятие','lecture',i)+'</div><div class="audio-slot" id="audio-'+i+'"></div></article>','quote-page',i+2);
   if(p.kind==='card'){const c=p.card;configs.push(c.holo);return sheet('<p class="eyebrow">Твои коллекционные карты</p><h2>'+E(c.god||c.title)+'</h2><div class="card-stand">'+(c.sigil_url?'<img class="card-sigil" src="'+E(c.sigil_url)+'" alt="">':'')+'<div class="card-scene"><div class="card-art"><img src="'+E(c.art_url||c.image_url)+'" alt="'+E(c.title||c.god)+'"></div>'+(p.frame_url?'<img class="card-frame" src="'+E(p.frame_url)+'" alt="">':'')+'</div></div><p class="bonus">'+E(c.effect_type==='points'?'+'+c.effect_points+' баллов':c.title||'Твоя награда')+'</p><p class="bonus-caption">'+E(p.effect_applied?'Бонус этой карты уже применён':'Посмотри награду в коллекции')+'</p>'+button('Посмотреть мои карты','cards',i),'card-page',i+2);}
   if(p.kind==='news')return sheet('<p class="eyebrow">Новое в клубе</p><h2>'+E(p.title)+'</h2><p class="news-copy">'+E(p.text)+'</p>'+(p.links||[]).map((l,j)=>/^https:\/\//.test(l?.url||'')?button(l.label||'Подробнее','news-'+j,i):'').join(''),'news-page',i+2);
-  return sheet('<p class="eyebrow">Возможно, ты ещё не пробовал</p><h2>'+E(p.title)+'</h2><p class="feature-intro">Познакомься с возможностями клуба.</p>'+button('Посмотреть, как это работает','feature',i),'feature-page',i+2);
+  return sheet('<p class="eyebrow">Возможно, ты ещё не пробовал</p><h2>'+E(p.title)+'</h2><p class="feature-intro">Познакомься с возможностями клуба.</p>'+button('Посмотреть, как это работает','feature',i)+'<p class="feature-status" role="status" hidden></p>','feature-page',i+2);
  }).join('');
  const js=`(${String(pdPeriodControls)})(${JSON.stringify({start:d.start,end:d.end,nativeBack:hasNativeTgBack()})});document.addEventListener('click',e=>{const toc=e.target.closest('a[href^="#pd-page-"]');if(toc){e.preventDefault();document.getElementById(toc.getAttribute('href').slice(1))?.scrollIntoView({behavior:'smooth'});return}const a=e.target.closest('[data-action]');if(!a)return;e.preventDefault();parent.postMessage({personalDigest:true,action:a.dataset.action,index:Number(a.dataset.i)},'*')});window.addEventListener('message',e=>{if(e.source!==parent||!e.data.audio)return;const slot=document.getElementById('audio-'+e.data.index);if(!slot)return;document.querySelectorAll('audio').forEach(a=>a.pause());const a=document.createElement('audio');a.controls=true;a.src=e.data.audio;slot.replaceChildren(a);a.onloadedmetadata=()=>{a.currentTime=e.data.seconds;a.play().catch(()=>{})}});`;
- return '<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+PD_CSS+PD_PERIOD_CSS+PD_MOTION_CSS+PD_COVER_CSS+'a,a:hover,a:active{background:transparent!important}button{cursor:pointer}</style><body><main id="digest-scroll">'+sheet(periodUI+intro,'cover',1)+pages+'</main><script>'+PD_HOLO+';'+js+';('+String(pdHoloMount)+')('+JSON.stringify(configs).replace(/</g,'\\u003c')+');<\/script><\/body></html>';
+ return '<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+PD_CSS+PD_PERIOD_CSS+PD_MOTION_CSS+PD_COVER_CSS+'@media screen{.news-page .action,.feature-page .action{max-width:100%;overflow-wrap:anywhere}.news-page .action{display:flex;width:fit-content}.news-page .action+.action{margin-top:14px}.feature-page .action[hidden]{display:none}.feature-page .feature-status{font:15px/1.5 -apple-system,sans-serif;margin:14px 0}.news-page .action:focus-visible,.feature-page .action:focus-visible{outline:2px solid currentColor;outline-offset:3px}.news-page h2,.feature-page h2{overflow-wrap:anywhere}}a,a:hover,a:active{background:transparent!important}button{cursor:pointer}</style><body><main id="digest-scroll">'+sheet(periodUI+intro,'cover',1)+pages+'</main><script>'+PD_HOLO+';'+js+';('+String(pdHoloMount)+')('+JSON.stringify(configs).replace(/</g,'\\u003c')+');<\/script><\/body></html>';
+}
+async function pdOpenFeature(page,index){
+ const doc=pdFrame.contentDocument;
+ const link=doc.querySelector('[data-action="feature"][data-i="'+index+'"]');
+ if(!link||link.hasAttribute('aria-busy'))return;
+ const label=link.firstChild,original=label.textContent;
+ const current=pdOpenGuard();
+ const active=()=>current()&&pdFrame?.contentDocument===doc&&!doc.querySelector('dialog[open]');
+ const hint=link.nextElementSibling;
+ hint.hidden=true;
+ link.setAttribute('aria-busy','true');
+ label.textContent='Загружаю видео…';
+ try{
+  const match=s=>s.id===page.id&&s.kind==='feature'&&s.video_url;
+  const story=storiesFeed.find(match)||(await fetchStoryFeed()).find(match);
+  if(!active())return;
+  if(!story){
+   hint.textContent='Этого видео больше нет в подборке.';
+   hint.hidden=false;
+   link.hidden=true;
+   return;
+  }
+  doc.querySelectorAll('audio').forEach(audio=>audio.pause());
+  storyOpen(story.id,story,link);
+ }catch(e){
+  if(!active())return;
+  hint.textContent='Не удалось загрузить видео.';
+  hint.hidden=false;
+  label.textContent='Попробовать ещё раз';
+ }finally{
+  link.removeAttribute('aria-busy');
+  if(hint.hidden)label.textContent=original;
+ }
 }
 window.addEventListener('message',async e=>{
  if(!pdFrame||!pdEdition||e.source!==pdFrame.contentWindow||!e.data?.personalDigest||dgsMode!=='personal')return;
- const x=e.data,p=pdEdition.pages[x.index],revision=pdRevision;
- if(['topic','lecture','cards','feature'].includes(x.action))window.pdReturnToWinback=false;
+ const x=e.data,p=pdEdition.pages[x.index];
+ if(x.action==='back'){if(appBackLayer()?.el===document.getElementById('dgs'))dgsBack();return}
+ if(x.action==='feature'&&p?.kind==='feature'&&Number.isInteger(x.index)){await pdOpenFeature(p,x.index);return}
+ cancelPendingDigest();
+ if(['topic','lecture','cards'].includes(x.action))window.pdReturnToWinback=false;
  if(x.action==='pdf'){await pdDownload();return}
  if(x.action==='period'){await openPersonalDigest(x.start,x.end,pdActiveOffer);return}
  if(x.action==='topic'){const l=pdEdition.lectures[x.index];if(l)dgsOpenLecture(l.slug,'');return}
  if(!p)return;
  if(x.action==='lecture'&&p.kind==='idea'){dgsOpenLecture(p.slug,'');return}
  if(x.action==='audio'&&p.kind==='idea'){
-  try{const d=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(p.slug)+'/audio'+dgsWho());if(revision!==pdRevision)return;if(!d.url)throw Error();const seconds=p.time.split(':').reduce((a,n)=>a*60+Number(n),0);if(d.full===false&&seconds>=(d.preview_minutes||0)*60){openPaywall();return}pdFrame.contentWindow.postMessage({audio:d.url,index:x.index,seconds},'*')}catch(e){if(revision===pdRevision)showToast('Не удалось открыть аудио')};return;
+  const current=pdOpenGuard();
+  try{const d=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(p.slug)+'/audio'+dgsWho());if(!current())return;if(!d.url)throw Error();const seconds=p.time.split(':').reduce((a,n)=>a*60+Number(n),0);if(d.full===false&&seconds>=(d.preview_minutes||0)*60){openPaywall();return}pdFrame.contentWindow.postMessage({audio:d.url,index:x.index,seconds},'*')}catch(e){if(current())showToast('Не удалось открыть аудио')};return;
  }
  if(x.action==='cards'&&p.kind==='card'){closeDigest();switchView('cards');return}
- if(x.action==='feature'&&p.kind==='feature'){closeDigest();await loadStories();storyOpen(p.id);return}
- if(x.action.startsWith('news-')&&p.kind==='news'){const l=p.links[Number(x.action.slice(5))];if(l&&/^https:\/\//.test(l.url))window.open(l.url,'_blank','noopener')}
+ if(x.action.startsWith('news-')&&p.kind==='news'){
+  const url=p.links?.[Number(x.action.slice(5))]?.url;
+  if(!/^https:\/\//.test(url))return;
+  if(isInsideTelegram())openUrl(url);
+  else window.open(url,'_blank','noopener');
+ }
 });
 
 function pdHoloMount(configs){
@@ -110,6 +151,12 @@ const PD_PERIOD_CSS=`.pd-toolbar{max-width:430px;margin:auto;padding:48px 22px 8
 function pdPeriodControls(initial){
  const dialog=document.getElementById('period-dialog'),buttons=[...dialog.querySelectorAll('[data-month]')];let start=initial.start,end=initial.end,anchor=null;
  const frame=window.frameElement;
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!dialog.open){
+   e.preventDefault();
+   parent.postMessage({personalDigest:true,action:'back'},'*');
+  }
+ });
  if(initial.nativeBack)document.getElementById('period-close').hidden=true;
  dialog.addEventListener('close',()=>{if(!dialog.open)frame?.removeAttribute('data-period-open')});
  const paint=()=>{buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.month>=start&&b.dataset.month<=end)));const label=k=>buttons.find(b=>b.dataset.month===k)?.textContent||'';document.getElementById('period-choice').textContent=label(start)+(start===end?'':' — '+label(end))};

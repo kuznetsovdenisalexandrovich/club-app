@@ -88,3 +88,47 @@ test('an edition arriving after the reader was replaced cannot repaint it',async
  f.resolve({start:'2026-10',pages:[]});await pending;
  assert.equal(vm.runInContext('pdEdition',f.ctx),null);assert.deepEqual(f.events,[]);
 });
+
+function featureReader(){
+ const f=reader(),link={firstChild:{textContent:'Посмотреть'},nextElementSibling:{hidden:true},
+   hasAttribute(k){return k in this},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]}};
+ const doc={querySelector:q=>q.startsWith('[data-action')?link:null,
+   querySelectorAll:()=>[{pause(){f.events.push('pause')}}]};
+ const item={id:42,kind:'feature',video_url:'example.mp4'};
+ Object.assign(f.ctx,{frame:{contentDocument:doc,remove(){}},telegramId:7,storiesFeed:[],
+   fetchStoryFeed:()=>f.ctx.apiRequest('/stories'),storyOpen:(id,story,opener)=>{
+    f.events.push({id,story,opener});
+   }});
+ vm.runInContext('pdFrame=frame',f.ctx);
+ return {...f,item,link,open:()=>f.ctx.pdOpenFeature(item,1)};
+}
+test('feature reuses a matching clip, pauses digest audio and retains the reader',async()=>{
+ const f=featureReader();
+ f.ctx.storiesFeed=[{...f.item,id:41},f.item];
+ await f.open();
+ assert.deepEqual(f.calls,[]);
+ assert.deepEqual(f.events,['pause',{id:42,story:f.item,opener:f.link}]);
+ assert.equal(vm.runInContext('pdFrame',f.ctx),f.ctx.frame);
+});
+test('late feature cannot open after closing, changing accounts or choosing another action',async()=>{
+ for(const leave of [c=>c.destroyPersonalDigest(),c=>c.telegramId++,c=>c.cancelPendingDigest()]){
+  const f=featureReader(),pending=f.open();
+  await f.open();
+  assert.deepEqual(f.calls,['/stories']);
+  leave(f.ctx);f.resolve([f.item]);await pending;
+  assert.deepEqual(f.events,[]);
+  assert.equal(f.link.hasAttribute('aria-busy'),false);
+ }
+});
+test('failed story feed can retry, missing clip never launches a different video',async()=>{
+ const f=featureReader();
+ f.ctx.fetchStoryFeed=async()=>{throw new Error('offline')};
+ await f.open();
+ assert.match(f.link.firstChild.textContent,/ещё раз/);
+ assert.equal(f.link.nextElementSibling.hidden,false);
+ f.ctx.fetchStoryFeed=async()=>[{...f.item,id:100}];
+ await f.open();
+ assert.equal(f.link.hidden,true);
+ assert.match(f.link.nextElementSibling.textContent,/больше нет/);
+ assert.deepEqual(f.events,[]);
+});
