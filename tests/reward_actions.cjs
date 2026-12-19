@@ -94,3 +94,22 @@ test('an earlier catalogue cannot replace a balance read after spending',async()
   wait.resolve({points:12000,rewards:[reward]});
   assert.equal(await p,null);
 });
+
+test('reward request shows the cost and remaining balance before submission and after an error',async()=>{
+  const wait=deferred(),{c,el,open,calls}=fixture(()=>wait.promise);
+  const btn=open({...reward,cost:1500});
+  assert.equal(btn.textContent,'Запросить награду');
+  assert.match(el('reward-confirm-body').innerHTML.replace(/&nbsp;|\s/g,' '),/Спишем 1 500 баллов\. Останется 10 500\./);
+  assert.equal(calls.length,0);
+  c.document.activeElement=btn;
+  const dialog=el('reward-confirm-modal');
+  dialog.focus=()=>{c.document.activeElement=dialog};
+  const pending=c.confirmRewardRequest(btn);
+  assert.equal(btn.disabled,true);
+  assert.equal(c.document.activeElement,dialog);
+  wait.resolve({});
+  await pending;
+  assert.equal(btn.disabled,false);
+  assert.equal(btn.textContent,'Запросить награду');
+  assert.equal(c.points,12000);
+});
