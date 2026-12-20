@@ -39,7 +39,7 @@
       this.retry=this.button(options.text('film.help'),'native-film-retry',()=>{this.panel.hidden=!this.panel.hidden;});
       this.retry.hidden=true;
       this.panel=document.createElement('div');this.panel.className='native-film-help-panel';this.panel.hidden=true;
-      this.other=this.button(options.text('film.other_server'),'native-film-option',()=>{this.wantsPlay=true;this.switchSource(true);});
+      this.other=this.button(options.text('film.other_server'),'native-film-option',()=>{this.panel.hidden=true;this.wantsPlay=true;this.switchSource(true);});
       this.low=this.button(options.text('film.low'),'native-film-option',()=>this.setQuality('360'));
       this.auto=this.button(options.text('film.auto'),'native-film-option',()=>this.setQuality('auto'));
       this.panel.append(this.other,this.low,this.auto);this.help.append(this.retry,this.panel);
@@ -51,10 +51,11 @@
         this.botFallback=this.button(options.text('film.bot_watch'),'native-film-option native-film-bot',async()=>{
           if(this.botFallback.disabled)return;
           this.cancelReconnect?.();
+          let label=options.text('film.bot_watch');
           this.botFallback.disabled=true;this.botFallback.textContent='Готовим видео в боте…';
-          try{const result=await options.onBotFallback();if(!this.destroyed){this.statusText(result.message||'');if(result.url&&result.status!=='start_bot')this.botFallback.textContent=options.text('mp.bot_chat');}}
+          try{const result=await options.onBotFallback();if(!this.destroyed){this.statusText(result.message||'');if(result.url&&result.status!=='start_bot')label=options.text('mp.bot_chat');}}
           catch(e){if(!this.destroyed)this.statusText(e.message||options.text('film.bot_failed'));}
-          finally{if(!this.destroyed)this.botFallback.disabled=false;}
+          finally{if(!this.destroyed){this.botFallback.textContent=label;this.botFallback.disabled=false;}}
         });
         this.botFallback.hidden=true;this.wrapper.append(this.botFallback);
       }
@@ -236,6 +237,16 @@
           }
           this.lateWatchdog(due);
           this.failure('progress_timeout');
+          // A Windows WebView may claim native HLS but never deliver metadata.
+          // Reuse the already scheduled mirror attempt and the warmed decoder.
+          const v=this.video;
+          if(this.options.windowsStartupRecovery&&this.engine==='native'&&!this.started&&!this.forceHls&&
+             this.index===0&&this.sources.length>1&&this.sources[0].type==='hls'&&this.sources[1].type==='hls'&&
+             this.quality==='auto'&&!this.resumePending&&!this.seekLoading&&!this.position&&
+             !v.paused&&!v.seeking&&v.readyState===0&&v.networkState===2&&root.Hls?.isSupported()){
+            this.forceHls=true;
+            this.diagnostic('milestone',{reason:'native_to_hls'});
+          }
           if(!this.recoverBufferedNativeStall())this.switchSource(false);
         };
         timer=setTimeout(check,delay);

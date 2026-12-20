@@ -273,3 +273,40 @@ setImmediate(()=>{
  Element.prototype.canPlayType=canPlay;
  console.log('OK buffered seek is capped at20s, never claims recovery, explicit pause cancels it');
 });
+
+// Windows WebView can report native HLS and never deliver metadata on either host.
+setImmediate(async()=>{
+ const canPlay=Element.prototype.canPlayType,supported=Hls.isSupported;
+ Element.prototype.canPlayType=()=> 'probably';
+ const sources=['primary','reserve'].map(host=>({url:'https://'+host+'.test/master',type:'hls'}));
+ const create=extra=>{
+  const p=new ctx.ClubFilmPlayer(new Element('div'),{sources,windowsStartupRecovery:true,text:k=>k,onEvent:()=>{},...extra});
+  Object.assign(p.video,{readyState:0,networkState:2});
+  p.play();return p;
+ };
+ try{
+  const log=[],p=create({onDiagnostic:e=>log.push(e)}),video=p.video;
+  advance(3999);assert.equal(p.index,0);assert(!p.hls);
+  advance(1);assert.equal(p.index,1);assert.equal(p.engine,'hls');assert.equal(p.hls.url,sources[1].url);
+  assert.strictEqual(video,p.video);assert(p.wantsPlay);assert(p.retry.hidden);
+  assert.equal(log.filter(e=>e.reason==='native_to_hls').length,1);
+  assert(!log.some(e=>e.event==='recovered'));
+  video.readyState=4;video.currentTime=1;video.fire('timeupdate');
+  assert(log.some(e=>e.event==='recovered'));p.destroy();
+  for(const [opts,media] of [[{windowsStartupRecovery:false},{}],[{position:12},{}],[{},{seeking:true}],[{},{readyState:1}],[{},{networkState:1}],[{sources:sources.map(s=>({...s,type:'mp4'}))},{}]]){
+   const guarded=create(opts);Object.assign(guarded.video,media);advance(8000);
+   assert(!guarded.forceHls);guarded.destroy();
+  }
+  const paused=create();paused.action('pause');advance(8000);assert.equal(paused.index,0);paused.destroy();
+  Hls.isSupported=()=>false;
+  const native=create();advance(4000);assert.equal(native.index,1);assert.equal(native.engine,'native');native.destroy();
+ }finally{Element.prototype.canPlayType=canPlay;Hls.isSupported=supported;}
+ const results=[new Error('offline'),{status:'start_bot',url:'https://t.me/example'},{status:'queued',url:'https://t.me/example'}];
+ const retry=create({onBotFallback:async()=>{const r=results.shift();if(r instanceof Error)throw r;return r;}});
+ for(const label of ['film.bot_watch','film.bot_watch','mp.bot_chat']){
+  const pending=retry.botFallback.onclick();assert(retry.botFallback.disabled);await pending;
+  assert.equal(retry.botFallback.textContent,label);assert(!retry.botFallback.disabled);
+ }
+ retry.retry.onclick();assert(!retry.panel.hidden);retry.other.onclick();assert(retry.panel.hidden);retry.destroy();
+ console.log('OK native Windows HLS startup fallback, guarded playback and reusable bot action');
+});
