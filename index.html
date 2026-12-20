@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v963 -->
+<!-- FILE_VERSION: index-v964 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v963';
+window.CLUB_BUILD_ID = 'app-v964';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4342,9 +4342,19 @@ header{padding:calc(max(var(--safe-top, 0px), 8px) + 20px) 0 20px;display:flex;a
   70%{transform:scale(1);filter:drop-shadow(0 0 2px rgba(255,184,77,.25))}
 }
 .saved-banner{display:flex;justify-content:space-between;align-items:center;background:var(--card2);border-radius:12px;padding:11px 14px;margin-bottom:12px;font-size:12.5px;font-weight:600}
-#saved-banner{flex-wrap:wrap;gap:12px;padding:14px;font-size:15px;scroll-margin-top:calc(var(--safe-top,0px) + 18px)}
+#saved-banner{flex-wrap:wrap;gap:12px;padding:14px;font-size:15px;scroll-margin-top:calc(var(--safe-top,0px) + 10px)}
 #view-library .clear-saved{font:inherit;font-weight:600;font-size:14px;color:var(--warm);cursor:pointer;background:none;border:0;border-radius:8px;padding:0;min-height:44px;text-decoration:underline;text-underline-offset:3px}
 #view-library .saved-state{display:grid;justify-items:center;gap:12px;text-align:center;padding:22px 14px;font-size:15px;line-height:1.5;color:var(--text-dim)}
+#streams-row .watch-later-tile:focus-visible{outline:2px solid var(--lecture-accent);outline-offset:-5px}
+#lib-list.is-saved{padding-bottom:14px}
+#lib-list.is-saved .lec-card-top{gap:14px;margin-bottom:14px}
+#lib-list.is-saved .lec-title{margin:0}
+#lib-list.is-saved .lec-side-btns{flex-direction:row;gap:14px}
+#lib-list.is-saved .lec-desc:empty,#lib-list.is-saved .lec-links:empty{display:none}
+#lib-list.is-saved .lec-save-status{margin:14px 0}
+#lib-list.is-saved .lec-links{margin-top:14px}
+#lib-list.is-saved .save-btn{border-radius:8px}
+#lib-list.is-saved .lec-links button{padding-inline:6px;overflow-wrap:anywhere}
 #view-library .library-topics{scroll-margin-top:calc(var(--safe-top,0px) + 18px)}
 :is(#view-library,#view-stream){--lecture-accent:#963e13}
 [data-theme="dark"] :is(#view-library,#view-stream){--lecture-accent:#ffb47c}
@@ -12779,7 +12789,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
     <div id="free-demo" style="display:none"></div>
 
     <div class="section-label">Библиотека</div>
-    <div id="saved-banner" class="saved-banner" style="display:none"><span id="saved-title" aria-live="polite"></span><button type="button" class="clear-saved" onclick="closeSavedList()">Все лекции</button></div>
+    <div id="saved-banner" class="saved-banner" style="display:none"><span id="saved-title" aria-live="polite"></span><button type="button" class="clear-saved" onclick="closeSavedList()">Назад</button></div>
     <div id="lib-categories" role="group" aria-label="Категории библиотеки" hidden></div>
     <details class="library-topics"><summary>Искать по темам</summary><div id="tag-filter-row" class="tag-filter-row"></div></details>
     <div id="dl-banner" class="dl-banner" style="display:none"></div>
@@ -32486,7 +32496,8 @@ function showOnbTip(key, sel, delay, force){
   /* Во время знакомства показываем только явно запрошенные подсказки. */
   if (onbActive && !force) return;
   try { localStorage.setItem('club_app_tip_' + key, '1'); } catch (e) {}
-  setTimeout(function(){
+  const timer=setTimeout(function(){
+    if(key==='onb.tip_saved')savedTipTimer=null;
     if (document.getElementById('ai-popup-overlay')?.classList.contains('open') ||
         (sel==='#mini-player' && (document.documentElement.hasAttribute('data-gg') || document.getElementById('fp-overlay')?.classList.contains('open') ||
           !document.getElementById('mini-player')?.offsetWidth))){
@@ -32497,6 +32508,7 @@ function showOnbTip(key, sel, delay, force){
     const txt = document.getElementById('onb-tip-text');
     if (!el || !txt) return;
     txt.textContent = t(key) || '';
+    el.dataset.tip=key;
     el.classList.add('open');
 
     const target = sel ? document.querySelector(sel) : null;
@@ -32528,6 +32540,7 @@ function showOnbTip(key, sel, delay, force){
     clearTimeout(window._onbTipTimer);
     window._onbTipTimer = setTimeout(hideOnbTip, 7000);
   }, delay || 500);
+  if(key==='onb.tip_saved')savedTipTimer=timer;
 }
 
 /* ══ ТОЧКА «НОВОЕ» НА ВКЛАДКЕ ════════════════════════════════════════════
@@ -35170,6 +35183,8 @@ function shareLecture(slug, mode, source){
 }
 
 let savedListOpen = false;
+let savedReturn = null;
+let savedTipTimer;
 let savedOwner = null;
 let savedRead = null;
 let savedLoadedAt = 0;
@@ -35240,10 +35255,11 @@ function updateSavedViews(){
   // позже, сохраняем положение уже открытой полки при изменении их высоты.
   const banner = savedListOpen && document.getElementById('saved-banner');
   const top = banner && banner.getBoundingClientRect().top;
+  const landing = savedListOpen && savedReturn?.pendingY!=null;
   renderPersonalPlanSection();
   if(savedListOpen){
     renderSavedList();
-    if(banner.offsetHeight && top >= 0 && top < innerHeight){
+    if(banner.offsetHeight && top >= 0 && top < innerHeight && !landing){
       const shift = banner.getBoundingClientRect().top - top;
       if(shift) window.scrollBy(0, shift);
     }
@@ -35311,7 +35327,7 @@ async function toggleSaved(slug){
   savedRead?.changes.set(slug, save);
   updateSavedViews();
   if(save){
-    if(!document.querySelector('#ci-overlay:not([hidden])')) showOnbTip('onb.tip_saved', '#streams-row .watch-later-tile', 700);
+    if(!savedListOpen && !document.querySelector('#ci-overlay:not([hidden])')) showOnbTip('onb.tip_saved', '#streams-row .watch-later-tile', 700);
     onbDone('lib');
     tourAdvanceOn('lecture_saved');
   }
@@ -35341,6 +35357,10 @@ function renderSavedList(){
   title.textContent = 'Смотреть позже' + (pending || failed || !allLectures.length && !libSignature ? '' : ' ('+count+')');
   const list = document.getElementById('lib-list');
   const focusedKey=document.activeElement?.closest?.('#lib-list [data-mag-key]')?.dataset.magKey;
+  const focused=document.activeElement;
+  const buttons=()=>Array.from(list.querySelectorAll('.save-btn[data-slug]'));
+  const clock=focused?.closest?.('#lib-list .save-btn[data-slug]');
+  const index=clock ? buttons().indexOf(clock) : -1;
   renderLibrary(filtered);
   if(issues.length)list.insertAdjacentHTML('afterbegin',issues.map(savedMagazineRow).join(''));
   if(focusedKey)magazineTrigger(list,focusedKey)?.focus({preventScroll:true});
@@ -35351,12 +35371,38 @@ function renderSavedList(){
       pending || !allLectures.length && !libSignature ? 'Загрузка…' : 'Здесь появятся отложенные занятия и выпуски журнала.';
     list.innerHTML = '<div class="saved-state">'+text+'</div>';
   }
+  if(index>=0){
+    const next=buttons();
+    const target=next.find(b=>b.dataset.slug===clock.dataset.slug) || next[Math.min(index,next.length-1)]
+      || list.querySelector('.saved-issue') || document.querySelector('#saved-banner button');
+    target?.focus({preventScroll:true});
+  }
+  // An empty loading state can initially run out of scroll space. Finish the
+  // original jump only if the reader has not moved or opened another layer.
+  const loading=!count && !failed && (pending || (!allLectures.length && !libSignature));
+  if(savedListOpen && savedReturn?.pendingY!=null && !loading){
+    const y=savedReturn.pendingY;
+    savedReturn.pendingY=null;
+    const banner=document.getElementById('saved-banner');
+    if(Math.abs(window.scrollY-y)<2 && banner.offsetHeight && focused===banner.querySelector('button') && !appBackLayer())
+      banner.scrollIntoView({block:'start',behavior:'instant'});
+  }
+  return !!loading;
 }
 
 function openSavedList(){
+  clearTimeout(savedTipTimer);
+  if(document.getElementById('onb-tip')?.dataset?.tip==='onb.tip_saved')hideOnbTip();
+  const owner=savedAccount();
+  if(!savedListOpen || savedReturn?.owner!==owner){
+    const tile=document.querySelector('#streams-row .watch-later-tile');
+    savedReturn={owner,top:tile?.getBoundingClientRect().top,rows:catalogueRowState(),
+      target:libraryTargetLecture?.slug};
+  }
+  savedReturn.pendingY=null;
   libraryTargetLecture = null;
   savedListOpen = true;
-  savedAccount();
+  document.getElementById('lib-list').classList.add('is-saved');
   if(savedMagazineKeys().length && (!magazineData || magazineDataOwner!==String(telegramId||'')))loadMagazine();
   if(telegramId && (!savedLoadedAt || savedFailed)) loadSavedSlugs();
   if(!allLectures.length && !libSignature) loadLibrary();
@@ -35364,27 +35410,39 @@ function openSavedList(){
   banner.style.display = 'flex';
   document.querySelector('#view-library .library-topics').hidden = true;
   libraryChips();
-  renderSavedList();
+  const loading=renderSavedList();
   banner.querySelector('button').focus({preventScroll:true});
-  banner.scrollIntoView({block:'start'});
+  banner.scrollIntoView({block:'start',behavior:'instant'});
+  if(loading) savedReturn.pendingY=window.scrollY;
 }
 
 function hideSavedList(){
+  savedReturn=null;
   savedListOpen = false;
+  document.getElementById('lib-list').classList.remove('is-saved');
   document.getElementById('saved-banner').style.display = 'none';
   document.querySelector('#view-library .library-topics').hidden = false;
 }
 
 function closeSavedList(){
+  const back=savedReturn?.owner===String(telegramId||'') ? savedReturn : null;
   hideSavedList();
-  libraryCategory='';
-  activeTagFilter = null;
-  renderTagFilter();
-  applyTagFilter();
-  const topics = document.querySelector('#view-library .library-topics');
-  topics.open = false;
-  topics.querySelector('summary').focus({preventScroll:true});
-  topics.scrollIntoView({block:'start'});
+  if(!back){returnToCatalogue();return;}
+  // Use current permissions and list order. Never restore detached lesson HTML.
+  const lesson=back.target && allLectures.find(l=>l.slug===back.target);
+  if(lesson){
+    libraryTargetLecture=lesson;
+    renderLibrary(lectureFamilyOf(lesson));
+  }else{
+    if(activeTagFilter && !allTags.includes(activeTagFilter))activeTagFilter=null;
+    renderTagFilter();
+    refreshCatalogueRows(back.rows);
+  }
+  const tile=document.querySelector('#streams-row .watch-later-tile');
+  if(!tile)return;
+  tile.focus({preventScroll:true});
+  if(Number.isFinite(back.top))window.scrollBy({top:tile.getBoundingClientRect().top-back.top,behavior:'instant'});
+  else tile.scrollIntoView({block:'center'});
 }
 
 let streamLoadVersion=0,streamReturn=null;
@@ -38137,10 +38195,10 @@ let lastCatalogueRow=null;
 let catalogueOwner;
 // Only a background refresh may carry open rows forward. Rebuild their actions
 // from current permissions and match by slug, never by the old list position.
-function refreshCatalogueRows(){
+function catalogueRowState(){
   const list=document.getElementById('lib-list');
   const opened=new Set();
-  let active,last,restored;
+  let active,last;
   // The initial public catalogue can arrive before web sign-in finishes.
   if(catalogueOwner==null || catalogueOwner===telegramId){
     for(const row of list.querySelectorAll('.lib-row[open]')){
@@ -38151,6 +38209,11 @@ function refreshCatalogueRows(){
       if(row.contains(document.activeElement))active=slug;
     }
   }
+  return {opened,active,last};
+}
+function refreshCatalogueRows({opened,active,last}=catalogueRowState()){
+  const list=document.getElementById('lib-list');
+  let restored;
   applyTagFilter();
   if(!opened.size)return;
   for(const row of list.querySelectorAll('.lib-row')){
@@ -40511,6 +40574,18 @@ function renderRecentRecordings(){
 }
 
 // The tab bar floats over the list. Only move keyboard focus that it would hide.
+document.getElementById('lib-list')?.addEventListener('focusin',event=>{
+  const button=event.target;
+  if(!savedListOpen || !button.matches('button:focus-visible'))return;
+  requestAnimationFrame(()=>{
+    if(!savedListOpen || document.activeElement!==button || appBackLayer())return;
+    const rect=button.getBoundingClientRect(),tabs=document.getElementById('tabbar');
+    const top=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
+    if(rect.top<top+16 || rect.bottom+16>(tabs?.offsetHeight?tabs.getBoundingClientRect().top:innerHeight))
+      button.scrollIntoView({block:'center',behavior:'instant'});
+  });
+});
+
 document.getElementById('recent-rec-list')?.addEventListener('focusin',event=>{
   const row=event.target;
   if(!row.matches('.list-item:focus-visible'))return;

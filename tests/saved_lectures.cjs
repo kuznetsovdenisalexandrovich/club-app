@@ -98,3 +98,71 @@ test('stream, filtered library, saved cards and AI resolve the same index indepe
   assert.match(section('async function openStream(key)','function listSignature'),/lecCardHtml\(l, i, 'stream'/);
   assert.match(section('function renderLibrary(items)', 'function rememberLastLecture'),/lecCardHtml\(l, i, 'library'/);
 });
+
+test('Watch later returns to the original tile, filters and expanded lessons even after retry',()=>{
+  let top=103,scroll=0,focused=false,restored=null,reset=0;
+  const tile={getBoundingClientRect:()=>({top}),focus:()=>{focused=true}};
+  const topics={open:true},list={classList:{add(){},remove(){}}};
+  const banner={style:{},querySelector:()=>({focus(){}}),scrollIntoView(){top=-200}};
+  const rows={opened:new Set(['sales_1']),last:'sales_1'};
+  const c={
+    document:{getElementById:id=>id==='lib-list'?list:banner,querySelector:q=>q.includes('watch-later')?tile:topics},
+    window:{scrollBy:o=>scroll+=o.top},telegramId:7,savedAccount:()=>String(c.telegramId),
+    savedListOpen:false,savedReturn:null,clearTimeout(){},savedTipTimer:null,libraryTargetLecture:null,savedMagazineKeys:()=>[],
+    savedLoadedAt:1,savedFailed:false,allLectures:[{slug:'sales_1'}],catalogueRowState:()=>rows,
+    allTags:['диалог'],activeTagFilter:'диалог',libraryCategory:'',libraryChips(){},renderSavedList:()=>false,
+    renderTagFilter(){},refreshCatalogueRows:r=>{restored=r},returnToCatalogue:()=>reset++
+  };
+  vm.runInNewContext(section('function openSavedList(){','let streamLoadVersion='),c);
+  c.openSavedList();
+  c.openSavedList();
+  c.closeSavedList();
+  assert.equal(scroll,-303);
+  assert(focused && topics.open && !topics.hidden);
+  assert.equal(c.activeTagFilter,'диалог');
+  assert.equal(restored,rows);
+  assert.equal(c.savedReturn,null);
+  c.openSavedList();
+  c.telegramId=8;
+  c.closeSavedList();
+  assert.equal(reset,1);
+});
+
+test('late bookmarks finish positioning once and respect scrolling away or a new dialog',()=>{
+  const back={},button={},banner={offsetHeight:64,querySelector:()=>button,scrollIntoView(){moves++}};
+  let moves=0,layer=null;
+  const list={};
+  const c={savedListOpen:true,savedReturn:back,savedSlugs:new Set(['a']),allLectures:[{slug:'a'}],
+    savedLoadedAt:1,savedFailed:false,magazineData:null,window:{scrollY:95},appBackLayer:()=>layer,
+    document:{activeElement:button,getElementById:id=>id==='saved-banner'?banner:list},renderLibrary(){}};
+  vm.runInNewContext(section('function savedMagazineKeys(){','function openSavedList(){'),c);
+  back.pendingY=60;
+  c.renderSavedList();
+  layer={};
+  back.pendingY=95;
+  c.renderSavedList();
+  assert.equal(moves,0);
+  layer=null;
+  back.pendingY=95;
+  c.renderSavedList();
+  c.renderSavedList();
+  assert.equal(moves,1);
+});
+
+test('opening Watch later cancels its own pending or visible hint, leaving player guidance alone',()=>{
+  let timer=0,hidden=0;
+  const tip={dataset:{tip:'onb.tip_listen'},classList:{remove(){hidden++}}};
+  const c={localStorage:{getItem(){},setItem(){}},onbActive:false,window:{},
+    document:{getElementById:()=>tip},setTimeout:()=>++timer,clearTimeout:id=>{if(id===timer)timer=0}};
+  vm.createContext(c);
+  vm.runInContext('let savedTipTimer;'+section('function onbTipSeen(key){','function onbSeenSet('),c);
+  const enter=section('function openSavedList(){','  const owner=savedAccount();')+'}openSavedList()';
+  c.showOnbTip('onb.tip_saved');
+  assert.equal(timer,1);
+  vm.runInContext(enter,c);
+  assert.equal(timer,0);
+  assert.equal(hidden,0);
+  tip.dataset.tip='onb.tip_saved';
+  vm.runInContext(enter,c);
+  assert.equal(hidden,1);
+});
