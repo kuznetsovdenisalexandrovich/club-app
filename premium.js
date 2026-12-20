@@ -58,7 +58,7 @@ function vpScreenBack(){
   consultReturn=null;
   return true;
  }
- if(!['active','success','offer','consult'].includes(screen)||window.MemberProfiles?.hasPremiumOrigin?.())return false;
+ if(!['active','success','offer','consult','notifications'].includes(screen)||window.MemberProfiles?.hasPremiumOrigin?.())return false;
  ++premiumRequest;
  if(profileReturn?.owner===premiumOwner()){
   switchView('profile');
@@ -140,6 +140,56 @@ document.addEventListener('submit',async e=>{
  update(current);
  if(form===current)current.querySelector('button').scrollIntoView({block:'nearest'});
 });
+// The introduction API confirms writes only. Until then, offer both choices.
+let hintChoice=null;
+function renderHintSettings(){
+ const owner=premiumOwner();
+ if(hintChoice?.owner!==owner)hintChoice={owner};
+ const {pending,enabled,failed}=hintChoice;
+ const text=pending?'Сохраняем выбор…':failed?'Не удалось подтвердить выбор. Попробуй ещё раз.':
+  enabled===false?'Подсказки отключены. Список шагов остался в приложении.':
+  enabled===true?'Подсказки о знакомстве с клубом включены.':
+  'Здесь можно отключить сообщения о знакомстве с клубом. Список шагов останется в приложении.';
+ const choices=(enabled!==false?btn('Отключить подсказки','unsubscribe'):'')+
+  (enabled!==true?btn('Включить подсказки','subscribe',true):'');
+ const view=document.getElementById('view-premium');
+ view.innerHTML='<div class="vp-content"><div class="card vp-hints">'+
+  '<div class="vp-consult-head">'+backButton+'<h1>Подсказки бота</h1></div>'+
+  '<p role="status" tabindex="-1">'+text+'</p>'+choices+'</div></div>';
+ // A quick second tap must not undo the first choice at the same position.
+ const remaining=(hintChoice.unlockAt||0)-Date.now();
+ if(pending||remaining>0){
+  const buttons=view.querySelectorAll('.vp-hints button:not(.inline-back)');
+  for(const button of buttons)button.disabled=true;
+  if(!pending)setTimeout(()=>{for(const button of buttons)button.disabled=false;},remaining);
+ }
+}
+async function setHintChoice(enabled){
+ const choice=hintChoice;
+ const current=()=>choice&&choice===hintChoice&&choice.owner===premiumOwner()&&screen==='notifications'&&premiumVisible();
+ if(!current()||choice.pending||choice.enabled===enabled)return;
+ choice.pending=true;
+ choice.unlockAt=Date.now()+400;
+ choice.failed=false;
+ renderHintSettings();
+ try{
+  const result=await apiRequest(API_URL+'/introduction/notifications',{
+   method:'POST',headers:{'Content-Type':'application/json',...sessionHeaders()},
+   body:JSON.stringify({enabled})
+  },20000);
+  if(result?.ok!==true||result.enabled!==enabled)throw Error();
+  choice.enabled=enabled;
+ }catch{
+  choice.failed=true;
+  choice.unlockAt=0;
+  choice.enabled=undefined;
+ }finally{
+  choice.pending=false;
+ }
+ if(!current())return;
+ renderHintSettings();
+ document.querySelector('#view-premium .vp-hints [role=status]')?.focus({preventScroll:true});
+}
 let premiumRequest=0;
 async function vpOpen(next='offer'){
  const request=++premiumRequest,owner=premiumOwner();
@@ -149,7 +199,9 @@ async function vpOpen(next='offer'){
  }
  if(consultation?.owner!==owner)consultation=null;
  const current=()=>request===premiumRequest&&premiumVisible()&&owner===premiumOwner();
- vpMount();screen=next;switchView('premium');document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card">Загружаю…</div>';
+ vpMount();screen=next;switchView('premium');
+ if(next==='notifications'){renderHintSettings();window.scrollTo(0,0);return;}
+ document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card">Загружаю…</div>';
  try{const fresh=await api('/state');if(!current())return;state=fresh;if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';if(screen==='goals'){const goals=await api('/goals');if(!current())return;goalState=goals;goalRevision++;goalLoadedAt=Date.now();}vpRender();}catch(e){if(!current())return;document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card"><p>'+(screen==='info'?'Не удалось загрузить описание.':esc(e.message))+'</p>'+btn('Повторить','reload')+'</div>';}
 }
 function plans(){return '<div class="vp-plans">'+['year','forever'].map(p=>'<button class="'+(p===plan?'selected':'')+'" data-vp-plan="'+p+'"><small>'+(p==='year'?'На год':'Навсегда')+'</small><strong>'+fmt(state.config[p+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</strong><small>Один платёж</small></button>').join('')+'</div>';}
@@ -168,6 +220,7 @@ function goalCard(r){
  return '<div class="card vp-goal-card'+(selected?' vp-goal-selected':'')+(selected&&ready?' vp-goal-ready':'')+'"><h2>'+esc(r.title)+'</h2><p class="vp-cost"><span>'+fmt(r.cost)+' баллов</span>'+(ready?'Уже хватает':'<a href="#donate-section" data-vp-earn="'+esc(r.key)+'">осталось '+fmt(left)+' '+pointsWord(left)+'</a>')+'</p><button class="vp-secondary" aria-pressed="'+selected+'" data-vp-goal="'+esc(r.key)+'">'+(selected?'Твоя цель':'Копить на это')+'</button>'+(selected?'<div class="vp-goal-progress" role="progressbar" aria-label="Прогресс накопления на '+esc(r.title)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(percent)+'"><i style="width:'+percent+'%"></i></div>':'')+'</div>';
 }
 function vpRender(){
+ if(screen==='notifications')return renderHintSettings();
  const c=state.config,p=state.profile;let h='';
  if(screen==='offer'||screen==='info')h='<section class="card vp-hero">'+badge+'<h1>Ближе к Денису.<br>Больше от клуба.</h1><p>Личная консультация, закрытые разборы и возможности для твоего бизнеса.</p></section><div class="card" id="vp-benefits" tabindex="-1">'+benefits(c)+'</div><div class="card"><h2>Подарок за покупку</h2><p>+'+fmt(c.gift_points)+' баллов при оплате рублями.</p></div>'+note+(p.active||p.entitled?'':btn('Выбрать премиум','checkout'));
  if(screen==='checkout')h=badge+'<h1>Твой '+infoLink('премиум')+'</h1>'+plans()+'<div class="card"><small>Разовая покупка · без автопродления</small><div class="vp-price">'+fmt(c[plan+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</div><p>Личная консультация включена.</p><p>'+(currency==='rubles'?'Подарок: '+fmt(c.gift_points)+' баллов.':'Подарочные баллы за эту покупку не начисляются.')+'</p></div>'+note+'<label class="vp-check"><input id="vp-consent" type="checkbox"><span>Понимаю: '+infoLink('премиум')+' — отдельный апгрейд, подписка клуба оплачивается отдельно</span></label>'+btn(currency==='rubles'?'Перейти к оплате':'Купить за '+fmt(c[plan+'_points'])+' баллов','buy')+btn(currency==='rubles'?'Посмотреть вариант за баллы':'Оплатить рублями','currency',true);
@@ -176,12 +229,12 @@ function vpRender(){
  if(screen==='active')h='<div class="card vp-hero"><div class="vp-member-head">'+backButton+badge+'</div><h1>'+(p.paused?'Твой '+infoLink('VIP')+' дождётся тебя':'Твой '+infoLink('премиум'))+'</h1><p>'+(p.paused?'На паузе. Вернись в клуб — срок продолжится с того же места.':p.forever?'Навсегда':p.until?'До '+new Date(p.until+'Z').toLocaleDateString('ru-RU'):'Активен')+'</p></div>'+ (p.paused?btn('Вернуться в клуб','base'):btn('Личная консультация','consult')+btn('Группа мастер-майндов','group',true)+btn('Оформление профиля','appearance',true))+btn('Мои карты','cards',true)+'<div class="card" id="vp-benefits" tabindex="-1">'+benefits(c,p.active&&!p.paused)+'</div>'+note;
  if(screen==='consult')h=renderConsult();
  if(screen==='goals')h='<h1>На что копим?</h1><p>Выбери цель. Баллы остаются доступными — ничего не списывается и не резервируется.</p>'+(goalState.unavailable?'<p class="vp-note">Прошлая цель сейчас недоступна. Можно выбрать другую.</p>':'')+goalState.items.filter(r=>!r.included_in_premium).map(goalCard).join('');
- if(screen==='notifications')h='<div class="card"><h1>Полезные штуки</h1><p>Можно отключить сообщения знакомства с приложением. Сам список шагов останется в приложении.</p>'+btn('Не получать уведомления о полезных штуках','unsubscribe')+btn('Снова получать подсказки','subscribe',true)+'</div>';
  document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="vp-content">'+h+'<p id="vp-status" role="status"></p></div>';if(document.getElementById('view-premium').classList.contains('active'))window.scrollTo(0,0);
  recordInterest();
 }
 async function act(name){
  if(name==='back')return vpScreenBack();
+ if(name==='unsubscribe'||name==='subscribe')return setHintChoice(name==='subscribe');
  if(name==='consult-edit'&&consultation?.sent&&consultation.owner===premiumOwner()){consultation.sent=false;vpRender();return;}
  if(name==='consult'&&!busy)consultReturn={owner:premiumOwner(),screen,top:window.scrollY};
  if(name==='return-profile')return MemberProfiles.premiumBack();if(busy)return;
@@ -199,7 +252,6 @@ async function act(name){
   screen='pending';vpRender();if(r.payment_url){if(window.Telegram?.WebApp?.openLink)Telegram.WebApp.openLink(r.payment_url);else window.open(r.payment_url,'_blank','noopener');}
  }
  if(name==='check'){order=order||sessionStorage.getItem('club_vip_order');if(!order)throw Error('Заказ не найден');const r=await api('/orders/'+encodeURIComponent(order));if(r.status==='paid'){state=await api('/state');screen='success';vpRender();MemberProfiles.load();}else showError('Подтверждение пока не пришло. Можно проверить позже.');}
- if(name==='unsubscribe'||name==='subscribe'){await apiRequest(API_URL+'/introduction/notifications',{method:'POST',headers:{'Content-Type':'application/json',...sessionHeaders()},body:JSON.stringify({enabled:name==='subscribe'})},20000);showError(name==='unsubscribe'?'Уведомления знакомства отключены.':'Уведомления знакомства включены.');}
  }catch(e){showError(e.message||'Не получилось. Попробуй ещё раз.');}finally{busy=false;}
 }
 async function refreshGoal(){if(!isMember){document.getElementById('vp-goal-bar')?.remove();return;}if(goalPending)return goalPending;if(Date.now()-goalLoadedAt<30000){drawGoal();return;}const revision=goalRevision;goalPending=(async()=>{try{const fresh=await api('/goals');if(revision!==goalRevision)return;goalState=fresh;goalLoadedAt=Date.now();drawGoal();}catch(e){}finally{goalPending=null;}})();return goalPending;}
