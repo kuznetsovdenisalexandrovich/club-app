@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v968 -->
+<!-- FILE_VERSION: index-v969 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v968';
+window.CLUB_BUILD_ID = 'app-v969';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12294,6 +12294,19 @@ body:has(#ci-overlay:not([hidden])){overflow:hidden}
 body:has(:is(#tg-access-overlay,#vk-access-overlay).open) #ci-overlay:has(.ci-flow){visibility:hidden}
 @media(max-width:360px){.ci-sheet .ci-flow{gap:16px}.ci-flow .ci-fragment{padding:14px}.ci-sheet .ci-media .ci-audio{font-size:14px}}
 
+/* One step at a time, including the browser close button. */
+#ci-overlay .ci-close{display:grid;place-items:center;padding:0;color:var(--text)}
+#ci-overlay .ci-step:disabled{cursor:default;opacity:1}
+#ci-overlay .ci-step small{overflow-wrap:anywhere}
+#ci-overlay .ci-steps .ci-step-next:not(.ci-step-join){background:linear-gradient(115deg,#fff9,#fff4);border-color:var(--warm)}
+[data-theme=dark] #ci-overlay .ci-steps .ci-step-next:not(.ci-step-join){background:linear-gradient(115deg,#ffffff09,#ffffff03)}
+#ci-overlay .ci-flow .ci-primary{background:rgba(255,255,255,.16);color:var(--text);border:1px solid var(--warm);box-shadow:inset 0 1px 0 #ffffff36,0 4px 16px #ec784328}
+[data-theme=dark] #ci-overlay .ci-flow .ci-primary{background:#ffffff08}
+#ci-overlay .ci-detail h2{padding-right:54px}
+#ci-overlay .ci-detail .ci-primary+.ci-primary{margin:0;border-color:var(--border);box-shadow:none}
+#ci-overlay .ci-sheet:has(.ci-detail){padding:22px 18px 18px}
+#ci-overlay .ci-sheet:has(#ci-question) .ci-eyebrow{margin-bottom:0}
+#ci-overlay .ci-result :is(.ci-audio,.ci-stamp,.ci-save[aria-pressed=false]){color:var(--text)}
 .ci-sheet[tabindex="-1"]:focus{outline:none}
 .ci-flow [hidden]{display:none!important}
 .ci-sheet .ci-flow .ci-eyebrow{margin-bottom:2px}
@@ -58153,7 +58166,7 @@ window.ClubIntroduction = (function(){
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active=()=>!!(state?.active && isMember);
   const videoReceipts=new Set();
-  let shownStepSignature='';
+  let shownStepSignature='', listReturn=null;
   const videoStep=s=>s.action==='custom'&&s.target==='onboarding_video';
   const displayPercent=()=>15+Math.round(.85*Math.min(100,Math.max(0,Number(state?.percent)||0)));
   let viewer=null, draft='', fromList=false, flow='home', seen=new Set(), observer, timer=0, deferred=new Map();
@@ -58162,7 +58175,7 @@ window.ClubIntroduction = (function(){
     window.MemberProfiles?.contactPrompt?.(telegramId,null);
     guideRanges=[];guideOwner=null;
     if(viewer===null&&!state)return;
-    viewer=null;state=null;draft='';fromList=false;restoreAudio=null;supportReturn=null;videoClock=null;seen.clear();deferred.clear();
+    viewer=null;state=null;draft='';fromList=false;listReturn=null;restoreAudio=null;supportReturn=null;videoClock=null;seen.clear();deferred.clear();
     if(timer)clearTimeout(timer);timer=0;observer?.disconnect();
     ciClose();
     const body=document.getElementById('ci-body');if(body)body.innerHTML='';
@@ -58210,8 +58223,14 @@ window.ClubIntroduction = (function(){
     const send=document.querySelector('[data-ci=submit]');if(send)send.hidden=false;
     status('');
   });
+  function listPosition(id){
+    const list=document.querySelector('#ci-overlay:not([hidden]) .ci-steps');
+    if(!list)return null;
+    const focused=document.activeElement;
+    return {top:list.scrollTop,id:id||(list.contains(focused)?focused.dataset.id:null),cap:list.style.maxHeight};
+  }
   function back(){
-    if(fromList&&document.querySelector('#ci-overlay:not([hidden]) .ci-flow'))return steps();
+    if(fromList&&document.querySelector('#ci-overlay:not([hidden]) .ci-flow'))return steps(listReturn);
     ciClose();
   }
   function listen(lec,sec){
@@ -58241,7 +58260,7 @@ window.ClubIntroduction = (function(){
     const prev=supportReturn;supportReturn=null;
     if(navigate)return;
     if(!prev||prev.owner!==viewer||!active()||viewer!==telegramId)return;
-    if(prev.sent){draft='';if(fromList)steps();return;}
+    if(prev.sent){draft='';if(fromList)steps(listReturn);return;}
     const field=document.getElementById('ci-question'), sheet=document.querySelector('.ci-sheet');
     if(!field||!sheet||field.value.trim()!==draft)return;
     document.getElementById('ci-overlay').hidden=false;
@@ -58327,9 +58346,9 @@ window.ClubIntroduction = (function(){
   function ciMount(){
     if(document.getElementById('ci-overlay'))return;
     const overlay=document.createElement('div');overlay.id='ci-overlay';overlay.hidden=true;overlay.className='ci-overlay';
-    overlay.innerHTML='<section class="ci-sheet" role="dialog" aria-modal="true" aria-label="Знакомство с клубом"><button class="ci-close" data-ci="close" aria-label="Закрыть">×</button><div id="ci-body"></div><p id="ci-status" role="status"></p></section>';
+    overlay.innerHTML='<section class="ci-sheet" role="dialog" aria-modal="true" aria-label="Знакомство с клубом"><button class="ci-close" data-ci="close" aria-label="Закрыть"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div id="ci-body"></div><p id="ci-status" role="status"></p></section>';
     document.body.appendChild(overlay);
-    overlay.addEventListener('click',e=>{if(e.target===overlay)ciClose();});
+    overlay.addEventListener('click',e=>{if(e.target===overlay)back();});
   }
   function ciShow(html){++viewRevision;ciMount();if(document.getElementById('ci-overlay').hidden)previousFocus=document.activeElement;document.getElementById('ci-body').innerHTML=html;document.getElementById('ci-status').textContent='';document.getElementById('ci-overlay').hidden=false;document.querySelector('#ci-overlay .ci-sheet').scrollTop=0;const sheet=document.querySelector('#ci-overlay .ci-sheet');sheet.tabIndex=-1;sheet.focus({preventScroll:true});observe();window.appSyncNavigation?.();}
   function ciClose(){++viewRevision;const o=document.getElementById('ci-overlay');if(o)o.hidden=true;observer?.disconnect();previousFocus?.focus?.({preventScroll:true});window.appSyncNavigation?.();}
@@ -58379,7 +58398,7 @@ window.ClubIntroduction = (function(){
     if(Number.isFinite(state.points))points=state.points;
     renderLevelCard();
     bar.innerHTML='<span>Знакомство '+displayPercent()+'%</span><i style="width:'+displayPercent()+'%"></i>';
-    if(document.querySelector('#ci-overlay:not([hidden]) .ci-steps')&&shownStepSignature!==orderedSteps().map(s=>s.id+':'+s.done).join('|'))steps();
+    if(document.querySelector('#ci-overlay:not([hidden]) .ci-steps')&&shownStepSignature!==orderedSteps().map(s=>s.id+':'+s.done).join('|'))steps(listPosition());
     if(!quiet){if(host){host.innerHTML='';host.dataset.ciOwned='1';}return;}
     if(host){host.dataset.ciOwned='1';host.innerHTML='<button class="ci-start" data-ci="start">'+(state.result?'Мой вопрос Денису':'Задать вопрос Денису')+' <svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 24 24" fill="none" style="flex-shrink:0"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'; }
   }
@@ -58449,15 +58468,29 @@ window.ClubIntroduction = (function(){
       (l?'<p class="ci-caption">Вопрос сохранён для Дениса. Личный ответ появится на главной, когда он его добавит.</p>':'')+invite+
       '<button class="ci-inline ci-continue" data-ci="steps">Вернуться к знакомству</button></div>');
   }
-  async function steps(){
+  async function steps(position=null){
     if(!active()&&!await ciLoad())return;
     if(failedVideoReceipts.size)void videoProgress(null,true);
-    flow='list';fromList=false;const ordered=orderedSteps();
+    flow='list';fromList=false;listReturn=null;const ordered=orderedSteps();
     shownStepSignature=ordered.map(s=>s.id+':'+s.done).join('|');
     const next=ordered.find(s=>!s.done);
-    ciShow('<div class="ci-steps-heading" data-fact="steps"><div class="ci-eyebrow">Необязательно · в любом порядке</div><h2>Знакомство с клубом</h2></div><div class="ci-steps">'+ordered.map(s=>'<button class="ci-step '+(s.done?'ci-step-done':'ci-step-todo')+(s===next?' ci-step-next':'')+(s===next&&['channel','chat'].includes(s.action)?' ci-step-join':'')+'" title="'+esc(s.title)+'" aria-label="'+esc(s.title+(s.done?' — выполнено':''))+'" data-ci="step" '+(videoStep(s)?'data-fact="video_visible"':s.action==='first'?'data-fact="ask_visible"':'')+' data-id="'+esc(s.id)+'"><span class="ci-step-icon" aria-hidden="true">'+(s.done?'<svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>':videoStep(s)?playIcon:'<svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>')+'</span><span class="ci-step-copy"><strong>'+esc(s.title)+'</strong><small>'+esc(s.description)+'</small></span>'+(s.done||s.reward?'<b>'+(s.done?'Готово':'+'+s.reward)+'</b>':'')+'</button>').join('')+'</div>');
+    const canOpen=s=>!s.done||videoStep(s)||['first','profile','game'].includes(s.action);
+    ciShow('<div class="ci-steps-heading" data-fact="steps"><div class="ci-eyebrow">Необязательно · в любом порядке</div><h2>Знакомство с клубом</h2></div><div class="ci-steps">'+ordered.map(s=>'<button class="ci-step '+(s.done?'ci-step-done':'ci-step-todo')+(s===next?' ci-step-next':'')+(s===next&&['channel','chat'].includes(s.action)?' ci-step-join':'')+'" title="'+esc(s.title)+'" aria-label="'+esc(s.title+(s.done?' — выполнено':''))+'" data-ci="step" '+(canOpen(s)?'':'disabled ')+(videoStep(s)?'data-fact="video_visible"':s.action==='first'?'data-fact="ask_visible"':'')+' data-id="'+esc(s.id)+'"><span class="ci-step-icon" aria-hidden="true">'+(s.done?'<svg viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></svg>':videoStep(s)?playIcon:'<svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg>')+'</span><span class="ci-step-copy"><strong>'+esc(s.title)+'</strong><small>'+esc(s.description)+'</small></span>'+(s.done||s.reward?'<b>'+(s.done?'Готово':'+'+s.reward)+'</b>':'')+'</button>').join('')+'</div>');
+    const revision=viewRevision;
     requestAnimationFrame(()=>{
+      if(!sameView(revision))return;
       const list=document.querySelector('#ci-overlay .ci-steps'),target=list?.querySelector('.ci-step-next');
+      if(list&&position){
+        if(position.cap)list.style.maxHeight=position.cap;
+        list.scrollTop=position.top;
+        const row=Array.from(list.children).find(el=>el.dataset.id===position.id);
+        if(row&&!row.disabled){
+          row.focus({preventScroll:true});
+          const a=list.getBoundingClientRect(),b=row.getBoundingClientRect();
+          if(b.bottom<a.top+24||b.top>a.bottom-24)row.scrollIntoView({block:'nearest'});
+        }
+        return;
+      }
       if(target){const a=list.getBoundingClientRect(),b=target.getBoundingClientRect();list.scrollTop+=b.top-a.top+b.height/2-list.clientHeight/2;}
       if(list&&list.scrollHeight>list.clientHeight+2){
         const bounds=list.getBoundingClientRect();
@@ -58476,15 +58509,25 @@ window.ClubIntroduction = (function(){
   async function doStep(id){
     const s=state.steps.find(x=>x.id===id);if(!s)return;
     if(videoStep(s)){ciClose();openVideoPopup('onboarding',true);return;}
-    if(s.action==='first')return ciStart('list');
+    if(s.action==='first'){listReturn=listPosition(id);return ciStart('list');}
     if(s.action==='profile')return profile();
     if(s.action==='game'){ciClose();openQuiz(false,'member');return;}
     if(s.done)return;
-    ciClose();
-    if(s.action==='goal'){ciClose();window.ClubPremium?.open('goals');return;}
     if(s.action==='custom'){
-      ciShow('<h2>'+esc(s.title)+'</h2><p>'+esc(s.description)+'</p>'+(s.target?'<button class="ci-primary" data-ci="custom-open" data-id="'+esc(s.id)+'">'+esc(s.button)+'</button>':'')+'<button class="ci-primary" data-ci="complete" data-id="'+esc(s.id)+'">Готово</button>');return;
+      listReturn=listPosition(id);fromList=true;
+      ciShow('<div class="ci-flow ci-detail"><h2>'+esc(s.title)+'</h2><p>'+esc(s.description)+'</p>'+(s.target?'<button class="ci-primary" data-ci="custom-open" data-id="'+esc(s.id)+'">'+esc(s.button)+'</button>':'')+'<button class="ci-primary" data-ci="complete" data-id="'+esc(s.id)+'">Готово</button></div>');return;
     }
+    if(s.action==='home'){
+      const position=listPosition(id),owner=viewer;
+      ciClose();
+      const revision=viewRevision;
+      openAddToHomeScreenPopup(()=>{
+        if(revision===viewRevision&&owner===viewer&&owner===telegramId&&active())steps(position);
+      });
+      return;
+    }
+    ciClose();
+    if(s.action==='goal'){window.ClubPremium?.open('goals');return;}
     if(s.action==='intro'){nbDoStep(s.action);state=await ciApi('/complete',{step_id:s.id});ciRender();return;}
     nbDoStep(s.action);
   }
@@ -58507,8 +58550,8 @@ window.ClubIntroduction = (function(){
     ciClose();return window.ClubPremium.open('info');
   }
   async function ciAction(button){
-    const name=button.dataset.ci;if(name==='close')return ciClose();if(busy)return;
-    if(name==='game'){ciClose();openQuiz(false,'member');return;}if(name==='close')return ciClose();if(name==='start')return ciStart();if(name==='steps')return steps();if(name==='submit')return submit();if(name==='profile')return profile();if(name==='gift')return gift();
+    const name=button.dataset.ci;if(name==='close')return back();if(busy)return;
+    if(name==='game'){ciClose();openQuiz(false,'member');return;}if(name==='start')return ciStart();if(name==='steps')return steps(fromList?listReturn:null);if(name==='submit')return submit();if(name==='profile')return profile();if(name==='gift')return gift();
     if(name==='step')return doStep(button.dataset.id);
     if(name==='custom-open'){const step=state.steps.find(s=>s.id===button.dataset.id);ciClose();if(step?.target)runAppRoute(step.target);return;}
     if(name==='perks'){const el=document.getElementById('ci-perks');el.hidden=!el.hidden;return;}
@@ -58543,11 +58586,22 @@ window.ClubIntroduction = (function(){
       oneCardItems=[l];openLectureLink(0,platform,'one');return;
     }
     if(name==='audio'&&l)return listen(l,r.fragments?.[Number(button.dataset.idx)]?.seconds);
-    if(name==='complete'){const revision=viewRevision;busy=true;try{state=await ciApi('/complete',{step_id:button.dataset.id});ciRender();if(sameView(revision))steps();}catch(e){if(sameView(revision))status(e.message);}finally{busy=false;}return;}
+    if(name==='complete'){
+      const revision=viewRevision,owner=viewer;
+      busy=true;button.disabled=true;
+      try{
+        const next=await ciApi('/complete',{step_id:button.dataset.id});
+        if(owner!==viewer||owner!==telegramId||!active())return;
+        state=next;ciRender();
+        if(sameView(revision))steps(listReturn);
+      }catch(e){if(sameView(revision))status('Не удалось отметить шаг. Попробуй ещё раз.');}
+      finally{busy=false;if(button.isConnected)button.disabled=false;}
+      return;
+    }
     if(name==='premium'){const revision=viewRevision;busy=true;button.disabled=true;try{const r=await ciApi('/premium',{request_id:'welcome_month'});if(sameView(revision))ciShow('<h2><a href="#view-premium" class="vp-info-link" data-vp-info>Премиум</a> активен</h2><p>До '+esc(new Date(r.until).toLocaleDateString('ru-RU'))+'. Все возможности уже доступны.</p><button class="ci-primary" data-ci="close">Отлично</button>');MemberProfiles.load();}catch(e){if(sameView(revision))status(e.message||'Не удалось активировать. Попробуй ещё раз.');}finally{busy=false;if(button.isConnected)button.disabled=false;}}
   }
   document.addEventListener('click',e=>{const b=e.target.closest('[data-ci]');if(b)ciAction(b).catch(()=>status('Не удалось выполнить действие. Попробуй ещё раз.'));});
-  document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden)return;if(e.key==='Escape')back();if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href],summary')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});
+  document.addEventListener('keydown',e=>{const o=document.getElementById('ci-overlay');if(!o||o.hidden||e.defaultPrevented||(!o.contains(e.target)&&e.target!==document.body))return;if(e.key==='Escape'){e.preventDefault();return back();}if(e.key==='Tab'){const list=[...o.querySelectorAll('button:not(:disabled),textarea,a[href],summary')].filter(x=>x.offsetParent!==null);const first=list[0],last=list.at(-1);if(e.shiftKey&&(document.activeElement===first||document.activeElement===o.querySelector('.ci-sheet'))){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});
   window.addEventListener('focus',()=>{if(active())ciLoad();});
   return {active,loaded:()=>viewer===telegramId&&!!state,back,bindVideo,audioBack,supportBack,supportSent,reset,remaining:()=>active()&&Number(state?.percent)<100,load:ciLoad,render:ciRender,start:ciStart,steps,premium,profileSaved,record,videoProgress};
 })();

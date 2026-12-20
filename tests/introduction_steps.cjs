@@ -100,3 +100,45 @@ for(const source of ['external','inline']){
    assert.equal(f.calls.length,1);
  });
 }
+
+for(const source of ['external','inline']){
+ test(source+': a nested question and a custom step return to their row without completing it',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   const state=f.getState();
+   state.steps.push({id:'extra',action:'custom',title:'Встреча',description:'Посмотри расписание',done:false});
+   await intro.load();await intro.steps();
+   const list={style:{},scrollTop:0,querySelector:()=>null},body=f.node('ci-body');
+   const original=f.c.document.querySelector;
+   f.c.document.querySelector=selector=>{
+     if(selector.endsWith(' .ci-steps')&&body.innerHTML.includes('class="ci-steps"'))return list;
+     if(selector.endsWith(' .ci-flow'))return body.innerHTML.includes('ci-flow')?{}:null;
+     return original(selector);
+   };
+   for(const id of ['first','extra']){
+     let focus=false;
+     list.children=[{dataset:{id},focus(){focus=true},getBoundingClientRect:()=>({top:50,bottom:100})}];
+     list.getBoundingClientRect=()=>({top:0,bottom:300});
+     list.scrollTop=253;
+     f.click(id);await flush();
+     assert.match(body.innerHTML,/ci-flow/);
+     list.scrollTop=0;intro.back();await flush();
+     assert.match(body.innerHTML,/class="ci-steps"/);
+     assert.equal(list.scrollTop,253);assert.ok(focus);
+   }
+   assert.deepEqual(f.calls,[]);
+   intro.back();assert.equal(f.node('ci-overlay').hidden,true);
+ });
+ test(source+': installation has a parent only while the same participant is still there',async()=>{
+   const f=fixture(source),intro=f.c.ClubIntroduction;
+   let onClose;
+   f.c.openAddToHomeScreenPopup=fn=>onClose=fn;
+   await intro.load();await intro.steps();
+   const hidden=()=>f.node('ci-overlay').hidden;
+   f.click('home');await flush();assert.ok(hidden());
+   onClose();await flush();assert.ok(!hidden());
+   f.click('home');await flush();await intro.start();intro.back();onClose();await flush();
+   assert.ok(hidden());
+   await intro.steps();f.click('home');await flush();
+   f.c.telegramId=2;onClose();await flush();assert.ok(hidden());
+ });
+}
