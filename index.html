@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v967 -->
+<!-- FILE_VERSION: index-v968 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v967';
+window.CLUB_BUILD_ID = 'app-v968';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -8558,13 +8558,15 @@ button.cv-sheet-cancel{width:100%;border:0;background:none;font:inherit;font-siz
 .zoom-stage img{max-width:100vw;max-height:100vh;display:block;
   user-select:none;-webkit-user-select:none;-webkit-user-drag:none;pointer-events:none}
 .zoom-close{position:absolute;top:calc(var(--safe-top, 0px) + 12px);right:14px;
-  width:38px;height:38px;border-radius:50%;border:1px solid rgba(241,234,224,.28);
+  width:44px;height:44px;border-radius:50%;border:1px solid rgba(241,234,224,.28);
   background:rgba(20,18,30,.6);color:#F1EAE0;font-size:17px;cursor:pointer;
   display:flex;align-items:center;justify-content:center;z-index:2}
 .zoom-hint{position:absolute;bottom:calc(env(safe-area-inset-bottom, 0px) + 22px);
   left:50%;transform:translateX(-50%);font-size:12px;color:rgba(241,234,224,.55);
   text-align:center;padding:0 20px;transition:opacity .4s ease;pointer-events:none}
 .zoom-hint.hidden{opacity:0}
+#zoom-overlay:focus{outline:none}
+#zoom-close:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 
 /* Лупа в углу крупной карточки — иначе неочевидно, что её можно приблизить */
 .reveal-big-card{cursor:zoom-in}
@@ -17604,10 +17606,11 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
   </div>
 </div>
 
-<div class="zoom-overlay" id="zoom-overlay">
+<div class="zoom-overlay" id="zoom-overlay" role="dialog" aria-modal="true" aria-label="Просмотр изображения" tabindex="-1"
+     onkeydown="if(event.key==='Tab'&&!document.getElementById('zoom-close').offsetWidth)event.preventDefault();else scheduleDayKeys(event,closeCardZoom)">
   <div class="zoom-stage" id="zoom-stage"><img id="zoom-img" alt="" data-nofade></div>
   <div class="zoom-loading" id="zoom-loading">Загружаю…</div>
-  <button class="zoom-close" id="zoom-close" onclick="closeCardZoom()">✕</button>
+  <button type="button" class="zoom-close" id="zoom-close" aria-label="Закрыть изображение" onclick="closeCardZoom()"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   <div class="zoom-hint" id="zoom-hint" data-text="misc.a3">Двумя пальцами приблизить · двойной тап — быстро</div>
 </div>
 
@@ -33891,8 +33894,8 @@ function openLectureAsGuest(l){
 }
 
 /* mode: '' | 'audio' | 'insights' */
-async function openLectureByKey(key, mode, momentSeconds, stillHere){
-  if (!ensureBotAccess(function(){ openLectureByKey(key, mode, momentSeconds, stillHere); })) return;
+async function openLectureByKey(key, mode, momentSeconds, stillHere, onOpened){
+  if (!ensureBotAccess(function(){ openLectureByKey(key, mode, momentSeconds, stillHere, onOpened); })) return;
   await ensureLibrary();
   if(stillHere&&!stillHere())return;
   let lec = lectureBySafeKey(key);
@@ -33927,6 +33930,7 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
     return;
   }
   showSingleLecture(lec);
+  onOpened?.(lec);
 
   // Гостю доступны идеи и разрешённый сервером аудиофрагмент. Семья
   // начинается с теории, поэтому номер практики ищем после сортировки.
@@ -38286,6 +38290,7 @@ function expandCatalogueRow(row){
   if(l)row.insertAdjacentHTML('beforeend',lecCardHtml(l,i,'library',{compact:true}));
 }
 function renderLibrary(items) {
+  window.ClubReviews?.syncLesson?.(libraryTargetLecture,savedListOpen);
   const fo = libFamilyOrder(items || []);
   items = fo.items;
   if(typeof libraryChips==='function')libraryChips();
@@ -51009,17 +51014,20 @@ function cardImageFallbackUrl(value){
   }catch(_){return '';}
 }
 
-function openCardZoom(url){
+function openCardZoom(url,reviewImage=null){
   if (!url) return;
   // Палец вёл карточку в сторону — это был свайп, а не тап. Без этой проверки
   // каждое пролистывание заканчивалось бы открытием увеличения
-  if (browseSwipeMoved){ browseSwipeMoved = false; return; }
+  if (browseSwipeMoved){ browseSwipeMoved = false; if(!reviewImage)return; }
   const ov  = document.getElementById('zoom-overlay');
   const img = document.getElementById('zoom-img');
   if (!ov || !img) return;
 
   zoomReset();
+  ov.zoomReturn=reviewImage||document.activeElement;
+  img.alt=reviewImage?.alt||'Карта коллекции';
   ov.classList.add('open');
+  ov.focus({preventScroll:true});
 
   // Полная версия весит около полумегабайта — без индикатора выглядело бы
   // так, будто увеличение не сработало
@@ -51030,7 +51038,7 @@ function openCardZoom(url){
   img.onerror = function(){
     const fallback=!recovered&&!document.hidden&&navigator.onLine!==false&&ov.classList.contains('open')?cardImageFallbackUrl(img.src):'';
     if(fallback){recovered=true;img.src=fallback;return;}
-    if(load){load.style.display='';load.textContent='Не удалось загрузить. Закрой и открой карту ещё раз.';}
+    if(load){load.style.display='';load.textContent='Не удалось загрузить изображение. Закрой и открой его ещё раз.';}
   };
   img.src = url;
 
@@ -51046,8 +51054,10 @@ function openCardZoom(url){
 
 function closeCardZoom(){
   const ov = document.getElementById('zoom-overlay');
-  if (ov) ov.classList.remove('open');
+  const target=ov?.zoomReturn;
+  if (ov){ov.zoomReturn=null;ov.classList.remove('open');}
   zoomReset();
+  if(target?.isConnected&&target.offsetWidth&&target!==document.body)target.focus({preventScroll:true});
 }
 
 function wireZoomGestures(){
@@ -59446,17 +59456,20 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
 
 </style>
 <style data-club-bundle="reviews.css">#view-reviews{padding-bottom:calc(96px + env(safe-area-inset-bottom));}
-.review-heading{display:flex;align-items:baseline;gap:12px;margin:16px 0;font-family:var(--disp);font-size:28px;}
+.review-heading{display:flex;align-items:center;gap:16px;margin:16px 0;font-family:var(--disp);font-size:28px;}
 #review-count{font:14px var(--body, sans-serif);opacity:.5;}
 #review-filters{display:flex;flex-wrap:wrap;gap:16px;margin:0 0 16px;}
-.review-filter{min-height:44px;padding:10px 13px;border-radius:24px;border:1px solid var(--border, #8885);background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer;}
-.review-filter[aria-pressed=true]{background:rgba(255,141,75,.16);border-color:#d88b55;}
+.review-filter{min-height:44px;padding:10px 13px;border-radius:24px;border:1px solid var(--border, #8885);background:var(--card2);box-shadow:var(--shadow);color:var(--text);font:inherit;font-size:14px;overflow-wrap:anywhere;cursor:pointer;}
+.review-filter[aria-pressed=true]{border-color:var(--warm);box-shadow:0 0 10px rgba(235,101,47,.18);}
 #review-list{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start;}
-.review-card{min-width:0;padding:12px;border:1px solid var(--border,#8883);border-radius:22px;background:var(--card,transparent);}
+.review-card{display:flex;flex-wrap:wrap;align-items:center;gap:16px;min-width:0;padding:12px;border:1px solid var(--border,#8883);border-radius:22px;background:var(--card,transparent);}
 .review-card img,.review-card video{display:block;width:100%;height:auto;max-height:none;border-radius:12px;}
 .review-card video{aspect-ratio:1;object-fit:contain;background:#111;}
-.review-card .access-btn{margin:16px 0 0;width:100%;min-height:46px;}
-.review-source{display:block;text-align:right;margin-top:14px;font-size:14px;color:var(--text-dim);text-underline-offset:3px;}
+.review-card .access-btn{flex:1 1 138px;min-width:0;white-space:normal;overflow-wrap:anywhere;margin:0;min-height:46px;}
+.review-card .review-image-crop{width:100%}
+#view-reviews .access-btn{color:var(--text);font:inherit;font-size:14px;font-weight:650;}
+#view-reviews :is(button,a,img,video,summary,.review-card){scroll-margin-block:calc(var(--safe-top,0px) + 18px) calc(140px + env(safe-area-inset-bottom,0px));}
+.review-source{display:flex;align-items:center;justify-content:flex-end;min-height:44px;margin-left:auto;font-size:14px;color:var(--text);text-underline-offset:3px;}
 #review-more,#review-retry{margin:24px auto;min-height:46px;}
 #review-more[hidden],#review-retry[hidden]{display:none!important;}
 @media(max-width:620px){#review-list{grid-template-columns:minmax(0,1fr);gap:20px;}.review-card{padding:8px;}.review-heading{font-size:25px;}}
@@ -59464,10 +59477,11 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
 .review-card img[hidden],.review-card video[hidden]{display:none;}
 .review-media-error,#review-return{display:flex;align-items:center;justify-content:center;gap:12px;min-height:44px;background:none;border:0;color:inherit;font:inherit;cursor:pointer}
 .review-media-error{width:100%;padding:16px 12px;text-decoration:underline;text-underline-offset:4px}
-#review-return{margin:0 0 16px;scroll-margin-top:16px}
-#review-return[hidden]{display:none}
+#review-return{margin:0 0 16px;scroll-margin-top:calc(var(--safe-top,0px) + 16px)}
+#review-return[hidden],html[data-tg-native-back] #review-return{display:none}
 #view-reviews :focus-visible,#review-return:focus-visible{outline:2px solid var(--warm);outline-offset:3px;border-radius:12px}
-.review-heading .icon-btn{flex:none}
+.review-heading .icon-btn{flex:none;width:44px;height:44px}
+#review-topic{overflow-wrap:anywhere}
 #review-topic:after{flex:none}
 #review-topics{margin-bottom:20px}
 #review-status:empty{display:none}
@@ -59488,17 +59502,25 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
  const el=id=>document.getElementById(id);
  function pause(){el('view-reviews')?.querySelectorAll('video').forEach(v=>v.pause());}
  function stop(){generation++;pause();returnCard=null;el('review-return').hidden=true;}
+ function syncLesson(lesson,saved){
+  if(!returnCard)return;
+  // Watch later temporarily replaces the lesson. The catalogue ends the visit.
+  if(!saved&&returnCard.slug!==lesson?.slug)returnCard=null;
+  el('review-return').hidden=saved||!returnCard;
+ }
  function back(){
   if(el('view-reviews').classList.contains('active')){
    if(fromClub){openClubInfoPage();document.querySelector('.club-reviews-link')?.scrollIntoView({block:'center'});}
    else switchView('portal');
    return true;
   }
-  if(!returnCard||!el('view-library').classList.contains('active'))return false;
-  const card=returnCard;returnCard=null;el('review-return').hidden=true;
+  if(!returnCard||el('review-return').hidden||!el('view-library').classList.contains('active'))return false;
+  const {button,top,owner}=returnCard;
+  returnCard=null;el('review-return').hidden=true;
+  if(!button.isConnected||owner!==telegramId)return false;
   root.ClubAppRescue?.target('reviews');switchView('reviews');
-  card.scrollIntoView({block:'center',behavior:'instant'});
-  card.querySelector('button.access-btn')?.focus({preventScroll:true});
+  button.focus({preventScroll:true});
+  root.scrollBy({top:button.getBoundingClientRect().top-top,behavior:'instant'});
   return true;
  }
  async function go(item,button){
@@ -59510,13 +59532,16 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
    if(item.target&&/^l[ai]?_[a-zA-Z0-9_-]+$/.test(item.target)){
     root.ClubAppRescue?.target(item.target);
     const prefix=item.target.startsWith('la_')?'la_':item.target.startsWith('li_')?'li_':'l_';
-    const current=generation;
+    const current=generation,owner=telegramId,top=button.getBoundingClientRect().top;
+    const here=()=>current===generation&&owner===telegramId&&button.isConnected&&
+     el('view-reviews').classList.contains('active')&&!root.appBackLayer?.();
     await openLectureByKey(contentKeyWithoutTail(item.target.slice(prefix.length)),prefix==='la_'?'audio':prefix==='li_'?'insights':'',undefined,
-     ()=>current===generation&&button.isConnected);
-    if(generation===current+1&&el('view-library').classList.contains('active')&&button.isConnected){
-     returnCard=button.closest('.review-card');
-     const link=el('review-return');link.hidden=false;link.scrollIntoView({block:'start',behavior:'instant'});
-    }
+     here,lesson=>{
+      // Only a successful handoff owns Back. Switching tabs can also open the library.
+      returnCard={button,top,owner,slug:lesson.slug};
+      const link=el('review-return');link.hidden=false;
+      if(link.offsetWidth)link.scrollIntoView({block:'nearest',behavior:'instant'});
+     });
    }else await openAccessPage(true);
   }catch(e){showToast('Не удалось открыть. Попробуй ещё раз.');}
   finally{button.disabled=false;button.textContent=label;}
@@ -59530,7 +59555,7 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
    if(item.kind==='video'){
     asset.controls=true;asset.playsInline=true;asset.preload='none';if(item.poster)asset.poster=item.poster;
     asset.addEventListener('play',()=>el('review-list').querySelectorAll('video').forEach(v=>{if(v!==asset)v.pause();}));
-   }else{asset.loading='lazy';asset.decoding='async';asset.tabIndex=0;asset.setAttribute('role','button');asset.addEventListener('click',()=>openCardZoom(item.src));asset.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openCardZoom(item.src);}});asset.alt=item.alt||'Отзыв из Telegram';if(item.width&&item.height){asset.width=item.width;asset.height=item.height;}}
+   }else{asset.loading='lazy';asset.decoding='async';asset.tabIndex=0;asset.setAttribute('role','button');asset.addEventListener('click',()=>openCardZoom(item.src,asset));asset.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openCardZoom(item.src,asset);}});asset.alt=item.alt||'Отзыв из Telegram';if(item.width&&item.height){asset.width=item.width;asset.height=item.height;}}
    // Only catalogue entries reviewed for this crop use it; originals stay intact.
    let media=asset;
    if(item.kind!=='video'&&Number.isFinite(item.cropTop)&&item.cropTop>0&&item.cropTop<item.height&&item.width>0){
@@ -59553,7 +59578,14 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
    });
    asset.src=item.src;
    card.append(media);
-   if(item.source){const source=document.createElement('a');source.className='review-source';source.textContent='В Telegram';source.href=item.source;source.target='_blank';source.rel='noopener';card.append(source);}
+   if(item.source){const source=document.createElement('a');source.className='review-source';source.textContent='В Telegram';source.href=item.source;source.target='_blank';source.rel='noopener';
+    source.addEventListener('click',e=>{
+     if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
+     const tg=root.Telegram?.WebApp;
+     if(!root.isInsideTelegram?.()||!tg?.openTelegramLink)return;
+     try{tg.openTelegramLink(item.source);e.preventDefault();}catch(_){/* Keep the original anchor. */}
+    });
+    card.append(source);}
    if(item.target||!(typeof isMember!=='undefined'&&isMember)){
    const button=document.createElement('button');button.className='lec-link-btn access-btn';button.textContent=item.target?'Открыть занятие':'Хочу так же';button.addEventListener('click',()=>go(item,button));card.append(button);
    }
@@ -59587,7 +59619,7 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
    return await r.json();
   }finally{clearTimeout(timer);}
  }
- async function open(){
+ async function open(retrying=false){
   if(!el('view-reviews').classList.contains('active'))fromClub=el('view-club-info').classList.contains('active');
   root.ClubAppRescue?.target('reviews');switchView('reviews');const current=++generation;
   el('review-status').textContent='';el('review-retry').hidden=true;
@@ -59602,13 +59634,36 @@ html[data-gg-play] #gg-play-wrap{background:var(--gg-page)}
    items=valid;
    if(current!==generation)return;
    el('review-status').textContent='';render();
-  }catch(e){if(current!==generation)return;root.ClubAppRescue?.fail('content_error');el('review-status').textContent='Не удалось загрузить отзывы.';el('review-retry').hidden=false;}
+  }catch(e){
+   if(current!==generation)return;
+   // The emergency panel covers the in-page retry on short screens.
+   if(retrying)root.ClubAppRescue?.fail('content_error');
+   el('review-status').textContent='Не удалось загрузить отзывы.';
+   el('review-retry').hidden=!!el('club-app-rescue')?.offsetHeight;
+  }
+ }
+ function fitTopics(){
+  const panel=el('review-topics'),nav=el('tabbar');
+  if(!panel.open||!panel.offsetHeight||!nav?.offsetHeight)return;
+  const box=panel.getBoundingClientRect();
+  const top=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
+  const shift=Math.min(box.bottom+16-nav.getBoundingClientRect().top,box.top-top-16);
+  if(shift>0)root.scrollBy({top:shift,behavior:'instant'});
  }
  function init(){
-  el('review-more').addEventListener('click',more);el('review-retry').addEventListener('click',()=>{el('review-retry').hidden=true;open();});
+  el('review-topics').addEventListener('toggle',fitTopics);
+  el('review-more').addEventListener('click',()=>{
+   const first=count;
+   more();
+   const next=el('review-list').children[first];
+   if(!next)return;
+   next.scrollIntoView({block:'start',behavior:'instant'});
+   next.querySelector('img,video,.review-media-error')?.focus({preventScroll:true});
+  });
+  el('review-retry').addEventListener('click',()=>{el('review-retry').hidden=true;open(true);});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
  }
- root.ClubReviews={open,stop,back};
+ root.ClubReviews={open,stop,back,syncLesson};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);
 </script>

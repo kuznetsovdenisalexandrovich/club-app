@@ -7,17 +7,25 @@
  const el=id=>document.getElementById(id);
  function pause(){el('view-reviews')?.querySelectorAll('video').forEach(v=>v.pause());}
  function stop(){generation++;pause();returnCard=null;el('review-return').hidden=true;}
+ function syncLesson(lesson,saved){
+  if(!returnCard)return;
+  // Watch later temporarily replaces the lesson. The catalogue ends the visit.
+  if(!saved&&returnCard.slug!==lesson?.slug)returnCard=null;
+  el('review-return').hidden=saved||!returnCard;
+ }
  function back(){
   if(el('view-reviews').classList.contains('active')){
    if(fromClub){openClubInfoPage();document.querySelector('.club-reviews-link')?.scrollIntoView({block:'center'});}
    else switchView('portal');
    return true;
   }
-  if(!returnCard||!el('view-library').classList.contains('active'))return false;
-  const card=returnCard;returnCard=null;el('review-return').hidden=true;
+  if(!returnCard||el('review-return').hidden||!el('view-library').classList.contains('active'))return false;
+  const {button,top,owner}=returnCard;
+  returnCard=null;el('review-return').hidden=true;
+  if(!button.isConnected||owner!==telegramId)return false;
   root.ClubAppRescue?.target('reviews');switchView('reviews');
-  card.scrollIntoView({block:'center',behavior:'instant'});
-  card.querySelector('button.access-btn')?.focus({preventScroll:true});
+  button.focus({preventScroll:true});
+  root.scrollBy({top:button.getBoundingClientRect().top-top,behavior:'instant'});
   return true;
  }
  async function go(item,button){
@@ -29,13 +37,16 @@
    if(item.target&&/^l[ai]?_[a-zA-Z0-9_-]+$/.test(item.target)){
     root.ClubAppRescue?.target(item.target);
     const prefix=item.target.startsWith('la_')?'la_':item.target.startsWith('li_')?'li_':'l_';
-    const current=generation;
+    const current=generation,owner=telegramId,top=button.getBoundingClientRect().top;
+    const here=()=>current===generation&&owner===telegramId&&button.isConnected&&
+     el('view-reviews').classList.contains('active')&&!root.appBackLayer?.();
     await openLectureByKey(contentKeyWithoutTail(item.target.slice(prefix.length)),prefix==='la_'?'audio':prefix==='li_'?'insights':'',undefined,
-     ()=>current===generation&&button.isConnected);
-    if(generation===current+1&&el('view-library').classList.contains('active')&&button.isConnected){
-     returnCard=button.closest('.review-card');
-     const link=el('review-return');link.hidden=false;link.scrollIntoView({block:'start',behavior:'instant'});
-    }
+     here,lesson=>{
+      // Only a successful handoff owns Back. Switching tabs can also open the library.
+      returnCard={button,top,owner,slug:lesson.slug};
+      const link=el('review-return');link.hidden=false;
+      if(link.offsetWidth)link.scrollIntoView({block:'nearest',behavior:'instant'});
+     });
    }else await openAccessPage(true);
   }catch(e){showToast('Не удалось открыть. Попробуй ещё раз.');}
   finally{button.disabled=false;button.textContent=label;}
@@ -49,7 +60,7 @@
    if(item.kind==='video'){
     asset.controls=true;asset.playsInline=true;asset.preload='none';if(item.poster)asset.poster=item.poster;
     asset.addEventListener('play',()=>el('review-list').querySelectorAll('video').forEach(v=>{if(v!==asset)v.pause();}));
-   }else{asset.loading='lazy';asset.decoding='async';asset.tabIndex=0;asset.setAttribute('role','button');asset.addEventListener('click',()=>openCardZoom(item.src));asset.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openCardZoom(item.src);}});asset.alt=item.alt||'Отзыв из Telegram';if(item.width&&item.height){asset.width=item.width;asset.height=item.height;}}
+   }else{asset.loading='lazy';asset.decoding='async';asset.tabIndex=0;asset.setAttribute('role','button');asset.addEventListener('click',()=>openCardZoom(item.src,asset));asset.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openCardZoom(item.src,asset);}});asset.alt=item.alt||'Отзыв из Telegram';if(item.width&&item.height){asset.width=item.width;asset.height=item.height;}}
    // Only catalogue entries reviewed for this crop use it; originals stay intact.
    let media=asset;
    if(item.kind!=='video'&&Number.isFinite(item.cropTop)&&item.cropTop>0&&item.cropTop<item.height&&item.width>0){
@@ -72,7 +83,14 @@
    });
    asset.src=item.src;
    card.append(media);
-   if(item.source){const source=document.createElement('a');source.className='review-source';source.textContent='В Telegram';source.href=item.source;source.target='_blank';source.rel='noopener';card.append(source);}
+   if(item.source){const source=document.createElement('a');source.className='review-source';source.textContent='В Telegram';source.href=item.source;source.target='_blank';source.rel='noopener';
+    source.addEventListener('click',e=>{
+     if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
+     const tg=root.Telegram?.WebApp;
+     if(!root.isInsideTelegram?.()||!tg?.openTelegramLink)return;
+     try{tg.openTelegramLink(item.source);e.preventDefault();}catch(_){/* Keep the original anchor. */}
+    });
+    card.append(source);}
    if(item.target||!(typeof isMember!=='undefined'&&isMember)){
    const button=document.createElement('button');button.className='lec-link-btn access-btn';button.textContent=item.target?'Открыть занятие':'Хочу так же';button.addEventListener('click',()=>go(item,button));card.append(button);
    }
@@ -106,7 +124,7 @@
    return await r.json();
   }finally{clearTimeout(timer);}
  }
- async function open(){
+ async function open(retrying=false){
   if(!el('view-reviews').classList.contains('active'))fromClub=el('view-club-info').classList.contains('active');
   root.ClubAppRescue?.target('reviews');switchView('reviews');const current=++generation;
   el('review-status').textContent='';el('review-retry').hidden=true;
@@ -121,12 +139,35 @@
    items=valid;
    if(current!==generation)return;
    el('review-status').textContent='';render();
-  }catch(e){if(current!==generation)return;root.ClubAppRescue?.fail('content_error');el('review-status').textContent='Не удалось загрузить отзывы.';el('review-retry').hidden=false;}
+  }catch(e){
+   if(current!==generation)return;
+   // The emergency panel covers the in-page retry on short screens.
+   if(retrying)root.ClubAppRescue?.fail('content_error');
+   el('review-status').textContent='Не удалось загрузить отзывы.';
+   el('review-retry').hidden=!!el('club-app-rescue')?.offsetHeight;
+  }
+ }
+ function fitTopics(){
+  const panel=el('review-topics'),nav=el('tabbar');
+  if(!panel.open||!panel.offsetHeight||!nav?.offsetHeight)return;
+  const box=panel.getBoundingClientRect();
+  const top=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
+  const shift=Math.min(box.bottom+16-nav.getBoundingClientRect().top,box.top-top-16);
+  if(shift>0)root.scrollBy({top:shift,behavior:'instant'});
  }
  function init(){
-  el('review-more').addEventListener('click',more);el('review-retry').addEventListener('click',()=>{el('review-retry').hidden=true;open();});
+  el('review-topics').addEventListener('toggle',fitTopics);
+  el('review-more').addEventListener('click',()=>{
+   const first=count;
+   more();
+   const next=el('review-list').children[first];
+   if(!next)return;
+   next.scrollIntoView({block:'start',behavior:'instant'});
+   next.querySelector('img,video,.review-media-error')?.focus({preventScroll:true});
+  });
+  el('review-retry').addEventListener('click',()=>{el('review-retry').hidden=true;open(true);});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
  }
- root.ClubReviews={open,stop,back};
+ root.ClubReviews={open,stop,back,syncLesson};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);
