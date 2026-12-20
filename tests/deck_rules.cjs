@@ -62,3 +62,28 @@ test('album and rules restore both previous positions, and discard stale account
  c.switchView('cards');c.telegramId=456;c.albumBack();
  assert.equal(c.view,views.portal);assert.equal(c.window.scrollY,0);assert.equal(focus.length,2);
 });
+
+test('incomplete ownership replies cannot erase a previously loaded album, real empty lists can',async()=>{
+ const {c,requests}=env();
+ async function refresh(mine){
+  const n=requests.length,pending=c.loadCards();
+  requests[n].resolve([rare]);requests[n+1].resolve(mine);
+  await pending;
+ }
+ const current={owned:[{card_key:'a',count:1}],unopened_packs:[]};
+ await refresh(current);
+ for(const bad of [{},{owned:[null]},{owned:[{card_key:'a',count:0}]},{owned:[],unopened_packs:'unknown'}]){
+  await refresh(bad);
+  assert.equal(vm.runInContext('myCards',c),current);
+  assert.equal(vm.runInContext('cardsLoadError',c),false);
+ }
+ await refresh({owned:[]});
+ assert.equal(vm.runInContext('myCards.owned.length',c),0);
+});
+test('malformed first collection response leaves retry available, no previous account data',async()=>{
+ const {c,requests}=env();
+ const first=c.loadCards();requests[0].resolve([rare]);requests[1].resolve({owned:[{card_key:'a',count:1}]});await first;
+ c.telegramId=8;
+ const second=c.loadCards();requests[2].resolve([rare]);requests[3].resolve({});await second;
+ assert(vm.runInContext('myCards===null && cardsLoadError',c));
+});

@@ -61,3 +61,16 @@ test('showcase returns after level block layout, without scrolling a different s
   paint();assert.equal(c.window.scrollY,leave?0:50);
  }
 });
+
+test('showcase returns keyboard focus to the opened album tile after a refresh, even without scroll changes',()=>{
+ const {c,layer}=fixture();let paint,focused=0;
+ c.active={id:'view-cards',classList:{contains:()=>true},querySelectorAll:()=>[
+  {dataset:{albumKey:'b'},focus:()=>assert.fail('wrong card')},
+  {dataset:{albumKey:'a'},focus:opt=>{assert(opt.preventScroll);focused++}}
+ ]};
+ layer.removeAttribute=()=>{};layer.classList.contains=()=>false;
+ c.closeCardShareSheet=c.cardHoloStop=c.loadCards=()=>{};
+ c.requestAnimationFrame=fn=>paint=fn;
+ c.window.scrollY=25;c.openAlbumCard('a',true);c.closeShowcase();paint();
+ assert.equal(focused,1);
+});

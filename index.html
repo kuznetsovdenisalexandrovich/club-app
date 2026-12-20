@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v973 -->
+<!-- FILE_VERSION: index-v974 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v973';
+window.CLUB_BUILD_ID = 'app-v974';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11659,6 +11659,11 @@ html[data-tg-native-back] #mp-sheet .mp-person-back{display:none!important}
 #pack-banner .pack-banner-dot{display:none}#pack-banner .pack-banner-icon{color:#b58b4c;font-size:30px}
 .reveal-big{position:relative;max-width:100%;padding:0 30px;box-sizing:border-box}
 #cards-collection-head[hidden]{display:none}
+#app-shell:has(> #view-cards.active)>#app-level-slot:not(:has(#restore-access-button:not([hidden]))){display:none!important}
+/* Keep decorative lights outside the album's horizontal scroll range. */
+body:has(#view-cards.active)>.blob:is(.blob-1,.blob-3){position:fixed}
+#cards-collection-head{padding:16px}
+#cards-collection-head #cards-collection-progress:not(:empty){margin-top:12px!important}
 #cards-album>.sm-hint{font-size:14px;line-height:1.45}
 #cards-album .album-retry{display:grid;justify-items:center;gap:14px;padding-block:12px}
 #cards-album .album-retry p{margin:0;color:var(--text);font-size:15px}
@@ -11676,12 +11681,13 @@ html:not([data-tg-native-back]) #reveal-overlay.showcase{padding-top:calc(var(--
 #reveal-overlay.showcase .reveal-sub{font-size:13px;color:var(--cv-text,#d0ccdb)}
 #reveal-overlay.showcase .reveal-detail{width:calc(100% - 32px);max-width:390px;overflow-wrap:anywhere}
 #reveal-overlay.showcase .reveal-stats{margin:0 auto 16px}
+#reveal-overlay.showcase .qr-stack:focus-visible{outline:2px solid var(--cv-warm,#eeb47e);outline-offset:3px;border-radius:20px}
 #reveal-overlay.showcase .reveal-stat{padding:9px 4px}
 #reveal-overlay.showcase .reveal-stat-label{font-size:10px;letter-spacing:0;color:var(--cv-text,#d0ccdb)}
 #reveal-overlay.showcase .reveal-stat-value{white-space:normal;overflow:visible;font-size:13px}
 #reveal-overlay.showcase[data-look=light] .reveal-stat-label{color:#705332}
 #reveal-overlay.showcase[data-look=light] .god-link{color:#953d12}
-#reveal-overlay.showcase #reveal-big{width:min(100%,520px);padding-inline:56px}
+#reveal-overlay.showcase #reveal-big{width:min(100%,530px);padding-inline:62px}
 #reveal-overlay.showcase #reveal-big .qr-stack{--qr-w:min(100%,398px);width:100%;max-width:398px;height:auto;aspect-ratio:3/4;margin-inline:auto}
 .card-browse-arrow{position:absolute;top:45%;width:44px;height:48px;padding:0;border:1px solid var(--cv-warm,#eeb47e);background:var(--cv-warm-soft,rgba(255,182,117,.12));color:var(--cv-title,#f1eae0);font:28px Georgia,serif;z-index:8;cursor:pointer;backdrop-filter:blur(6px)}
 .card-browse-arrow.prev{left:0;border-radius:0 26px 26px 0}.card-browse-arrow.next{right:0;border-radius:26px 0 0 26px}.card-browse-arrow:disabled{opacity:.25;cursor:default}
@@ -21401,6 +21407,7 @@ function appBackLayer(){
         p.panel.hidden=true;p.retry.focus({preventScroll:true});
       }else closeBonusVideo();
     },
+    'card-motion-dialog':()=>document.querySelector('#card-motion-dialog .ui-close-control')?.click(),
     'live-entry-overlay':()=>liveLayerBack('live-record-wrap',closeLiveEntryPopup),
     'live-gate':()=>closeLiveGate(),
     'mp-overlay':()=>window.MemberProfiles.back(),'dgs':()=>dgsBack(),'quiz-share-offer':()=>closeQuizShareOffer(),'quiz-overlay':()=>quizNavigateBack(),'fp-overlay':()=>plCloseFull(),'player-video-overlay':()=>plCloseVideoOptions(),'zoom-overlay':()=>closeCardZoom(),'card-share-sheet':()=>closeCardShareSheet(),'reveal-overlay':()=>closeShowcase()};
@@ -21789,7 +21796,7 @@ function switchView(name, preserveGame) {
     renderCardsAlbum();
     // Отмечаем увиденное только после отрисовки, иначе метки погаснут
     // раньше, чем человек их заметит
-    markCardsSeen();
+    if(myCards&&!cardsLoadError)markCardsSeen();
   }
   if (name === 'games') {
     if(preserveGame==='ai-list'){ggMode(true);ggHideAppHeader(true);}
@@ -48032,7 +48039,10 @@ async function readCards(){
     telegramId ? apiRequest(`${API_URL}/cards/my?telegram_id=${telegramId}`, {}, 10000) : Promise.resolve(null),
   ]);
   if(peer!==telegramId)return;
-  if (mineResult.status === 'fulfilled') myCards = mineResult.value;
+  // A malformed response must not make an existing collection appear empty.
+  const mine=mineResult.status==='fulfilled'?mineResult.value:null;
+  if(Array.isArray(mine?.owned)&&mine.owned.every(c=>typeof c?.card_key==='string'&&c.card_key&&Number.isInteger(c.count)&&c.count>0)
+    &&['unopened_packs','unclaimed','instances'].every(k=>mine[k]===undefined||Array.isArray(mine[k])))myCards=mine;
   cardsLoadError = (!catalogLoaded && catalogResult.status==='rejected') || (!!peer && !myCards);
   renderPackBanner();
   renderCardsBadge();
@@ -49471,9 +49481,15 @@ function cardMotionOffer(fx){
   if (tg && tg.initData || window.clubMotionGranted || cardMotionOffered) return;
   if (cardMotionChoice()==='declined' || cardMotionChoice()==='granted') return;
   cardMotionOffered = true;
-  const overlay = document.createElement('div'); overlay.id='card-motion-dialog';
-  overlay.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="card-motion-title" tabindex="-1"><h3 id="card-motion-title">Наклон телефона</h3><p>Карта может крутиться от наклона телефона, разрешишь его включить?</p><div><button type="button" data-choice="yes">Разрешить</button><button type="button" data-choice="no">Не сейчас</button></div><small aria-live="polite"></small></section>';
-  const close=function(){overlay.remove();};
+  const overlay = document.createElement('div'); overlay.id='card-motion-dialog';overlay.className='open';
+  overlay.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="card-motion-title" tabindex="-1"><div class="ui-dialog-heading"><h3 id="card-motion-title">Наклон телефона</h3><button type="button" class="ui-close-control" aria-label="Закрыть"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div><p role="status">Разрешить карте двигаться при наклоне телефона?</p><div><button type="button" data-choice="yes">Разрешить</button><button type="button" data-choice="no">Не сейчас</button></div></section>';
+  const close=function(){
+    overlay.remove();
+    const card=document.querySelector('#reveal-overlay.showcase.open .qr-stack');
+    if(card)card.focus({preventScroll:true});
+  };
+  overlay.querySelector('.ui-close-control').onclick=close;
+  overlay.onclick=e=>{if(e.target===overlay)close();};
   overlay.querySelector('[data-choice="no"]').onclick=function(){
     try { localStorage.setItem('club-card-motion-choice','declined'); } catch(e){} close();
   };
@@ -49483,17 +49499,19 @@ function cardMotionOffer(fx){
     current.startGyro(true,function(ok,reason){
       if (!overlay.isConnected) return;
       if(ok){try{localStorage.setItem('club-card-motion-choice','granted')}catch(e){}close();return;}
-      overlay.querySelector('small').textContent=reason==='denied'?'Разрешение не получено. Карту можно наклонять пальцем.':'Датчик недоступен. Карту можно наклонять пальцем.';
+      overlay.querySelector('p').textContent=reason==='denied'?'Разрешение не получено. Карту можно наклонять пальцем.':'Датчик недоступен. Карту можно наклонять пальцем.';
       overlay.querySelector('[data-choice="yes"]').hidden=true;
       overlay.querySelector('[data-choice="no"]').textContent='Понятно';
+      overlay.querySelector('[data-choice="no"]').focus({preventScroll:true});
     });
   };
   overlay.onkeydown=function(e){
-    if(e.key==='Escape'){overlay.querySelector('[data-choice="no"]').click();return;}
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return;}
     if(e.key==='Tab'){
       const buttons=[...overlay.querySelectorAll('button')].filter(b=>!b.hidden&&!b.disabled);
       if(!buttons.length)return;
-      if(e.shiftKey&&document.activeElement===buttons[0]){e.preventDefault();buttons.at(-1).focus();}
+      if(!buttons.includes(document.activeElement)){e.preventDefault();buttons[e.shiftKey?buttons.length-1:0].focus();}
+      else if(e.shiftKey&&document.activeElement===buttons[0]){e.preventDefault();buttons.at(-1).focus();}
       else if(!e.shiftKey&&document.activeElement===buttons.at(-1)){e.preventDefault();buttons[0].focus();}
     }
   };
@@ -49584,7 +49602,7 @@ function showCardDetail(card, pointsAwarded, cardId, alreadyClaimed, copies, for
 
   el.innerHTML =
       '<div class="reveal-stats">' + plates + shareBtn + '</div>'
-    + '<div class="reveal-detail-title">' + (card.title || '') + '</div>'
+    + (ov?.classList.contains('showcase')?'':'<div class="reveal-detail-title">' + escapeHtml(card.title || '') + '</div>')
     + (card.description ? '<div class="reveal-detail-text">' + card.description + '</div>' : '')
     + (actions ? '<div class="cv-divider"></div>' + actions : '')
     + noteHtml;
@@ -49783,6 +49801,7 @@ function renderCardsAlbum(){
   const head=document.getElementById('cards-collection-head');
   if(head)head.hidden=cardsLoadError;
   if (cardsLoadError){
+    if(el.querySelector('.album-retry'))return;
     el.innerHTML = '<div class="sm-hint album-retry"><p>Коллекция пока не загрузилась.</p><button class="lec-link-btn" onclick="loadCards()">Повторить загрузку</button></div>';
     if (prog) prog.textContent = '';
     return;
@@ -49797,7 +49816,10 @@ function renderCardsAlbum(){
   }
 
   const owned = ownedMap();
-  const focusKey=el.contains(document.activeElement)?document.activeElement.dataset.albumKey:null;
+  const focused=el.contains(document.activeElement)?document.activeElement:null;
+  const focusKey=focused?.dataset.albumKey;
+  const focusRarity=focused?.dataset.albumRarity;
+  const retryFocus=focused?.matches('.album-retry button');
 
   // Плейсхолдер показываем ТОЛЬКО под карточки, которые реально в колоде.
   // Секретные и выведенные из оборота попадают в альбом лишь тогда, когда они
@@ -49844,7 +49866,7 @@ function renderCardsAlbum(){
   const LOCKED = 'locked', OPENED = 'opened';
   const groups = {[OPENED]:opened.filter(c=>albumMatchesRarity(c,owned)),[LOCKED]:locked};
 
-  el.innerHTML = '<div class="album-tabs" role="group" aria-label="Редкость карт">'+[['all','Все'],['legendary','Легендарные'],['rare','Редкие'],['uncommon','Нечастые'],['common','Частые']].map(([key,label])=>'<button type="button" aria-pressed="'+(albumRarity===key)+'" onclick="setAlbumRarity('+jsArg(key)+')">'+label+'</button>').join('')+'</div>'+[OPENED,LOCKED].filter(key=>groups[key]?.length).map(function(group){
+  el.innerHTML = '<div class="album-tabs" role="group" aria-label="Редкость карт">'+[['all','Все'],['legendary','Легендарные'],['rare','Редкие'],['uncommon','Нечастые'],['common','Частые']].map(([key,label])=>'<button type="button" data-album-rarity="'+key+'" aria-pressed="'+(albumRarity===key)+'" onclick="setAlbumRarity('+jsArg(key)+')">'+label+'</button>').join('')+'</div>'+[OPENED,LOCKED].filter(key=>groups[key]?.length).map(function(group){
     const list = groups[group];
     return (group===LOCKED ? '<div class="album-god-title">Ещё не открыты</div>' : '')
       + '<div class="album-grid">' + list.map(function(c){
@@ -49868,7 +49890,11 @@ function renderCardsAlbum(){
           + '</'+tag+'>';
       }).join('') + '</div>';
   }).join('') + (albumRarity==='all'?badgeShelfHtml(owned,newKeys,true):'');
-  if(focusKey)Array.from(el.querySelectorAll('[data-album-key]')).find(b=>b.dataset.albumKey===focusKey)?.focus({preventScroll:true});
+  if(focusKey||focusRarity||retryFocus){
+    const target=focusKey?Array.from(el.querySelectorAll('[data-album-key]')).find(b=>b.dataset.albumKey===focusKey):
+      Array.from(el.querySelectorAll('[data-album-rarity]')).find(b=>b.dataset.albumRarity===focusRarity);
+    (target||el.querySelector('.album-tabs [aria-pressed=true]'))?.focus({preventScroll:true});
+  }
   if(!el.querySelector('.album-card'))el.insertAdjacentHTML('beforeend','<div class="sm-hint" style="padding:24px 0;text-align:center">У тебя пока нет открытых карт этой редкости.</div>');
 }
 
@@ -50096,7 +50122,7 @@ function openAlbumCard(key,fromAlbum=false){
   document.getElementById('reveal-done').style.display = '';
   const ov = document.getElementById('reveal-overlay');
   // The modal hides the level block and can clamp scrollY on a short album.
-  ov._showcaseOrigin={view:document.querySelector('.view.active'),owner:telegramId,top:window.scrollY};
+  ov._showcaseOrigin={view:document.querySelector('.view.active'),owner:telegramId,top:window.scrollY,albumKey:fromAlbum?key:null};
   ov.classList.remove('compact');
   ov.classList.remove('all-open');
   ov.classList.add('showcase');   // рубашек нет, карточка на 80% экрана
@@ -50109,6 +50135,10 @@ function openAlbumCard(key,fromAlbum=false){
   browseResetShift();             // на случай, если прошлую анимацию прервали закрытием
   ov.classList.add('open');
   renderBrowseCard();
+  if(!document.getElementById('card-motion-dialog')){
+    const target=ov.querySelector?.('.qr-stack[onclick],.card-browse-arrow:enabled');
+    target?.focus({preventScroll:true});
+  }
 }
 
 /* У витрины своя кнопка закрытия. Раньше она звала closePackReveal, но та
@@ -50134,8 +50164,11 @@ function closeShowcase(){
     // The navigation observer restores the level block before the next paint.
     requestAnimationFrame(()=>{
       if(origin.owner===telegramId && origin.view?.classList.contains('active') &&
-         !ov.classList.contains('open') && window.scrollY!==origin.top){
-        window.scrollTo({top:origin.top,behavior:'instant'});
+         !ov.classList.contains('open')){
+        if(window.scrollY!==origin.top)window.scrollTo({top:origin.top,behavior:'instant'});
+        if(origin.albumKey&&origin.view.id==='view-cards'){
+          Array.from(origin.view.querySelectorAll('[data-album-key]')).find(b=>b.dataset.albumKey===origin.albumKey)?.focus({preventScroll:true});
+        }
       }
     });
   }
@@ -50161,7 +50194,17 @@ function renderBrowseCard(){
   // пропускает
   showCardDetail(c, 0, pending ? pending.id : null, false, n, !!pending);
   wireBrowseSwipe();
-  document.getElementById('reveal-overlay').scrollTop=0;
+  const overlay=document.getElementById('reveal-overlay');
+  overlay.scrollTop=0;
+  const zoom=overlay.querySelector?.('.qr-stack[onclick]');
+  if(zoom){
+    zoom.tabIndex=0;
+    zoom.setAttribute('role','button');
+    zoom.setAttribute('aria-label','Увеличить изображение карты');
+    zoom.onkeydown=e=>{
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)zoom.click();}
+    };
+  }
 }
 
 function browseCard(delta){
@@ -57070,14 +57113,15 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)saleTimerR
 #pr-stage .pr-front img.pr-instance-frame{inset:0;width:100%;height:100%;border-radius:0;object-fit:fill;z-index:5}
 .card-motion-hint{display:block;position:relative;width:fit-content;max-width:min(280px,calc(100% - 32px));margin:12px auto 16px;padding:9px 14px;border:1px solid rgba(255,255,255,.65);border-radius:14px;background:rgba(255,250,242,.78);color:#50483f;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font:500 12px/1.4 system-ui,sans-serif;text-align:center;pointer-events:none;box-sizing:border-box}
 #card-motion-dialog{position:fixed;inset:0;z-index:50000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(18,15,24,.48);backdrop-filter:blur(8px)}
-#card-motion-dialog section{width:min(100%,340px);padding:24px;border:1px solid var(--line,#cbbca6);border-radius:24px;background:var(--card-bg,#f5eddf);color:var(--text,#29251e);box-shadow:0 18px 60px #0003}
+#card-motion-dialog section{width:min(100%,340px);max-height:100%;overflow:auto;padding:16px;border:1px solid var(--line,#cbbca6);border-radius:24px;background:var(--card-bg,#f5eddf);color:var(--text,#29251e);box-shadow:0 18px 60px #0003}
 #card-motion-dialog section:focus{outline:2px solid rgba(194,161,106,.6);outline-offset:3px}
-#card-motion-dialog h3{margin:0 0 12px;font:600 24px/1.2 Georgia,serif}
-#card-motion-dialog p{margin:0 0 20px;font-size:16px;line-height:1.5}
+#card-motion-dialog h3{margin:0;font:700 19px/1.3 var(--body);overflow-wrap:anywhere}
+#card-motion-dialog section>.ui-dialog-heading{align-items:center;flex-wrap:nowrap;gap:16px}
+#card-motion-dialog button:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
+#card-motion-dialog p{margin:0 0 16px;font-size:15px;line-height:1.5}
 #card-motion-dialog section>div{display:flex;gap:10px;flex-wrap:wrap}
-#card-motion-dialog button{flex:1;min-height:44px;padding:10px 16px;border:1px solid var(--line,#cbbca6);border-radius:14px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+#card-motion-dialog button[data-choice]{flex:1 1 98px;min-height:44px;padding:10px 6px;border:1px solid var(--line,#cbbca6);border-radius:14px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 #card-motion-dialog button[data-choice=yes]{background:linear-gradient(120deg,#c9a66b,#e4cb98);color:#29251e;border-color:#c3a16b}
-#card-motion-dialog small{display:block;margin-top:10px;line-height:1.5}
 
 </style><div id="mp-overlay" class="mp-overlay" hidden><section id="mp-sheet" class="mp-sheet" role="dialog" aria-modal="true" aria-label="Профиль участника" tabindex="-1"></section></div>
 
