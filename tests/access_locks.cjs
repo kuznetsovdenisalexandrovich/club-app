@@ -2,7 +2,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),tes
 const html=fs.readFileSync('index.html','utf8');
 function fn(name){const start=html.search(new RegExp('^(?:async )?function '+name+'\\(','m'));assert(start>=0);const next=html.slice(start+1).search(/\n(?:async )?function /);return html.slice(start,start+1+next);}
 function context(member,level,manual=false){
- const calls=[],els={};const c={isMember:member,rewardLevel:level,pdfManualUnlocked:manual,tourActive:false,appSettings:{insights_unlock_level:2,pdf_unlock_level:3},document:{getElementById:id=>els[id]||(els[id]={textContent:'',innerHTML:'',querySelector:()=>({}),classList:{add:()=>calls.push(id)}})},alert:()=>calls.push('tour'),openPaywall:()=>calls.push('paywall'),cardList:()=>[{slug:'lesson',title:'Lesson',key_insights:[{insight:'Demo insight'}]}],pdFeatureOpened:()=>{},nbEvent:()=>{},SHARE_ICON:'share',jsArg:x=>JSON.stringify(x),escapeHtml:x=>x,t:x=>x,fetch:()=>{calls.push('fetch');return Promise.resolve({ok:true,json:async()=>({url:'signed'})});},API_URL:'https://fixture',telegramId:77,isInsideVk:()=>true,window:{},setTimeout:()=>{},openUrl:()=>calls.push('url')};
+ const calls=[],els={};const c={isMember:member,rewardLevel:level,pdfManualUnlocked:manual,tourActive:false,appSettings:{insights_unlock_level:2,pdf_unlock_level:3},document:{getElementById:id=>els[id]||(els[id]={textContent:'',innerHTML:'',setAttribute(k,v){this[k]=v},querySelector:()=>({}),classList:{add:()=>calls.push(id)}})},alert:()=>calls.push('tour'),openPaywall:()=>calls.push('paywall'),cardList:()=>[{slug:'lesson',title:'Lesson',key_insights:[{insight:'Demo insight'}]}],pdFeatureOpened:()=>{},nbEvent:()=>{},SHARE_ICON:'share',jsArg:x=>JSON.stringify(x),escapeHtml:x=>x,t:x=>x,fetch:()=>{calls.push('fetch');return Promise.resolve({ok:true,json:async()=>({url:'signed'})});},API_URL:'https://fixture',telegramId:77,isInsideVk:()=>true,window:{},setTimeout:()=>{},openUrl:()=>calls.push('url')};
  vm.createContext(c);for(const name of ['insightsLevelIsLocked','pdfAccessAllowed','openInsightsLevelLockNotice','openInsightsModal','_renderPdfBtn','openPdfLockNotice','downloadPdf'])vm.runInContext(fn(name),c);
  return {c,calls,els};
 }
@@ -10,6 +10,25 @@ test('insights direct opening shares card level/tour gates, guest demo retained'
  let x=context(true,1);x.c.openInsightsModal(0);assert(x.calls.includes('insights-lock-overlay'));assert(!x.calls.includes('insights-modal-overlay'));
  x=context(true,3);x.c.tourActive=true;x.c.openInsightsModal(0);assert.deepEqual(x.calls,['tour']);
  for(const member of [false,true]){x=context(member,3);x.c.openInsightsModal(0);assert(x.calls.includes('insights-modal-overlay'));}
+});
+test('summary sharing uses a labelled icon and follows the current lesson across PDF lock states',()=>{
+ for(const member of [false,true]){
+  const {c,els}=context(member,3);
+  const shared=[];
+  c.t=key=>key==='share.ideas_btn'?'Поделиться выжимкой':key;
+  c.shareLecture=(slug,mode)=>shared.push([slug,mode]);
+  c.cardList=()=>['one','two'].map(slug=>({slug,title:slug,key_insights:[{insight:'Demo'}]}));
+  for(const index of [0,1]){
+   c.openInsightsModal(index);
+   const button=els['insights-share'];
+   assert.equal(button.innerHTML,c.SHARE_ICON);
+   assert.equal(button['aria-label'],'Поделиться выжимкой');
+   assert.equal(button.title,button['aria-label']);
+   assert.equal(els['insights-modal-links'].innerHTML,'');
+   button.onclick();
+  }
+  assert.deepEqual(shared,[['one','insights'],['two','insights']]);
+ }
 });
 test('PDF manual grant only overrides level for active member',()=>{
  for(const [member,level,manual,allowed] of [[false,10,true,false],[true,1,false,false],[true,1,true,true],[true,3,false,true]]){
