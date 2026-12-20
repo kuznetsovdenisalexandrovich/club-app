@@ -5,7 +5,7 @@ const html = require('node:fs').readFileSync(require('node:path').join(__dirname
 const range = (a,b) => html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
 function fixture(api,claimed=true){
   const nodes = {}, copied = [], toast = [];
-  const node = id => nodes[id] ||= {classList:{add(){},remove(){}},focus(){},select(){},blur(){}};
+  const node = id => nodes[id] ||= {classList:{add(){},remove(){}},toggleAttribute(k,v){this[k]=v},focus(){},select(){},blur(){}};
   const link='https://t.me/club/app?startapp=';
   const data={link:link+'r_u12345678',claimed,variants:[
     {key:'lecture',texts:['Смотри {занятие}'],cta:'Смотреть',lectures:[
@@ -49,10 +49,12 @@ test('denied clipboard keeps a selectable post and link in the existing editor',
   const {c,node,data}=fixture(async()=>({ok:false}));
   c.ivCopy=async()=>false;
   await c.ivSendBot(0);
+  assert.equal(node('iv-ed')['data-compact-dialog'],true);
   assert.equal(node('iv-ed-area').readOnly,true);
   assert(node('iv-ed-area').value.endsWith(data.variants[0].lectures[0].link));
   c.ivEdClose(true);c.ivEdit(0,'body');
   assert.equal(node('iv-ed-area').value,'Смотри Первое');
+  assert.equal(node('iv-ed')['data-compact-dialog'],false);
   assert.equal(node('iv-ed-area').readOnly,false);
 });
 test('guest copies only the claimed link and can retry a failed claim',async()=>{

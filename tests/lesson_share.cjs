@@ -94,3 +94,83 @@ test('links target the exact practice after sorting, including guest preview and
     assert.equal(calls.length,1);
   }
 });
+
+test('archive fallback keeps the lesson number after a referral or post marker was removed',async()=>{
+  for (const [payload,slug] of [['sales_03_999999','sales_03'],['lesson_12_u12345678','lesson_12'],
+      ['meeting_p01_p7','meeting_p01'],['practice_09_-3456','practice_09']]){
+    const requests=[],opened=[];
+    const c=vm.createContext({
+      API_URL:'https://fixture',allLectures:[],ensureBotAccess:()=>true,ensureLibrary:async()=>{},
+      lectureBySafeKey:()=>null,lectureRecordingAccess:()=>true,showSingleLecture:l=>opened.push(l.slug),
+      fetch:async url=>{
+        requests.push(url);
+        if(url.includes('/gpt/'))return {ok:false};
+        return {ok:true,json:async()=>({slug:url.split('/').pop()})};
+      }
+    });
+    vm.runInContext(section('async function openLectureByKey(', 'function contentFromUrl('),c);
+    await c.openLectureByKey(c.contentKeyWithoutTail(payload),'');
+    assert.equal(requests.at(-1),'https://fixture/lectures/'+slug);
+    assert.deepEqual(opened,[slug]);
+  }
+});
+
+test('an archive address resolved by the server is already a complete slug',async()=>{
+  const c=vm.createContext({
+    API_URL:'https://fixture',allLectures:[],ensureBotAccess:()=>true,ensureLibrary:async()=>{},
+    lectureBySafeKey:()=>null,lectureRecordingAccess:()=>true,showSingleLecture:l=>{c.opened=l.slug},
+    fetch:async url=>({ok:true,json:async()=>({slug:url.includes('/gpt/')?'practice_12':url.split('/').pop()})})
+  });
+  vm.runInContext(section('async function openLectureByKey(', 'function contentFromUrl('),c);
+  await c.openLectureByKey('short-address','');
+  assert.equal(c.opened,'practice_12');
+});
+
+test('only an automatic summary restores its own current lesson after the overlay closes',()=>{
+  let positioned=0,frame,blocked=false;
+  const entry={slug:'practice_03'},overlay={classList:{remove(){}}};
+  const button={dataset:entry,closest:()=>({scrollIntoView:()=>positioned++})};
+  const c=vm.createContext({
+    document:{getElementById:id=>({
+      'view-library':{classList:{contains:()=>true}},
+      'lib-list':{querySelectorAll:()=>[button]},
+      'insights-modal-overlay':overlay
+    })[id]},window:{},libraryTargetLecture:entry,nurtureOfferCollapsed(){},
+    appBackLayer:()=>blocked,requestAnimationFrame:fn=>{frame=fn}
+  });
+  vm.runInContext(section('function positionSingleLecture(', '\n}')+'\n}'+
+    section('function closeInsightsModal()', 'function openPdfLockNotice('),c);
+  c.closeInsightsModal();
+  assert.equal(frame,undefined);
+  overlay.entryLesson=entry;c.closeInsightsModal();frame();
+  assert.equal(positioned,1);
+  assert.equal(overlay.entryLesson,null);
+  overlay.entryLesson=entry;c.closeInsightsModal();blocked=true;frame();
+  blocked=false;
+  overlay.entryLesson=entry;c.closeInsightsModal();c.libraryTargetLecture=null;frame();
+  assert.equal(positioned,1);
+});
+
+test('late stream tiles cannot override scrolling away from a direct lesson',async()=>{
+  for (const action of ['stay','scroll','leave','dialog']){
+    const entry={slug:'practice_03'};
+    let jumps=0,resolve;
+    const target={dataset:entry,closest:()=>({scrollIntoView:()=>jumps++})};
+    const c=vm.createContext({
+      streamsLoading:new Promise(r=>resolve=r),savedListOpen:false,screenRefreshedAt:{},
+      document:{getElementById:id=>({
+        'view-library':{classList:{contains:()=>true}},
+        'lib-list':{querySelectorAll:()=>[target]}
+      })[id]},window:{scrollY:50},appBackLayer:()=>action==='dialog',switchView(){}
+    });
+    vm.runInContext(section('function showSingleLecture(', 'function positionSingleLecture(')+
+      section('function positionSingleLecture(', '\n}')+'\n}',c);
+    c.showSingleLecture(entry);
+    assert.equal(jumps,1);
+    if(action==='scroll')c.window.scrollY=250;
+    if(action==='leave')c.libraryTargetLecture=null;
+    resolve();
+    await c.streamsLoading;
+    assert.equal(jumps,action==='stay'?2:1,action);
+  }
+});

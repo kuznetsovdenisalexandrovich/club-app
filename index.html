@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v964 -->
+<!-- FILE_VERSION: index-v965 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v964';
+window.CLUB_BUILD_ID = 'app-v965';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4346,15 +4346,20 @@ header{padding:calc(max(var(--safe-top, 0px), 8px) + 20px) 0 20px;display:flex;a
 #view-library .clear-saved{font:inherit;font-weight:600;font-size:14px;color:var(--warm);cursor:pointer;background:none;border:0;border-radius:8px;padding:0;min-height:44px;text-decoration:underline;text-underline-offset:3px}
 #view-library .saved-state{display:grid;justify-items:center;gap:12px;text-align:center;padding:22px 14px;font-size:15px;line-height:1.5;color:var(--text-dim)}
 #streams-row .watch-later-tile:focus-visible{outline:2px solid var(--lecture-accent);outline-offset:-5px}
-#lib-list.is-saved{padding-bottom:14px}
-#lib-list.is-saved .lec-card-top{gap:14px;margin-bottom:14px}
-#lib-list.is-saved .lec-title{margin:0}
-#lib-list.is-saved .lec-side-btns{flex-direction:row;gap:14px}
-#lib-list.is-saved .lec-desc:empty,#lib-list.is-saved .lec-links:empty{display:none}
-#lib-list.is-saved .lec-save-status{margin:14px 0}
-#lib-list.is-saved .lec-links{margin-top:14px}
-#lib-list.is-saved .save-btn{border-radius:8px}
-#lib-list.is-saved .lec-links button{padding-inline:6px;overflow-wrap:anywhere}
+/* The direct lesson is positioned before first paint. Use real tile heights
+   above it instead of the off-screen 190px estimate. */
+#view-library:has(#lib-list>.catalogue-return) #streams-row .stream-tile{content-visibility:visible}
+#lib-list>.catalogue-return{margin-bottom:14px;scroll-margin-top:calc(var(--safe-top,0px) + 14px)}
+#lib-list>.catalogue-return ~ .lec-card{content-visibility:visible;scroll-margin-top:calc(var(--safe-top,0px) + 74px)}
+#lib-list:is(.is-saved,:has(> .catalogue-return)){padding-bottom:14px}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-card-top{gap:14px;margin-bottom:14px}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-title{margin:0}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-side-btns{flex-direction:row;gap:14px}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-desc:empty,#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-links:empty{display:none}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-save-status{margin:14px 0}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-links{margin-top:14px}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .save-btn{border-radius:8px}
+#lib-list:is(.is-saved,:has(> .catalogue-return)) .lec-links button{padding-inline:6px;overflow-wrap:anywhere}
 #view-library .library-topics{scroll-margin-top:calc(var(--safe-top,0px) + 18px)}
 :is(#view-library,#view-stream){--lecture-accent:#963e13}
 [data-theme="dark"] :is(#view-library,#view-stream){--lecture-accent:#ffb47c}
@@ -10308,6 +10313,15 @@ html[data-tg-native-back] #iv-main .iv-back{display:none}
 .iv-ed-t{font-family:var(--disp);font-weight:700;font-size:17px;margin:2px 2px 14px}
 .iv-ed-box textarea{width:100%;box-sizing:border-box;min-height:120px;max-height:40vh;padding:12px 14px;border-radius:14px;resize:none;
   border:0;background:var(--bg);box-shadow:var(--sh-is);color:var(--text);font:inherit;font-size:16px;line-height:1.45;outline:none}
+/* The same field edits invitations. Only the read-only copy is a compact dialog. */
+#iv-ed:not([data-compact-dialog]) .ui-close-control{display:none!important}
+#iv-ed[data-compact-dialog].open{display:flex;overscroll-behavior:contain;
+  padding-bottom:calc(14px + max(env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px)))}
+#iv-ed[data-compact-dialog] .iv-ed-box{width:100%;margin:auto;min-width:0}
+#iv-ed[data-compact-dialog] .iv-ed-heading{display:flex;align-items:center;gap:16px;margin-bottom:16px}
+#iv-ed[data-compact-dialog] .iv-ed-t{flex:1;min-width:0;margin:0;line-height:1.35;overflow-wrap:anywhere}
+#iv-ed[data-compact-dialog] .iv-ed-row{display:none}
+#iv-ed-area:read-only{display:block;field-sizing:content;min-height:96px;max-height:min(46dvh,320px)}
 #iv-ed-area:read-only::selection{background:#ffcfaa;color:#302821}
 .iv-ed-box textarea:focus{outline:2px solid var(--warm);outline-offset:2px}
 .iv-ed-row{display:flex;gap:14px;margin-top:14px}
@@ -21293,7 +21307,7 @@ function syncCompactFocus(layer){
   }
   if(!next || previous===next || next.contains(document.activeElement))return;
   next._compactReturn=document.activeElement;
-  const panel=next.querySelector('.center-modal,#sched-popup');
+  const panel=next.querySelector('.center-modal,#sched-popup,.iv-ed-box');
   panel.scrollTop=0;
   panel.focus({preventScroll:true});
 }
@@ -21329,11 +21343,11 @@ function appSyncNavigation(){
 window.addEventListener('DOMContentLoaded',()=>{
   // Mobile browsers can retarget a backdrop tap to the nearby focusable
   // dialog. Only correct taps on the panel itself, never a child control.
-  for(const panel of document.querySelectorAll('[data-compact-dialog] > .center-modal[tabindex]')){
+  for(const panel of document.querySelectorAll('[data-compact-dialog] > .center-modal[tabindex],#iv-ed > .iv-ed-box')){
     const overlay=panel.parentElement;
     let edgeTap=false;
     panel.addEventListener('pointerdown',e=>{
-      edgeTap=e.pointerType==='touch' && e.target===panel &&
+      edgeTap=e.pointerType==='touch' && e.target===panel && (overlay.id!=='iv-ed'||ivEdState?.manual) &&
         document.elementFromPoint(e.clientX,e.clientY)===overlay;
     });
     panel.addEventListener('pointercancel',()=>{edgeTap=false});
@@ -33725,11 +33739,20 @@ function showSingleLecture(lec){
   if (typeof renderLibrary === 'function') renderLibrary(lectureFamilyOf(lec));
   const banner = document.getElementById('dl-banner');
   if (banner) banner.style.display = 'none';
-  const list = document.getElementById('lib-list');
-  if (list){
-    const target = Array.from(list.querySelectorAll('.save-btn[data-slug]')).find(el=>el.dataset.slug===lec.slug);
-    (target?.closest('.lec-card') || list).scrollIntoView({ behavior:'smooth', block:'start' });
-  }
+  positionSingleLecture(lec);
+  // A direct link can render before the stream grid above it. Don't pull
+  // the reader back after they scrolled away, left, or opened a dialog.
+  const top=window.scrollY;
+  streamsLoading?.then(()=>{
+    if(Math.abs(window.scrollY-top)<2 && !appBackLayer())positionSingleLecture(lec);
+  });
+}
+
+function positionSingleLecture(lec){
+  if(libraryTargetLecture!==lec || !document.getElementById('view-library')?.classList.contains('active'))return;
+  const list=document.getElementById('lib-list');
+  const target=Array.from(list.querySelectorAll('.save-btn[data-slug]')).find(el=>el.dataset.slug===lec.slug);
+  (target?.closest('.lec-card') || list).scrollIntoView({behavior:'instant',block:'start'});
 }
 
 /* ⚠️ ПРОСМОТР БЕСПЛАТНОЙ ВЕРСИИ — КЛЮЧЕВОЙ ШАГ ГОСТЯ, И ОН НЕ ОТМЕЧАЛСЯ.
@@ -33868,7 +33891,8 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
      самого, а не «не найдено» */
   if (!lec){
     try {
-      const r = await fetch(`${API_URL}/lectures/${encodeURIComponent(contentKeyWithoutTail(key))}`);
+      // Entry routes already removed the referral. A second pass cuts off lesson numbers.
+      const r = await fetch(`${API_URL}/lectures/${encodeURIComponent(key)}`);
       if (r.ok){ lec = await r.json(); if (lec && lec.slug && !lectureBySafeKey(lec.slug)) allLectures.push(lec); }
     } catch(e){}
   }
@@ -33890,7 +33914,7 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
       if (libraryTargetLecture !== lec || !document.getElementById('view-library')?.classList.contains('active')) return;
       const index = libraryCardItems.findIndex(x=>x.slug === lec.slug);
       if (index < 0) return;
-      if (ideas) openInsightsModal(index, 'library');
+      if (ideas) openInsightsModal(index, 'library', lec);
       else playLecture(index, 'library');
     }, 120);
     return;
@@ -38366,7 +38390,7 @@ function closeInsightsLevelLockNotice(){
   layer.trigger=null;
 }
 
-function openInsightsModal(index, src){
+function openInsightsModal(index, src, entryLesson=null){
   if(isMember && tourActive){
     alert('Ссылки откроются сразу после того, как закончишь знакомство с приложением');
     return;
@@ -38416,7 +38440,9 @@ function openInsightsModal(index, src){
   _renderPdfBtn(l.slug);
 
   document.getElementById('insights-scroll').scrollTop=0;
-  document.getElementById('insights-modal-overlay').classList.add('open');
+  const overlay=document.getElementById('insights-modal-overlay');
+  overlay.entryLesson=entryLesson;
+  overlay.classList.add('open');
   window.ClubMaterialHistory?.watchScroll('insights',l.slug,l.title,document.getElementById('insights-scroll'));
 }
 
@@ -38439,7 +38465,15 @@ function _renderPdfBtn(slug) {
 function closeInsightsModal(){
   window.ClubMaterialHistory?.stopScroll(document.getElementById('insights-scroll'));
   nurtureOfferCollapsed();
-  document.getElementById('insights-modal-overlay').classList.remove('open');
+  const overlay=document.getElementById('insights-modal-overlay');
+  const entry=overlay.entryLesson;
+  overlay.entryLesson=null;
+  overlay.classList.remove('open');
+  // Stream tiles can finish loading above a direct lesson while its summary
+  // is open. Manual openings keep the reader's existing scroll position.
+  if(entry)requestAnimationFrame(()=>{
+    if(!appBackLayer())positionSingleLecture(entry);
+  });
 }
 
 function openPdfLockNotice(level, message=''){
@@ -40576,9 +40610,9 @@ function renderRecentRecordings(){
 // The tab bar floats over the list. Only move keyboard focus that it would hide.
 document.getElementById('lib-list')?.addEventListener('focusin',event=>{
   const button=event.target;
-  if(!savedListOpen || !button.matches('button:focus-visible'))return;
+  if(!(savedListOpen || libraryTargetLecture) || !button.matches('button:focus-visible'))return;
   requestAnimationFrame(()=>{
-    if(!savedListOpen || document.activeElement!==button || appBackLayer())return;
+    if(!(savedListOpen || libraryTargetLecture) || document.activeElement!==button || appBackLayer())return;
     const rect=button.getBoundingClientRect(),tabs=document.getElementById('tabbar');
     const top=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))||0;
     if(rect.top<top+16 || rect.bottom+16>(tabs?.offsetHeight?tabs.getBoundingClientRect().top:innerHeight))
@@ -55694,8 +55728,11 @@ function openDigestFromHome(){
 </div>
 <!-- v448: правка текста поста — отдельным окном у верха экрана -->
 <div class="iv-ed" id="iv-ed" role="dialog" aria-modal="true" aria-labelledby="iv-ed-t" onkeydown="if(ivEdState?.manual) shareDialogKeys(event,this,()=>ivEdClose(false))" onclick="if(event.target===this) ivEdClose(false)">
-  <div class="iv-ed-box">
-    <div class="iv-ed-t" id="iv-ed-t"></div>
+  <div class="iv-ed-box" tabindex="-1">
+    <div class="iv-ed-heading">
+      <div class="iv-ed-t" id="iv-ed-t"></div>
+      <button type="button" class="ui-close-control" aria-label="Закрыть" onclick="ivEdClose(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
     <textarea id="iv-ed-area" aria-labelledby="iv-ed-t" rows="5"></textarea>
     <div class="iv-ed-row">
       <button class="iv-btn ghost" onclick="ivEdClose(false)" id="iv-ed-no"></button>
@@ -55832,7 +55869,7 @@ function ivManualCopy(text, origin){
   ivEdState = { manual:true, origin };
   document.getElementById('iv-ed-t').textContent = 'Скопируй выделенный текст';
   document.getElementById('iv-ed-no').hidden = true;
-  document.getElementById('iv-ed-ok').textContent = 'Закрыть';
+  document.getElementById('iv-ed').toggleAttribute('data-compact-dialog',true);
   const area = document.getElementById('iv-ed-area');
   area.readOnly = true;
   area.rows = 6;
@@ -55988,7 +56025,8 @@ function ivSaveEdit(){
 let ivEdState = null;
 function ivEdit(i, part){
   const v = ivVariants[i]; if (!v) return;
-  ivEdState = { i: i, part: part };
+  document.getElementById('iv-ed').toggleAttribute('data-compact-dialog',false);
+  const edit = ivEdState = { i: i, part: part };
   document.getElementById('iv-ed-no').hidden = false;
   document.getElementById('iv-ed-area').readOnly = false;
   document.getElementById('iv-ed-t').textContent = t(part === 'body' ? 'invite2.ed_body' : 'invite2.ed_cta');
@@ -55998,7 +56036,7 @@ function ivEdit(i, part){
   area.value = part === 'body' ? ivBodyOf(v) : (v.cta || '');
   area.rows = part === 'body' ? 6 : 2;
   document.getElementById('iv-ed').classList.add('open');
-  setTimeout(function(){ try { area.focus(); area.setSelectionRange(area.value.length, area.value.length); } catch(e){} }, 60);
+  setTimeout(function(){ if(ivEdState!==edit)return; try { area.focus(); area.setSelectionRange(area.value.length, area.value.length); } catch(e){} }, 60);
 }
 function ivEdClose(save){
   const st = ivEdState; ivEdState = null;
