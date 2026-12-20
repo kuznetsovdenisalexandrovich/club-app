@@ -10,16 +10,25 @@ const api=(path,method='GET',data)=>apiRequest(API_URL+'/premium'+path,{method,h
 const btn=(text,to,secondary=false)=>'<button class="'+(secondary?'vp-secondary':'vp-primary')+'" data-vp="'+to+'">'+text+'</button>';
 // Keep live playback, checkout selections and consent in place while reading.
 const infoLink=text=>'<a class="vp-info-link" href="#view-premium" data-vp-info>'+esc(text)+'</a>';
+const closeIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+function syncPremiumNavigation(){if(typeof appSyncNavigation==='function')appSyncNavigation();}
 function explainPremium(source){
  const target=source.closest('#view-premium')?.querySelector('#vp-benefits');
  if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'start'});return;}
  if(document.getElementById('vp-details'))return;
  const dialog=document.createElement('dialog');
  dialog.id='vp-details';dialog.className='mp-sheet';dialog.setAttribute('aria-labelledby','vp-details-title');
- dialog.innerHTML='<div class="vp-details-head"><h2 id="vp-details-title">VIP · Премиум</h2><button type="button" aria-label="Закрыть" class="ui-close-control" autofocus>×</button></div>'+benefits(state?.config)+plainNote;
+ dialog.innerHTML='<div class="vp-details-head"><h2 id="vp-details-title">VIP · Премиум</h2><button type="button" aria-label="Закрыть" class="ui-close-control" autofocus>'+closeIcon+'</button></div>'+benefits(state?.config)+plainNote;
  dialog.querySelector('button').onclick=()=>dialog.close();
- dialog.onclose=()=>{dialog.remove();if(source.isConnected)source.focus({preventScroll:true});};
- document.body.append(dialog);dialog.showModal();
+ const outside=e=>{
+  const r=dialog.getBoundingClientRect();
+  return e.target===dialog&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom);
+ };
+ let backdrop=false;
+ dialog.onpointerdown=e=>{backdrop=outside(e);};
+ dialog.onclick=e=>{if(backdrop&&outside(e))dialog.close();backdrop=false;};
+ dialog.onclose=()=>{dialog.remove();syncPremiumNavigation();if(source.isConnected)source.focus({preventScroll:true});};
+ document.body.append(dialog);dialog.showModal();syncPremiumNavigation();
 }
 const badge='<span class="vp-badge">'+infoLink('VIP · ПРЕМИУМ')+'</span>';
 const feature=(title,text)=>'<div class="vp-feature"><strong>'+title+'</strong><p>'+text+'</p></div>';
@@ -74,7 +83,7 @@ async function act(name){if(name==='return-profile')return MemberProfiles.premiu
  if(name==='appearance'){MemberProfiles.openEditor();return;}if(name==='cards'){switchView('cards');await loadCards();return;}if(name==='base'){switchView('access');return;}
  if(name==='journal')return openMagazine();
  if(name==='archive')return openPlacePopup('archive');
- if(name==='group'){if(!state.config.group_url){showError('Группа готовится. Ссылка появится здесь.');return;}if(!state.profile.active){showError('Для входа в группу нужны активная подписка клуба и отдельный доступ к мастер-майнду.');return;}window.Telegram?.WebApp?.openTelegramLink?Telegram.WebApp.openTelegramLink(state.config.group_url):window.open(state.config.group_url,'_blank','noopener');return;}
+ if(name==='group'){if(!state.config.group_url){showError('Группа готовится. Ссылка появится здесь.');return;}if(!state.profile.active){showError('Для входа в группу нужны активная подписка клуба и отдельный доступ к мастер-майнду.');return;}try{openUrl(state.config.group_url);}catch(e){showError('Не удалось открыть чат. Попробуй ещё раз.');}return;}
  busy=true;try{
  if(name==='buy'){
   if(!document.getElementById('vp-consent')?.checked){showError('Подтверди условия отдельной покупки.');return;}
@@ -101,38 +110,98 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){plan=b.dataset.vpPlan;requestId=null;vpRender();return;}if(b.dataset.vpGoal){if(busy)return;busy=true;try{await api('/goal','PUT',{key:b.dataset.vpGoal});goalState=await api('/goals');vpRender();drawGoal();ClubIntroduction.load();}catch(e){showError(e.message);}finally{busy=false;}return;}act(b.dataset.vp);});
 document.addEventListener('submit',async e=>{if(e.target.id!=='vp-consult')return;e.preventDefault();if(busy)return;busy=true;try{await api('/consultation','POST',Object.fromEntries(new FormData(e.target)));showError('Заявка сохранена для Дениса. Время согласуем с тобой отдельно.');}catch(x){showError(x.message);}finally{busy=false;}});
 
-let mastermind=null,mmPending=null,mmLoaded=0,mmShown='',mmFocus=null;
-function mmClose(){document.getElementById('vp-mastermind-overlay')?.remove();mmFocus?.focus?.();}
-function mmShow(){
- if(!mastermind?.required||mastermind.joined)return;
- mmClose();mmFocus=document.activeElement;
- const o=document.createElement('div');o.id='vp-mastermind-overlay';o.className='mp-overlay';
- o.innerHTML='<section class="mp-sheet" role="dialog" aria-modal="true" aria-label="Вступление в мастер-майнд"><p class="vp-badge"><span>Обязательный шаг '+infoLink('премиума')+'</span></p><h2>Вступи в мастер-майнд</h2><p>Здесь будут приглашения на закрытые разборы и встречи с Денисом.</p><div class="mp-actions"><button data-mm="join">Вступить в чат</button><button data-mm="check">Я вступил — проверить</button><button data-mm="close">Позже</button></div><p id="vp-mastermind-status" role="status" class="mp-status"></p></section>';
- document.body.append(o);o.querySelector('button').focus();
- o.addEventListener('keydown',e=>{if(e.key==='Escape')mmClose();if(e.key==='Tab'){const b=[...o.querySelectorAll('button:not(:disabled),a[href]')];if(e.shiftKey&&document.activeElement===b[0]){e.preventDefault();b.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===b.at(-1)){e.preventDefault();b[0].focus();}}});
+let mastermind=null,mmPending=null,mmLoaded=0,mmFocus=null;
+const mmOverlay=()=>document.getElementById('vp-mastermind-overlay');
+const mmStatus=text=>{const el=document.getElementById('vp-mastermind-status');if(el)el.textContent=text;};
+function mmClose(){
+ const o=mmOverlay();if(!o)return;
+ o.remove();
+ const target=mmFocus;mmFocus=null;
+ if(target?.isConnected&&!document.getElementById('vp-details'))target.focus({preventScroll:true});
+ syncPremiumNavigation();
+}
+function mmUpdate(){
+ const o=mmOverlay();if(!o)return;
+ const join=o.querySelector('[data-mm=join]');
+ const linked=!!mastermind?.link;
+ if(join.hidden&&linked)mmStatus('');
+ join.hidden=!linked;
+ const button=o.querySelector('[data-mm=check]');
+ button.textContent=linked?'Проверить вступление':'Обновить ссылку';
+ if(!linked)mmStatus('Ссылка на чат пока недоступна. Попробуй обновить её чуть позже.');
+}
+function mmShow(source){
+ if(!isMember||!mastermind?.required||mastermind.joined||mmOverlay())return;
+ mmFocus=source;
+ const o=document.createElement('div');o.id='vp-mastermind-overlay';o.className='mp-overlay open';
+ o.innerHTML='<section class="mp-sheet" role="dialog" aria-modal="true" aria-labelledby="vp-mm-title"><div class="vp-mm-head"><p class="vp-badge"><span>Обязательный шаг '+infoLink('премиума')+'</span></p><button type="button" class="ui-close-control" aria-label="Закрыть" data-mm="close">'+closeIcon+'</button></div><h2 id="vp-mm-title">Вступи в мастер-майнд</h2><p>Здесь будут приглашения на закрытые разборы и встречи с Денисом.</p><div class="mp-actions"><button type="button" data-mm="join">Вступить в чат</button><button type="button" data-mm="check">Проверить вступление</button></div><p id="vp-mastermind-status" role="status" class="mp-status"></p></section>';
+ document.body.append(o);mmUpdate();
+ o.querySelector('.mp-actions button:not([hidden])').focus({preventScroll:true});
+ syncPremiumNavigation();
+ o.onclick=e=>{if(e.target===o)mmClose();};
+ o.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();mmClose();}
+  if(e.key==='Tab'){
+   const b=[...o.querySelectorAll('button:not(:disabled):not([hidden]),a[href]')];
+   if(e.shiftKey&&document.activeElement===b[0]){e.preventDefault();b.at(-1).focus();}
+   else if(!e.shiftKey&&document.activeElement===b.at(-1)){e.preventDefault();b[0].focus();}
+  }
+ });
 }
 function mmDraw(){
  let b=document.getElementById('vp-mastermind-banner');
  if(!mastermind?.required||mastermind.joined){b?.remove();mmClose();return;}
- if(!b){b=document.createElement('button');b.id='vp-mastermind-banner';b.className='vp-secondary';b.dataset.mm='open';b.style.cssText='width:100%;margin:12px 0;white-space:normal';document.getElementById('app-level-slot')?.after(b);}
- b.textContent='Вступи в чат мастер-майнда';
- const cycle=mastermind.cycle||'existing';
- if(mmShown!==cycle&&document.getElementById('view-portal')?.classList.contains('active')&&!document.querySelector('.mp-overlay,.ci-overlay:not([hidden]),.popup-overlay.open')){mmShown=cycle;mmShow();}
+ // Keep the reminder with the home content. Open it only on a deliberate tap.
+ if(!b){
+  b=document.createElement('button');b.type='button';b.id='vp-mastermind-banner';b.className='vp-secondary';b.dataset.mm='open';
+  b.textContent='Вступи в чат мастер-майнда';
+  document.getElementById('view-portal')?.prepend(b);
+ }
+ mmUpdate();
 }
 async function refreshMastermind(force=false){
- if(!isMember){mastermind=null;mmDraw();return;}
- if(mmPending)return mmPending;
- if(!force&&Date.now()-mmLoaded<30000){mmDraw();return;}
- mmPending=(async()=>{try{mastermind=force?await api('/mastermind/check','POST',{}):(await api('/state')).mastermind;mmLoaded=Date.now();mmDraw();return mastermind;}catch(e){const t=document.getElementById('vp-mastermind-status');if(t)t.textContent='Не удалось проверить вступление. Повтори проверку чуть позже.';}finally{mmPending=null;}})();return mmPending;
+ if(!isMember){mastermind=null;mmLoaded=0;mmPending=null;mmDraw();return;}
+ if(mmPending){
+  // A background state read does not check Telegram membership.
+  if(!force||mmPending.check)return mmPending.promise;
+  await mmPending.promise;
+  if(!isMember||mastermind?.joined)return mastermind;
+  return refreshMastermind(true);
+ }
+ if(!force&&Date.now()-mmLoaded<30000){mmDraw();return mastermind;}
+ const job={check:force,origin:mmOverlay()};mmPending=job;
+ job.promise=(async()=>{
+  try{
+   const fresh=force?await api('/mastermind/check','POST',{}):(await api('/state')).mastermind;
+   if(mmPending!==job||!isMember)return;
+   if(typeof fresh?.required!=='boolean'||typeof fresh.joined!=='boolean')throw Error('Missing membership state');
+   const confirmed=fresh.joined&&mmOverlay();
+   mastermind=fresh;mmLoaded=Date.now();mmDraw();
+   if(confirmed&&typeof showToast==='function')showToast('Вступление в чат подтверждено');
+   return fresh;
+  }catch(e){if(mmPending===job&&force&&job.origin===mmOverlay())mmStatus('Не удалось проверить вступление. Попробуй ещё раз.');}
+  finally{if(mmPending===job)mmPending=null;}
+ })();
+ return job.promise;
 }
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-mm]');if(!b)return;
- const a=b.dataset.mm;if(a==='close')return mmClose();if(a==='open')return mmShow();
+ const a=b.dataset.mm;if(a==='close')return mmClose();if(a==='open')return mmShow(b);
  if(a==='join'){
-  if(!mastermind?.link)return;
-  if(window.Telegram?.WebApp?.openTelegramLink)Telegram.WebApp.openTelegramLink(mastermind.link);else window.open(mastermind.link,'_blank','noopener');
+  if(!mastermind?.link)return mmUpdate();
+  mmStatus('');
+  try{openUrl(mastermind.link);}catch(e){mmStatus('Не удалось открыть чат. Попробуй ещё раз.');}
  }
- if(a==='check'){b.disabled=true;const r=await refreshMastermind(true);b.disabled=false;const t=document.getElementById('vp-mastermind-status');if(t&&r)t.textContent=r.joined?'Вступление подтверждено.':r.status==='unknown'?'Telegram пока не подтвердил состояние. Попробуй ещё раз позже.':'Вступление ещё не подтверждено. Подай заявку по кнопке «Вступить в чат».';}
+ if(a==='check'){
+  const o=mmOverlay(),refreshing=!mastermind?.link;
+  b.disabled=true;mmStatus('Проверяем…');
+  const r=await refreshMastermind(true);b.disabled=false;
+  if(!o||mmOverlay()!==o)return;
+  if(!r){mmStatus('Не удалось проверить вступление. Попробуй ещё раз.');return;}
+  if(!r.link)return;
+  if(refreshing){mmStatus('');o.querySelector('[data-mm=join]').focus({preventScroll:true});return;}
+  mmStatus(r.status==='unknown'?'Telegram пока не подтвердил вступление. Повтори проверку позже.':'Вступление пока не подтверждено. Если уже подал заявку, дождись одобрения.');
+ }
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mastermind?.required&&!mastermind.joined)refreshMastermind(true);});
 function updateBalance(balance){
