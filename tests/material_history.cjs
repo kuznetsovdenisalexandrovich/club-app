@@ -168,3 +168,44 @@ test('continuing a video passes the history guard and ignores repeat taps',async
  await h.open();assert.equal(opens,1);assert.equal(current(),true);
  h.cancelPending();assert.equal(current(),false);release();await first;
 });
+
+test('collapsing recent lessons before toggle or opening another layer prevents a late launch',async()=>{
+ for(const kind of ['lecture','audio','insights'])for(const action of ['collapse','dialog','success']){
+  const {h,c,calls,timers}=env(),list={open:true},row={textContent:'Lesson'};
+  c.document.getElementById=id=>id==='continue-recent'?list:null;
+  let release,layer=null;
+  c.appBackLayer=()=>layer;
+  const wait=new Promise(resolve=>{release=resolve});
+  c.apiRequest=async()=>{await wait;return {slug:'lesson',title:'Lesson',has_audio:true}};
+  c.openLectureByKey=async(key,mode,seconds,current)=>{await wait;if(current())calls.push({mode})};
+  const task=h.open({kind,id:'lesson',title:'Lesson'},row);
+  timers.at(-1)();
+  assert.match(row.textContent,/Открываю/);
+  if(action==='collapse')list.open=false;
+  if(action==='dialog')layer={};
+  release();await task;
+  assert.equal(row.textContent,'Lesson');
+  assert.equal(calls.length,action==='success'?1:0);
+  if(kind==='insights'&&action==='success')assert.equal(calls[0].mode,'resume-insights');
+ }
+});
+
+test('history resumes the exact summary in place, including archived material and late responses',async()=>{
+ const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+ const block=html.slice(html.indexOf('async function openLectureByKey('),html.indexOf('function contentKeyWithoutTail('));
+ const lesson={slug:'sales_03',key_insights:[{insight:'Example'}]};
+ for(const state of ['current','archive','left','empty']){
+  const calls=[],allLectures=[{slug:'sales'}];
+  if(state==='current')allLectures.push(lesson);
+  const c={allLectures,API_URL:'/api',ensureBotAccess:()=>true,ensureLibrary:async()=>{},
+   lectureBySafeKey:key=>allLectures.find(l=>l.slug===key),
+   fetch:async url=>({ok:url.endsWith('/lectures/sales_03'),json:async()=>state==='empty'?{...lesson,key_insights:[]}:lesson}),
+   openInsightsModal:(i,src)=>calls.push([i,src,allLectures[i].slug]),showToast:()=>calls.push('retry')};
+  vm.createContext(c);vm.runInContext(block,c);
+  let current=true;
+  const task=c.openLectureByKey('sales_03','resume-insights',undefined,()=>current);
+  if(state==='left')current=false;
+  await task;
+  assert.deepEqual(calls,state==='left'?[]:state==='empty'?['retry']:[[1,'history','sales_03']]);
+ }
+});

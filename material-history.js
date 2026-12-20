@@ -73,7 +73,7 @@
   let list=document.getElementById('continue-recent');
   if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>{e.stopPropagation();root.hideOnbHelp?.();};
    list.ontoggle=()=>{
-    if(!list.open){if(opening?.row&&opening.kind==='magazine')cancelPending();return;}
+    if(!list.open){if(opening?.row)cancelPending();return;}
     const nav=document.getElementById('tabbar');
     if(!nav?.offsetHeight||!list.offsetHeight)return;
     const bounds=list.getBoundingClientRect();
@@ -85,12 +85,15 @@
    block.querySelector('.continue-panel').append(list);}
   const signature=JSON.stringify(recent.slice(1,3));
   if(list&&signature!==listSignature){
+   // The selected row moves to the main card when the reader opens.
+   const restoreFocus=list.open&&list.contains(document.activeElement);
    listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;
    const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);
    for(const item of recent.slice(1,3)){
     const b=document.createElement('button');b.type='button';b.className='material-history-recent';
     b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item,b);list.append(b);
    }
+   if(restoreFocus&&!list.hidden)summary.focus({preventScroll:true});
    if(list.open&&opening?.kind==='magazine')requestAnimationFrame(()=>{if(list.open&&list.offsetWidth)list.ontoggle();});
   }
   return true;
@@ -98,6 +101,9 @@
  let opening=null,serial=0;
  function cancelPending(){
   serial++;
+  finishPending();
+ }
+ function finishPending(){
   if(!opening)return;
   const pending=opening;
   opening=null;
@@ -112,16 +118,20 @@
   cancelPending();
   opening=request;
   const id=serial;
-  const current=()=>serial===id&&identity()===request.owner;
+  const lesson=['audio','lecture','insights'].includes(item.kind);
+  const current=()=>serial===id&&identity()===request.owner&&
+   (!lesson||((!row||document.getElementById('continue-recent')?.open)&&
+    (typeof appBackLayer!=='function'||!appBackLayer())));
   root.hideOnbHelp?.();
-  if(item.kind==='magazine'||item.kind==='learning'||(item.kind==='game'&&!row)){
+  if(lesson||item.kind==='magazine'||item.kind==='learning'||(item.kind==='game'&&!row)){
    request.row=row;
    request.timer=setTimeout(()=>{
     if(!current()||opening!==request)return;
-    const message=item.kind==='game'?'Открываю игру…':item.kind==='learning'?'Открываю видео…':'Открываю выпуск…';
+    const message={game:'Открываю игру…',learning:'Открываю видео…',magazine:'Открываю выпуск…',
+     lecture:'Открываю запись…',audio:'Открываю аудио…',insights:'Открываю выжимку…'}[item.kind];
     if(row){
      request.caption=row.textContent;
-     row.textContent=message+' · '+item.title;
+     row.textContent=(lesson?'Открываю… ':message+' · ')+item.title;
     }else{
      const kicker=document.getElementById('continue-kicker');
      if(kicker&&request.key===key(available()[0]||{})){
@@ -134,7 +144,7 @@
   try{
    const x={...item};
    if(x.kind==='insights'){
-    await openLectureByKey(x.id,'insights',undefined,current);
+    await openLectureByKey(x.id,'resume-insights',undefined,current);
    }else if(['audio','lecture'].includes(x.kind)){
     const l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(x.id),{},8000);
     if(!current())return false;
@@ -157,12 +167,13 @@
    }else if(x.kind==='learning'){await QuizRecommendations.resume(x.id,current);}
    return true;
   }catch(e){
-   if(current())showToast(item.kind==='game'?'Не удалось открыть партию. Попробуй ещё раз.':'Не удалось открыть материал. Попробуй ещё раз.');
+   if(current())showToast(item.kind==='game'?'Не удалось открыть партию. Попробуй ещё раз.':'Не удалось открыть материал. Попробуй ещё раз.','above-tabs');
    return true;
   }
   finally{
    if(opening===request){
-    if(item.kind==='game'||item.kind==='magazine'||item.kind==='learning')cancelPending();
+    if(lesson)finishPending();
+    else if(item.kind==='game'||item.kind==='magazine'||item.kind==='learning')cancelPending();
     else opening=null;
    }
   }

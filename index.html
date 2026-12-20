@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v965 -->
+<!-- FILE_VERSION: index-v966 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v965';
+window.CLUB_BUILD_ID = 'app-v966';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11011,7 +11011,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
   let list=document.getElementById('continue-recent');
   if(!list&&block){list=document.createElement('details');list.id='continue-recent';list.onclick=e=>{e.stopPropagation();root.hideOnbHelp?.();};
    list.ontoggle=()=>{
-    if(!list.open){if(opening?.row&&opening.kind==='magazine')cancelPending();return;}
+    if(!list.open){if(opening?.row)cancelPending();return;}
     const nav=document.getElementById('tabbar');
     if(!nav?.offsetHeight||!list.offsetHeight)return;
     const bounds=list.getBoundingClientRect();
@@ -11023,12 +11023,15 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
    block.querySelector('.continue-panel').append(list);}
   const signature=JSON.stringify(recent.slice(1,3));
   if(list&&signature!==listSignature){
+   // The selected row moves to the main card when the reader opens.
+   const restoreFocus=list.open&&list.contains(document.activeElement);
    listSignature=signature;list.replaceChildren();list.hidden=recent.length<2;
    const summary=document.createElement('summary');summary.textContent='И остальное…';list.append(summary);
    for(const item of recent.slice(1,3)){
     const b=document.createElement('button');b.type='button';b.className='material-history-recent';
     b.textContent=label(item)+' · '+item.title;b.onclick=()=>open(item,b);list.append(b);
    }
+   if(restoreFocus&&!list.hidden)summary.focus({preventScroll:true});
    if(list.open&&opening?.kind==='magazine')requestAnimationFrame(()=>{if(list.open&&list.offsetWidth)list.ontoggle();});
   }
   return true;
@@ -11036,6 +11039,9 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
  let opening=null,serial=0;
  function cancelPending(){
   serial++;
+  finishPending();
+ }
+ function finishPending(){
   if(!opening)return;
   const pending=opening;
   opening=null;
@@ -11050,16 +11056,20 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
   cancelPending();
   opening=request;
   const id=serial;
-  const current=()=>serial===id&&identity()===request.owner;
+  const lesson=['audio','lecture','insights'].includes(item.kind);
+  const current=()=>serial===id&&identity()===request.owner&&
+   (!lesson||((!row||document.getElementById('continue-recent')?.open)&&
+    (typeof appBackLayer!=='function'||!appBackLayer())));
   root.hideOnbHelp?.();
-  if(item.kind==='magazine'||item.kind==='learning'||(item.kind==='game'&&!row)){
+  if(lesson||item.kind==='magazine'||item.kind==='learning'||(item.kind==='game'&&!row)){
    request.row=row;
    request.timer=setTimeout(()=>{
     if(!current()||opening!==request)return;
-    const message=item.kind==='game'?'Открываю игру…':item.kind==='learning'?'Открываю видео…':'Открываю выпуск…';
+    const message={game:'Открываю игру…',learning:'Открываю видео…',magazine:'Открываю выпуск…',
+     lecture:'Открываю запись…',audio:'Открываю аудио…',insights:'Открываю выжимку…'}[item.kind];
     if(row){
      request.caption=row.textContent;
-     row.textContent=message+' · '+item.title;
+     row.textContent=(lesson?'Открываю… ':message+' · ')+item.title;
     }else{
      const kicker=document.getElementById('continue-kicker');
      if(kicker&&request.key===key(available()[0]||{})){
@@ -11072,7 +11082,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
   try{
    const x={...item};
    if(x.kind==='insights'){
-    await openLectureByKey(x.id,'insights',undefined,current);
+    await openLectureByKey(x.id,'resume-insights',undefined,current);
    }else if(['audio','lecture'].includes(x.kind)){
     const l=await apiRequest(API_URL+'/lectures/'+encodeURIComponent(x.id),{},8000);
     if(!current())return false;
@@ -11095,12 +11105,13 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
    }else if(x.kind==='learning'){await QuizRecommendations.resume(x.id,current);}
    return true;
   }catch(e){
-   if(current())showToast(item.kind==='game'?'Не удалось открыть партию. Попробуй ещё раз.':'Не удалось открыть материал. Попробуй ещё раз.');
+   if(current())showToast(item.kind==='game'?'Не удалось открыть партию. Попробуй ещё раз.':'Не удалось открыть материал. Попробуй ещё раз.','above-tabs');
    return true;
   }
   finally{
    if(opening===request){
-    if(item.kind==='game'||item.kind==='magazine'||item.kind==='learning')cancelPending();
+    if(lesson)finishPending();
+    else if(item.kind==='game'||item.kind==='magazine'||item.kind==='learning')cancelPending();
     else opening=null;
    }
   }
@@ -12218,7 +12229,7 @@ body:has(#web-add-home-screen-screen[style*="display: flex"]) .scroll-fade{displ
 :is(#pdf-lock-modal,#insights-lock-modal) .access-btn{width:100%;min-height:44px;margin:0;padding:10px;font-size:14px;line-height:1.4;white-space:normal;color:var(--text)}
 #pdf-lock-modal button[hidden]{display:none}
 :is(#pdf-lock-modal,#insights-lock-modal) button:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
-#insights-modal-overlay{padding: max(16px,var(--safe-top,0px),env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom))}
+#insights-modal-overlay{padding-inline:14px}
 #insights-modal{max-height:min(86dvh,100%);display:flex;flex-direction:column;padding:18px;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
 #insights-modal .center-modal-header{gap:16px;flex:none;margin-bottom:10px}
 #insights-modal-title{min-width:0;line-height:1.35}
@@ -21217,7 +21228,7 @@ async function refreshApp() {
 
 function showToast(msg, placement) {
   const el = document.getElementById('toast');
-  const nav = placement==='journal' ? document.getElementById('tabbar') : null;
+  const nav = (placement==='journal'||placement==='above-tabs') ? document.getElementById('tabbar') : null;
   el.style.bottom = nav?.offsetHeight ? Math.max(100,innerHeight-nav.getBoundingClientRect().top+14)+'px' : '';
   el.textContent = msg;
   el.classList.add('visible');
@@ -33898,9 +33909,16 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere){
   }
   if(stillHere&&!stillHere())return;
   if (!lec){
-    if(stillHere){showToast(t('deeplink.not_found'));return;}
+    if(stillHere){showToast(t('deeplink.not_found'),mode==='resume-insights'?'above-tabs':undefined);return;}
     switchView('library');
     showToast(t('deeplink.not_found'));
+    return;
+  }
+  // History resumes in place. Direct links still need the lecture underneath.
+  if(mode==='resume-insights'){
+    const index=allLectures.indexOf(lec);
+    if(index<0||!lec.key_insights?.length){showToast('Не удалось открыть выжимку. Попробуй ещё раз.','above-tabs');return;}
+    openInsightsModal(index,'history');
     return;
   }
   showSingleLecture(lec);
@@ -35109,6 +35127,7 @@ let oneCardItems = [];
 function playOneLecture(lec){ if (!lec) return; oneCardItems = [lec]; playLecture(0, 'one'); }
 
 function cardList(src){
+  if (src === 'history') return allLectures;
   if (src === 'assistant') return aiChat.items;
   if (src === 'quiz-lesson') return kqLectureItems;
   if (src === 'schedule') return scheduleLessonItems;
@@ -38441,6 +38460,7 @@ function openInsightsModal(index, src, entryLesson=null){
 
   document.getElementById('insights-scroll').scrollTop=0;
   const overlay=document.getElementById('insights-modal-overlay');
+  overlay.historyVisit=src==='history'?{owner:telegramId,top:window.scrollY}:null;
   overlay.entryLesson=entryLesson;
   overlay.classList.add('open');
   window.ClubMaterialHistory?.watchScroll('insights',l.slug,l.title,document.getElementById('insights-scroll'));
@@ -38466,6 +38486,13 @@ function closeInsightsModal(){
   window.ClubMaterialHistory?.stopScroll(document.getElementById('insights-scroll'));
   nurtureOfferCollapsed();
   const overlay=document.getElementById('insights-modal-overlay');
+  const visit=overlay.historyVisit;
+  overlay.historyVisit=null;
+  // The navigation observer restores the level card above Continue after close.
+  if(visit)requestAnimationFrame(()=>{
+    if(visit.owner===telegramId && document.getElementById('view-portal')?.classList.contains('active') && !appBackLayer())
+      window.scrollTo({top:visit.top,behavior:'instant'});
+  });
   const entry=overlay.entryLesson;
   overlay.entryLesson=null;
   overlay.classList.remove('open');
