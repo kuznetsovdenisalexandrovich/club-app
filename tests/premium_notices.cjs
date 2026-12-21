@@ -2,8 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 function fixture(active=false,fail=false){
  const calls=[],view={innerHTML:'',classList:{contains:()=>true}};
  const state={profile:{active,entitled:active},config:{cards:3,activity_multiplier:1.5},mastermind:{required:false}};
- const ctx={window:{scrollTo(){}},document:{getElementById:id=>id==='view-premium'?view:null,addEventListener(){}},API_URL:'https://test',sessionHeaders:()=>({}),switchView(){},isMember:true,console,
- apiRequest:async(url,opt)=>{calls.push([url,opt.method]);if(url.endsWith('/interest')&&fail)throw Error('offline');return url.endsWith('/goals')?{items:[]}:state;}};
+ const ctx={window:{scrollTo(){}},document:{querySelector:()=>null,getElementById:id=>id==='view-premium'?view:null,addEventListener(){}},API_URL:'https://test',sessionHeaders:()=>({}),switchView(){},isMember:true,console,
+ apiRequest:async(url,opt)=>{calls.push([url,opt.method]);if(url.endsWith('/interest')&&fail)throw Error('offline');return url.endsWith('/goals')?{items:[],points:0,goal:null}:state;}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../premium.js'),'utf8'),ctx);
  return {api:ctx.window.ClubPremium,calls,view};
 }
@@ -14,7 +14,7 @@ test('opening offer records once without blocking rendering',async()=>{
  assert.equal(f.calls.find(x=>x[0].endsWith('/interest'))[1],'POST');
 });
 test('background membership checks and unrelated screens are not interest',async()=>{
- const f=fixture();await f.api.refreshMastermind();await f.api.open('goals');await f.api.open('notifications');await settle();
+ const f=fixture();await f.api.refreshMastermind();await f.api.open('goals');assert.match(f.view.innerHTML,/нет доступных целей/);await f.api.open('notifications');await settle();
  assert.equal(f.calls.filter(x=>x[0].endsWith('/interest')).length,0);
 });
 test('existing premium does not announce interest',async()=>{

@@ -50,6 +50,7 @@ const backButton='<button type="button" class="inline-back" aria-label="Наза
 let profileReturn=null,consultReturn=null,consultation=null;
 function vpScreenBack(){
  if(!premiumVisible())return false;
+ if(screen==='goals')return leaveGoals();
  if(screen==='consult'&&consultReturn?.owner===premiumOwner()){
   screen=consultReturn.screen;
   vpRender();
@@ -191,7 +192,8 @@ async function setHintChoice(enabled){
  document.querySelector('#view-premium .vp-hints [role=status]')?.focus({preventScroll:true});
 }
 let premiumRequest=0;
-async function vpOpen(next='offer'){
+async function vpOpen(next='offer',trigger){
+ if(next==='goals'&&(!premiumVisible()||screen!=='goals'))rememberGoalOrigin(trigger);
  const request=++premiumRequest,owner=premiumOwner();
  if(!premiumVisible()){
   profileReturn=document.getElementById('view-profile')?.classList.contains('active')?{owner,top:window.scrollY}:null;
@@ -200,9 +202,10 @@ async function vpOpen(next='offer'){
  if(consultation?.owner!==owner)consultation=null;
  const current=()=>request===premiumRequest&&premiumVisible()&&owner===premiumOwner();
  vpMount();screen=next;switchView('premium');
+ if(next==='goals')return loadGoals(current);
  if(next==='notifications'){renderHintSettings();window.scrollTo(0,0);return;}
  document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card">Загружаю…</div>';
- try{const fresh=await api('/state');if(!current())return;state=fresh;if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';if(screen==='goals'){const goals=await api('/goals');if(!current())return;goalState=goals;goalRevision++;goalLoadedAt=Date.now();}vpRender();}catch(e){if(!current())return;document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card"><p>'+(screen==='info'?'Не удалось загрузить описание.':esc(e.message))+'</p>'+btn('Повторить','reload')+'</div>';}
+ try{const fresh=await api('/state');if(!current())return;state=fresh;if(next==='offer'&&(state.profile.entitled||state.profile.active))screen='active';vpRender();}catch(e){if(!current())return;document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="card"><p>'+(screen==='info'?'Не удалось загрузить описание.':esc(e.message))+'</p>'+btn('Повторить','reload')+'</div>';}
 }
 function plans(){return '<div class="vp-plans">'+['year','forever'].map(p=>'<button class="'+(p===plan?'selected':'')+'" data-vp-plan="'+p+'"><small>'+(p==='year'?'На год':'Навсегда')+'</small><strong>'+fmt(state.config[p+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</strong><small>Один платёж</small></button>').join('')+'</div>';}
 function libraryBenefit(active){
@@ -213,11 +216,108 @@ function benefits(c,active=false){return feature('Личная консульт�
 function pointsWord(n){
  return ({one:'балл',few:'балла',many:'баллов'})[new Intl.PluralRules('ru').select(n)]||'баллов';
 }
+let goalOrigin=null,goalSaving=null;
+function rememberGoalOrigin(trigger){
+ const active=document.querySelector('.view.active');
+ const rewards=document.getElementById('rewards-overlay')?.classList.contains('open');
+ goalOrigin={owner:premiumOwner(),view:active?.id.slice(5)||'portal',trigger,top:window.scrollY,
+  rewards,listTop:rewards?document.getElementById('rewards-body').scrollTop:0};
+ if(rewards)closeRewards();
+}
+function leaveGoals(){
+ ++premiumRequest;
+ const dest=goalOrigin;
+ goalOrigin=null;
+ if(!dest||dest.owner!==premiumOwner()||dest.view==='premium'){switchView('portal');return true;}
+ switchView(dest.view);
+ window.scrollTo(0,dest.top);
+ if(dest.rewards)openRewards(dest.listTop,null,true);
+ else dest.trigger?.focus({preventScroll:true});
+ return true;
+}
+async function readGoals(){
+ const data=await api('/goals');
+ if(!Array.isArray(data?.items)||!Number.isFinite(data.points))throw Error('goals');
+ return data;
+}
+function acceptGoals(data){
+ goalState=data;
+ ++goalRevision;
+ goalLoadedAt=Date.now();
+ drawGoal();
+}
+function renderGoals(message){
+ const host=document.getElementById('view-premium');
+ const focused=document.activeElement;
+ const key=focused?.dataset?.vpGoal||focused?.dataset?.vpEarn;
+ const items=message?[]:goalState.items.filter(r=>!r.included_in_premium);
+ const content=message||(items.length?
+  '<p>Выбери цель. Баллы останутся доступны.</p>'+
+  (goalState.unavailable?'<p>Прошлая цель сейчас недоступна. Можно выбрать другую.</p>':'')+items.map(goalCard).join(''):
+  '<p>Сейчас нет доступных целей.</p>');
+ host.innerHTML='<div class="vp-content vp-goals"><div class="vp-goals-head">'+backButton+'<h1>На что копим?</h1></div>'+content+'</div>';
+ if(key){
+  const field=focused.dataset.vpGoal?'vpGoal':'vpEarn';
+  Array.from(host.querySelectorAll('[data-vp-goal],[data-vp-earn]')).find(el=>el.dataset[field]===key)?.focus({preventScroll:true});
+ }else if(focused?.matches?.('[data-vp="back"]')){
+  host.querySelector('[data-vp="back"]')?.focus({preventScroll:true});
+ }
+}
+async function loadGoals(current){
+ renderGoals('<p role="status">Загружаю цели…</p>');
+ window.scrollTo(0,0);
+ try{
+  if(goalSaving)await goalSaving;
+  if(!current())return;
+  const data=await readGoals();
+  if(!current())return;
+  acceptGoals(data);
+  renderGoals();
+ }catch(e){
+  if(current())renderGoals('<p role="status">Не удалось загрузить цели.</p>'+btn('Повторить','reload'));
+ }
+}
+async function saveGoal(button){
+ const key=button.dataset.vpGoal,owner=premiumOwner(),request=premiumRequest;
+ if(goalSaving||busy||!goalState||goalState.goal?.key===key||goalOrigin?.owner!==owner)return;
+ const current=()=>request===premiumRequest&&screen==='goals'&&premiumVisible()&&owner===premiumOwner();
+ const host=document.getElementById('view-premium');
+ const retry=host.querySelector('.vp-goal-error');
+ if(retry){
+  retry.nextElementSibling.textContent='Копить на это';
+  retry.remove();
+ }
+ button.setAttribute('aria-busy','true');
+ button.textContent='Сохраняю…';
+ ++goalRevision;
+ goalSaving=(async()=>{
+  try{
+   const result=await api('/goal','PUT',{key});
+   if(!result?.ok||owner!==premiumOwner())throw Error('goal');
+   const fresh=await readGoals();
+   if(owner!==premiumOwner())return;
+   if(fresh.goal?.key!==key)throw Error('goal');
+   acceptGoals(fresh);
+   if(current()){renderGoals();window.ClubIntroduction?.load();}
+  }catch(e){
+   if(!current())return;
+   const target=Array.from(host.querySelectorAll('[data-vp-goal]')).find(el=>el.dataset.vpGoal===key);
+   if(!target)return;
+   target.removeAttribute('aria-busy');
+   target.textContent='Повторить';
+   target.insertAdjacentHTML('beforebegin','<p class="vp-goal-error" role="status">Не удалось подтвердить выбор.</p>');
+   const bottom=document.getElementById('tabbar')?.getBoundingClientRect().top||window.innerHeight;
+   const box=target.getBoundingClientRect();
+   if(box.top<bottom&&box.bottom>bottom-14)window.scrollBy(0,box.bottom-bottom+14);
+  }
+ })();
+ try{await goalSaving;}finally{goalSaving=null;}
+}
 function goalCard(r){
  const left=r.cost-goalState.points;
 
  const selected=goalState.goal?.key===r.key,ready=goalState.points>=r.cost,percent=Math.min(100,Math.max(0,100*goalState.points/r.cost));
- return '<div class="card vp-goal-card'+(selected?' vp-goal-selected':'')+(selected&&ready?' vp-goal-ready':'')+'"><h2>'+esc(r.title)+'</h2><p class="vp-cost"><span>'+fmt(r.cost)+' баллов</span>'+(ready?'Уже хватает':'<a href="#donate-section" data-vp-earn="'+esc(r.key)+'">осталось '+fmt(left)+' '+pointsWord(left)+'</a>')+'</p><button class="vp-secondary" aria-pressed="'+selected+'" data-vp-goal="'+esc(r.key)+'">'+(selected?'Твоя цель':'Копить на это')+'</button>'+(selected?'<div class="vp-goal-progress" role="progressbar" aria-label="Прогресс накопления на '+esc(r.title)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(percent)+'"><i style="width:'+percent+'%"></i></div>':'')+'</div>';
+ return '<div class="card vp-goal-card'+(selected?' vp-goal-selected':'')+(selected&&ready?' vp-goal-ready':'')+'"><h2>'+esc(r.title)+'</h2><p class="vp-cost"><span>'+fmt(r.cost)+' '+pointsWord(r.cost)+'</span>'+(ready?'Уже хватает':'<a href="#donate-section" data-vp-earn="'+esc(r.key)+'">осталось '+fmt(left)+' '+pointsWord(left)+'</a>')+'</p><button class="vp-secondary" aria-pressed="'+selected+'" data-vp-goal="'+esc(r.key)+'">'+(selected?'Твоя цель':'Копить на это')+'</button>'+(selected?'<div class="vp-goal-progress" role="progressbar" aria-label="Прогресс накопления на '+esc(r.title)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(percent)+'"><i style="width:'+percent+'%"></i></div>':'')+'</div>';
 }
 function vpRender(){
  if(screen==='notifications')return renderHintSettings();
@@ -228,7 +328,6 @@ function vpRender(){
  if(screen==='success')h='<div class="card vp-hero"><div class="vp-member-head">'+backButton+badge+'</div><h1>Добро пожаловать<br>в '+infoLink('премиум')+'</h1><p>Начнём с твоего бизнеса.</p></div>'+btn('Записаться на консультацию','consult')+btn('Мой премиум','active',true);
  if(screen==='active')h='<div class="card vp-hero"><div class="vp-member-head">'+backButton+badge+'</div><h1>'+(p.paused?'Твой '+infoLink('VIP')+' дождётся тебя':'Твой '+infoLink('премиум'))+'</h1><p>'+(p.paused?'На паузе. Вернись в клуб — срок продолжится с того же места.':p.forever?'Навсегда':p.until?'До '+new Date(p.until+'Z').toLocaleDateString('ru-RU'):'Активен')+'</p></div>'+ (p.paused?btn('Вернуться в клуб','base'):btn('Личная консультация','consult')+btn('Группа мастер-майндов','group',true)+btn('Оформление профиля','appearance',true))+btn('Мои карты','cards',true)+'<div class="card" id="vp-benefits" tabindex="-1">'+benefits(c,p.active&&!p.paused)+'</div>'+note;
  if(screen==='consult')h=renderConsult();
- if(screen==='goals')h='<h1>На что копим?</h1><p>Выбери цель. Баллы остаются доступными — ничего не списывается и не резервируется.</p>'+(goalState.unavailable?'<p class="vp-note">Прошлая цель сейчас недоступна. Можно выбрать другую.</p>':'')+goalState.items.filter(r=>!r.included_in_premium).map(goalCard).join('');
  document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="vp-content">'+h+'<p id="vp-status" role="status"></p></div>';if(document.getElementById('view-premium').classList.contains('active'))window.scrollTo(0,0);
  recordInterest();
 }
@@ -254,8 +353,8 @@ async function act(name){
  if(name==='check'){order=order||sessionStorage.getItem('club_vip_order');if(!order)throw Error('Заказ не найден');const r=await api('/orders/'+encodeURIComponent(order));if(r.status==='paid'){state=await api('/state');screen='success';vpRender();MemberProfiles.load();}else showError('Подтверждение пока не пришло. Можно проверить позже.');}
  }catch(e){showError(e.message||'Не получилось. Попробуй ещё раз.');}finally{busy=false;}
 }
-async function refreshGoal(){if(!isMember){document.getElementById('vp-goal-bar')?.remove();return;}if(goalPending)return goalPending;if(Date.now()-goalLoadedAt<30000){drawGoal();return;}const revision=goalRevision;goalPending=(async()=>{try{const fresh=await api('/goals');if(revision!==goalRevision)return;goalState=fresh;goalLoadedAt=Date.now();drawGoal();}catch(e){}finally{goalPending=null;}})();return goalPending;}
-function drawGoal(){const host=document.getElementById('level-card');if(!host)return;let el=document.getElementById('vp-goal-bar');if(!el){el=document.createElement('button');el.id='vp-goal-bar';el.onclick=e=>{e.stopPropagation();vpOpen('goals');};host.append(el);}const g=goalState?.goal;el.hidden=!g||!!g.included_in_premium;if(el.hidden)return;const balance=typeof points==='number'?points:goalState.points;const left=Math.max(0,g.cost-balance);el.classList.toggle('vp-goal-reached',left===0);el.innerHTML='<span>'+esc(g.title)+' · '+(left?'осталось '+fmt(left)+' баллов':'Можно забрать')+'</span><i><b style="width:'+Math.min(100,100*balance/g.cost)+'%"></b></i>';}
+async function refreshGoal(){if(!isMember){document.getElementById('vp-goal-bar')?.remove();return;}if(goalPending)return goalPending;if(Date.now()-goalLoadedAt<30000){drawGoal();return;}const revision=goalRevision;goalPending=(async()=>{try{const fresh=await readGoals();if(revision!==goalRevision||goalSaving)return;goalState=fresh;goalLoadedAt=Date.now();drawGoal();}catch(e){}finally{goalPending=null;}})();return goalPending;}
+function drawGoal(){const host=document.getElementById('level-card');if(!host)return;let el=document.getElementById('vp-goal-bar');if(!el){el=document.createElement('button');el.id='vp-goal-bar';el.onclick=e=>{e.stopPropagation();vpOpen('goals',el);};host.append(el);}const g=goalState?.goal;el.hidden=!g||!!g.included_in_premium;if(el.hidden)return;const balance=typeof points==='number'?points:goalState.points;const left=Math.max(0,g.cost-balance);el.classList.toggle('vp-goal-reached',left===0);el.innerHTML='<span>'+esc(g.title)+' · '+(left?'осталось '+fmt(left)+' '+pointsWord(left):'Можно забрать')+'</span><i><b style="width:'+Math.min(100,100*balance/g.cost)+'%"></b></i>';}
 document.addEventListener('click',async e=>{
  const info=e.target.closest('[data-vp-info]');
  if(info){e.preventDefault();explainPremium(info);return;}
@@ -263,10 +362,10 @@ document.addEventListener('click',async e=>{
  if(link){
   e.preventDefault();
   const item=goalState?.items.find(r=>r.key===link.dataset.vpEarn);
-  if(item&&!busy)openPointsForGoal(item,goalState.points);
+  if(item&&!busy&&!goalSaving)openPointsForGoal(item,goalState.points);
   return;
  }
- const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){plan=b.dataset.vpPlan;requestId=null;vpRender();return;}if(b.dataset.vpGoal){if(busy)return;busy=true;try{await api('/goal','PUT',{key:b.dataset.vpGoal});goalState=await api('/goals');vpRender();drawGoal();ClubIntroduction.load();}catch(e){showError(e.message);}finally{busy=false;}return;}act(b.dataset.vp);});
+ const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){plan=b.dataset.vpPlan;requestId=null;vpRender();return;}if(b.dataset.vpGoal)return saveGoal(b);act(b.dataset.vp);});
 
 
 let mastermind=null,mmPending=null,mmLoaded=0,mmFocus=null;
@@ -366,7 +465,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mastermin
 function updateBalance(balance){
  if(!goalState)return;
  goalRevision++;goalState.points=balance;drawGoal();
- if(screen==='goals')vpRender();
+ if(screen==='goals'&&!goalSaving&&document.querySelector('#view-premium [data-vp-goal]'))renderGoals();
 }
 return {open:vpOpen,back:vpScreenBack,refreshGoal,drawGoal,refreshMastermind,updateBalance};
 })();
