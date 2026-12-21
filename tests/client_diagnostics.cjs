@@ -131,3 +131,14 @@ test('a story transport error is retained, only a terminal failure alerts, unrel
  assert.match(reports[1][1],/story=9/);assert.match(reports[1][1],/cause=media_unsupported/);
  assert(!/PRIVATE|SECRET|reserve.test/.test(JSON.stringify(reports)));
 });
+
+test('digest keeps first failure evidence and alerts once on mirror failure without swallowing other images',()=>{
+ const s=setup(),reports=[];s.w.URL=URL;s.w.location.href='https://example.test/';s.w.__reportError=(...args)=>reports.push(args);
+ const fail=stage=>s.events.error({target:{tagName:'IMG',dataset:{dgsCover:stage},src:stage==='local'?'images/digest/issue-2-cover.jpg':'https://example.invalid/SECRET.jpg'}});
+ fail('local');fail('local');
+ assert.equal(reports.length,0);assert.equal(s.w.ClubClientDiagnostics.resources().length,1);
+ fail(undefined);assert.equal(reports.length,1);assert.match(reports[0][0],/other_img/);
+ fail('mirror');fail('mirror');
+ assert.equal(reports.length,2);assert.match(reports[1][0],/обложка дайджеста №2/);
+ assert.equal(reports[1][2],'resource_load');assert.ok(!JSON.stringify(reports).includes('SECRET'));
+});

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v983 -->
+<!-- FILE_VERSION: index-v984 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v983';
+window.CLUB_BUILD_ID = 'app-v984';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -194,7 +194,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
  }
  // Keep pending work separate from the strict rescue payload. The digest
  // uses only origin + path. Never put a raw URL or query in a report.
- var resourceKeys=new WeakMap();
+ var resourceKeys=new WeakMap(),digestCoverFailures=new WeakSet();
  function reportResources(){
   if(typeof w.__reportError!=='function')return;
   resources.splice(0).forEach(function(info){
@@ -207,7 +207,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   });
  }
  function reportResource(info){
-  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -238,15 +238,17 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   }}catch(e){}
   return out;
  }
- function rememberResource(info, managedStory){
+ function rememberResource(info, managedStory, coverStage){
   if(!info)return;
-  var key=managedStory?'story:video':info.type+':'+info.asset;
+  var key=coverStage?'digest2:'+coverStage:managedStory?'story:video':info.type+':'+info.asset;
   if(Object.prototype.hasOwnProperty.call(resourceSeen,key)){var i=resourceSeen[key];if(resourceFacts[i].cause==='browser_unknown'&&info.cause!=='browser_unknown'){resourceFacts[i]=info;return true;}return false;}
   if(resourceFacts.length>=4)return false;
   resourceSeen[key]=resourceFacts.length;resourceFacts.push(info);
   // Keep the first transport failure for diagnostics. The story viewer knows
   // whether the mirror worked and owns the single terminal notification.
-  if(!managedStory){resources.push(info);reportResources();}
+  // Preserve the primary failure in diagnostic facts even if the mirror succeeds.
+  if(coverStage==='mirror')digestCoverFailures.add(info);
+  if(!managedStory&&coverStage!=='local'){resources.push(info);reportResources();}
   return true;
  }
  var storyReported=false;
@@ -262,7 +264,10 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
  function error(event,rejection){
   if(disabled||w.clubExtensionOnly(event))return;
   var resource=!rejection&&event.target&&event.target!==w;
-  var info=resource?resourceInfo(event.target,false):null;if(info&&!rememberResource(info,info.type==='video'&&event.target.clubStoryPlayback===true))return;
+  var info=resource?resourceInfo(event.target,false):null;
+  var stage=info&&info.type==='img'&&event.target.dataset&&event.target.dataset.dgsCover;
+  if(stage!=='local'&&stage!=='mirror')stage='';
+  if(info&&!rememberResource(info,info.type==='video'&&event.target.clubStoryPlayback===true,stage))return;
   if(!parent)return;
   var value=rejection?event.reason:event.error,name=value&&value.name;
   emit({attempt:parent,kind:'javascript',event:resource?'resource':rejection?'rejection':'error',error:/^(TypeError|ReferenceError|SyntaxError|RangeError|AbortError|Error)$/.test(name||'')?name:'unknown',line:event.lineno,column:event.colno,...(info?{resource:info}:{}),...(name==='AbortError'&&w.ClubAbortDiagnostics?{trace:w.ClubAbortDiagnostics.snapshot(value)}:{})});
@@ -55493,6 +55498,27 @@ function dgsImageUrl(value){
     ? 'images/digest/issue-2-cover.jpg' : value;
 }
 
+function dgsImageAttrs(value){
+  const src=dgsImageUrl(value);
+  if(src!=='images/digest/issue-2-cover.jpg')return 'src="'+escapeHtml(src)+'"';
+  return 'src="images/digest/issue-2-cover.jpg" data-dgs-cover="local" onerror="dgsCoverError(this)"';
+}
+function dgsCoverError(img){
+  // The issue and its shelf remain usable while the public mirror loads.
+  const box=img.parentElement;
+  if(!box)return;
+  if(box.classList.contains('dgs-issue-cover'))box.classList.add('dgs-art');
+  img.style.visibility='hidden';
+  if(img.dataset.dgsCover==='local' && img.closest('#dgs.open')){
+    img.dataset.dgsCover='mirror';
+    img.onload=()=>{img.style.visibility='';};
+    img.src='https://selectel-api.youselllikeagod-magazine.ru/media/digest-decor/dg2-mv5znehm.jpg';
+    return;
+  }
+  if(box.classList.contains('dgs-decor'))box.classList.add('dgs-art');
+  img.remove();
+}
+
 async function openDigestShelf(){
   document.getElementById('dgs').classList.remove('issue-mode');
   if(dgsMode==='feed')dgsKeepList();
@@ -55512,7 +55538,7 @@ async function openDigestShelf(){
       + '<div class="dgs-issue-grid">'
       + rows.map(function(r){
           return '<button class="dgs-issue-card" onclick="openDigest(' + jsArg(r.slug) + ',true)">'
-            + '<span class="dgs-issue-cover">'+(r.cover_url?'<img src="'+escapeHtml(dgsImageUrl(r.cover_url))+'" alt="" loading="lazy">':'<span>'+escapeHtml(r.title || r.slug)+'</span>')+'</span>'
+            + '<span class="dgs-issue-cover">'+(r.cover_url?'<img ' + dgsImageAttrs(r.cover_url) + ' alt="" loading="lazy">':'<span>'+escapeHtml(r.title || r.slug)+'</span>')+'</span>'
             + '<span class="dgs-issue-title">'+escapeHtml(r.title || r.slug)+'</span>'
             + '<span class="dgs-sub">'+escapeHtml(dgsMonth(r.month))+'</span></button>';
         }).join('')
@@ -55651,7 +55677,7 @@ function dgsArt(i, кл, подпись, картинка){
   const tag = подпись ? '<div class="dgs-tag">' + escapeHtml(подпись) + '</div>' : '';
   if (картинка){
     return '<div class="dgs-art ' + кл + '" style="background:#2f3027">'
-      + '<img src="' + escapeHtml(dgsImageUrl(картинка)) + '" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">'
+      + '<img ' + dgsImageAttrs(картинка) + ' style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">'
       + tag + '</div>';
   }
   const вид = DGS_ART[i % DGS_ART.length];
@@ -55662,7 +55688,7 @@ function dgsArt(i, кл, подпись, картинка){
 function dgsDecor(p){
   if (!p || !p.decor_url) return '';
   return '<div class="dgs-decor" style="position:relative;margin-top:18px;height:190px;border-radius:18px 5px 18px 5px;overflow:hidden">'
-    + '<img src="' + escapeHtml(dgsImageUrl(p.decor_url)) + '" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div>';
+    + '<img ' + dgsImageAttrs(p.decor_url) + ' style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div>';
 }
 /* v469: СЛОВО РЕДАКЦИИ. Пишется в дашборде у полосы («Выпуски» → «Править
    номер»), необязательное. Пустая строка делит абзацы. Нет текста — ничего */
@@ -55775,10 +55801,10 @@ function dgsPage(p, месяц){
     return '<div class="dgs-page dark" style="padding:0">'
       /* v473: снимок ЦЕЛИКОМ — карта колоды вытянута сильнее экрана, и заполнение
          с обрезкой съедало имя бога. По краям — размытое продолжение того же фото */
-      + (p.image_url ? '<img src="' + escapeHtml(dgsImageUrl(p.image_url)) + '" alt="" style="position:absolute;inset:-40px;width:calc(100% + 80px);height:calc(100% + 80px);object-fit:cover;filter:blur(30px) brightness(.55);z-index:0">'
+      + (p.image_url ? '<img ' + dgsImageAttrs(p.image_url) + ' alt="" style="position:absolute;inset:-40px;width:calc(100% + 80px);height:calc(100% + 80px);object-fit:cover;filter:blur(30px) brightness(.55);z-index:0">'
           /* v474: по высоте экрана, по центру — широкий снимок обрезается по бокам
              поровну, узкий оставляет размытые поля [stated Denis 13.10] */
-          + '<img src="' + escapeHtml(dgsImageUrl(p.image_url)) + '" alt="" style="position:absolute;top:0;left:50%;height:100%;width:auto;max-width:none;transform:translateX(-50%);z-index:0">' : '')
+          + '<img ' + dgsImageAttrs(p.image_url) + ' alt="" style="position:absolute;top:0;left:50%;height:100%;width:auto;max-width:none;transform:translateX(-50%);z-index:0">' : '')
       + (p.note ? '<div style="position:absolute;left:0;right:0;bottom:0;height:50%;z-index:1;background:linear-gradient(180deg,transparent,rgba(12,12,10,.8))"></div>'
           + '<div class="dgs-cover-note" style="position:absolute;left:26px;right:26px;bottom:calc(env(safe-area-inset-bottom, 0px) + 54px);z-index:2;margin:0">'
           + dgsNoteParas(p.note) + '</div>' : '')
@@ -55886,11 +55912,11 @@ function dgsPage(p, месяц){
     const крупно = !!it.image_url;
     const мини = (it.image_url && !крупно)
       ? '<div class="dgs-art" style="flex:0 0 64px;height:48px;border-radius:12px 3px 12px 3px">'
-        + '<img src="' + escapeHtml(dgsImageUrl(it.image_url)) + '" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div>'
+        + '<img ' + dgsImageAttrs(it.image_url) + ' style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div>'
       : '';
     const баннер = крупно
       ? '<div class="dgs-art" style="height:150px;border-radius:16px 4px 16px 4px;margin:4px 0 10px">'
-        + '<img src="' + escapeHtml(dgsImageUrl(it.image_url)) + '" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div>'
+        + '<img ' + dgsImageAttrs(it.image_url) + ' style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></div>'
       : '';
     return '<div class="dgs-row">'
       + '<div class="dgs-date">' + escapeHtml(дм[0]) + '<span>' + escapeHtml(дм[1]) + '</span></div>'
@@ -57143,6 +57169,7 @@ html[data-gg="1"] .level-card,html[data-gg="1"][data-theme="dark"] .level-card,h
 .dgs-issue-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px;margin-top:24px}
 .dgs-issue-card{appearance:none;border:0;padding:0;background:none;color:var(--dgs-ink);font:inherit;text-align:left;cursor:pointer;min-width:0}
 .dgs-issue-cover{display:flex;align-items:center;aspect-ratio:3/4;overflow:hidden;border:1px solid var(--dgs-rule);border-radius:4px;background:var(--dgs-bg);box-shadow:3px 5px 12px #0002}
+.dgs-issue-cover img[data-dgs-cover]{position:relative}
 .dgs-issue-cover img{display:block;width:100%;height:100%;object-fit:cover}
 .dgs-issue-cover>span{font:22px/1.2 Georgia,serif;padding:14px}
 .dgs-issue-title{display:block;font-size:15px;line-height:1.35;margin-top:12px}
@@ -57201,6 +57228,10 @@ html[data-kq-screen="intro"] #gg-root #kq-panel h2{font-size:21px;line-height:1.
 #dgs.issue-mode:not(.native-back) .dgs-cover{min-height:min(calc(100dvh - var(--dgs-toolbar)),150vw)}
 #dgs.issue-mode .dgs-cover .dgs-art img{object-position:center top!important}
 #dgs.issue-mode .dgs-brand{top:18px}
+#dgs.issue-mode .dgs-cover:has(img[data-dgs-cover]) .dgs-veil::before{
+  content:"";position:absolute;inset:0 0 auto;height:96px;
+  background:linear-gradient(to bottom,rgba(14,15,11,.74) 0%,rgba(14,15,11,.62) 35%,transparent)}
+#dgs.issue-mode .dgs-cover:has(img[data-dgs-cover]) .dgs-brand{color:#f3eadb;gap:12px}
 #dgs.issue-mode:not(.native-back) .dgs-cover-layer{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 32px)}
 #dgs.issue-mode::before{content:"";position:fixed;inset:0 0 auto;height:calc(var(--safe-top,0px) + 54px);background:var(--dgs-paper);border-bottom:1px solid var(--dgs-rule);z-index:3;pointer-events:none}
 #dgs.issue-mode>.dgs-close,#dgs.issue-mode>.dgs-share-btn,#dgs.issue-mode>.dgs-count{z-index:4}

@@ -70,3 +70,27 @@ test('PDF success requires confirmed delivery, web uses a second tap',async()=>{
   c.openUrl=url=>events.push(url);await c.dgsPdfSend(btn);
   assert.deepEqual(events,['digest_pdf_send','digest_pdf_send',btn.dataset.pdfUrl]);
 });
+
+test('only the verified digest cover has a public fallback, with one try per image',()=>{
+  const c={escapeHtml:s=>s.replaceAll('"','&quot;')};
+  vm.runInNewContext(section('function dgsImageUrl','async function openDigestShelf'),c);
+  const old='https://api.youselllikeagod-magazine.ru/media/digest-decor/dg2-mv5znehm.jpg';
+  for(const other of [old+'?private=yes','https://other.invalid/new.jpg','images/digest/new.jpg','x" alt="y']){
+    assert.equal(c.dgsImageAttrs(other),'src="'+c.escapeHtml(other)+'"');
+  }
+  for(const url of [old,'images/digest/issue-2-cover.jpg']){
+    const attrs=c.dgsImageAttrs(url);
+    assert.match(attrs,/src="images\/digest\/issue-2-cover.jpg"/);
+    assert.match(attrs,/data-dgs-cover="local" onerror="dgsCoverError\(this\)"/);
+  }
+  const classes=new Set(['dgs-issue-cover']),calls=[];
+  const image={dataset:{dgsCover:'local'},style:{},parentElement:{classList:{contains:x=>classes.has(x),add:x=>classes.add(x)}},
+    closest:q=>q==='#dgs.open',set src(url){calls.push(url)},remove(){this.removed=true}};
+  c.dgsCoverError(image);
+  assert.deepEqual(calls,['https://selectel-api.youselllikeagod-magazine.ru/media/digest-decor/dg2-mv5znehm.jpg']);
+  assert.ok(classes.has('dgs-art'));assert.equal(image.dataset.dgsCover,'mirror');
+  image.onload();assert.equal(image.style.visibility,'');
+  c.dgsCoverError(image);assert.equal(calls.length,1);assert.ok(image.removed);
+  image.dataset.dgsCover='local'; image.closest=()=>null;
+  c.dgsCoverError(image);assert.equal(calls.length,1);
+});
