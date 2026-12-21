@@ -88,3 +88,13 @@ test('native Back handles an open sheet before the editor and never closes the a
   vm.runInContext(slice('function tgBackHandler(){','  if(window.MemberProfiles?.premiumBack')+'}\ntgBackHandler();tgBackLast=0;tgBackHandler()',c);
   assert.deepEqual(calls,['sheet',true]);
 });
+
+test('the add sheet only offers library blocks which have not moved yet',()=>{
+ const c=vm.createContext({HOME_BLOCKS:[{key:'menu'},{key:'plan',from:'library'},{key:'streams',from:'library'}],homeOrder:['plan']});
+ vm.runInContext(slice('function availableHomeBlocks()', 'function openHomeAddSheet()'),c);
+ assert.deepEqual(c.availableHomeBlocks().map(b=>b.key),['streams']);
+ c.homeOrder.push('streams');
+ assert.equal(c.availableHomeBlocks().length,0);
+ assert.match(html,/id="home-add-overlay" data-compact-dialog onclick="if\(event.target===this\) closeHomeAddSheet\(\)"/);
+ assert.match(html,/id="home-add-popup" tabindex="-1" onkeydown="scheduleDayKeys\(event,closeHomeAddSheet\)"/);
+});

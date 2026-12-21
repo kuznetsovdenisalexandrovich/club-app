@@ -166,3 +166,21 @@ test('opening Watch later cancels its own pending or visible hint, leaving playe
   vm.runInContext(enter,c);
   assert.equal(hidden,1);
 });
+test('a relocated Watch later tile opens the visible list and returns home at the same offset',()=>{
+  let view='portal',scroll=850;
+  const tile={closest:q=>q==='#view-portal.active' && view==='portal',getBoundingClientRect:()=>({top:1000-scroll}),focus(){assert.equal(view,'portal')}};
+  const topics={},list={classList:{add(){},remove(){}}};
+  const banner={style:{},querySelector:()=>({focus(){assert.equal(view,'library')}}),scrollIntoView(){scroll=250}};
+  const c={document:{getElementById:id=>id==='lib-list'?list:banner,querySelector:q=>q.includes('watch-later')?tile:topics},
+    window:{scrollBy:o=>scroll+=o.top},telegramId:7,savedAccount:()=>'7',switchView:name=>{view=name;scroll=0},
+    savedListOpen:false,savedReturn:null,clearTimeout(){},savedTipTimer:null,libraryTargetLecture:null,savedMagazineKeys:()=>[],
+    savedLoadedAt:1,savedFailed:false,allLectures:[{}],catalogueRowState:()=>({}),activeTagFilter:null,libraryChips(){},
+    renderSavedList:()=>false,renderTagFilter(){},refreshCatalogueRows(){}};
+  vm.runInNewContext(section('function openSavedList(){','let streamLoadVersion='),c);
+  c.openSavedList();
+  assert.equal(view,'library');
+  c.openSavedList(); // retry keeps the original return target
+  c.closeSavedList();
+  assert.equal(view,'portal');
+  assert.equal(scroll,850);
+});

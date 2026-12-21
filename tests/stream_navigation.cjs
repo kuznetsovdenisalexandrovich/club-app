@@ -33,3 +33,27 @@ test('Web has a real Back button and never restores another member’s position'
   assert.deepEqual(calls,['library']);
   assert.equal(nodes['streams-row'].scrollLeft,72);
 });
+
+test('a stream opened from home restores its tab, offset and refreshed tile',()=>{
+  const {c,run,nodes,calls}=app();
+  nodes['streams-row'].querySelectorAll=()=>['other','sales'].map(streamProgress=>({
+    dataset:{streamProgress},focus:()=>calls.push(streamProgress)
+  }));
+  run("streamReturn={top:872,owner:7,fromHome:true,key:'sales',tile:{isConnected:false}}");
+  c.tgBackHandler();
+  assert.deepEqual(calls,['portal',872,'sales']);
+  assert.equal(run('streamReturn'),null);
+});
+test('plan Back respects the active tab and never restores another account',()=>{
+  for(const name of ['portal','library']){
+    const {c,run,calls}=app();
+    c.nbPointsBack=c.howtoBack=()=>false;
+    c.document.querySelector=()=>({focus:()=>calls.push('focus')});
+    run(html.slice(html.indexOf('var planOrigin ='),html.indexOf('// The two landscapes')));
+    run("planOrigin={owner:7,top:701,name:'"+name+"'};planReturnToLibrary()");
+    assert.deepEqual(calls,[name,701,'focus']);
+    assert.equal(c.planOrigin,null);
+    c.planOrigin={owner:8,name:'portal',top:19};c.planReturnToLibrary();
+    assert.deepEqual(calls,[name,701,'focus','library']);
+  }
+});
