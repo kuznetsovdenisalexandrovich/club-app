@@ -128,6 +128,7 @@ test('an archive address resolved by the server is already a complete slug',asyn
 
 test('only an automatic summary restores its own current lesson after the overlay closes',()=>{
   let positioned=0,frame,blocked=false;
+  const cancelled=[];
   const entry={slug:'practice_03'},overlay={classList:{remove(){}}};
   const button={dataset:entry,closest:()=>({scrollIntoView:()=>positioned++})};
   const c=vm.createContext({
@@ -136,11 +137,13 @@ test('only an automatic summary restores its own current lesson after the overla
       'lib-list':{querySelectorAll:()=>[button]},
       'insights-modal-overlay':overlay
     })[id]},window:{},libraryTargetLecture:entry,nurtureOfferCollapsed(){},
+    cancelPendingTgAccess(){cancelled.push('tg')},cancelPendingVkGate(){cancelled.push('vk')},
     appBackLayer:()=>blocked,requestAnimationFrame:fn=>{frame=fn}
   });
   vm.runInContext(section('function positionSingleLecture(', '\n}')+'\n}'+
     section('function closeInsightsModal()', 'function openPdfLockNotice('),c);
   c.closeInsightsModal();
+  assert.deepEqual(cancelled,['tg','vk']);
   assert.equal(frame,undefined);
   overlay.entryLesson=entry;c.closeInsightsModal();frame();
   assert.equal(positioned,1);

@@ -95,3 +95,18 @@ test('both lock notices use local levels without navigating underneath an open s
  assert.equal((locks.match(/openLessonLevels\(\)/g)||[]).length,2);
  assert.doesNotMatch(locks,/switchView|\p{Emoji_Presentation}|✕/u);
 });
+test('summary video links use the same Telegram and VK entry checks as other club materials',()=>{
+  for(const member of [false,true]){
+    const {c,els}=context(member,3);
+    c.cardList=()=>[{slug:'lesson',title:'Lesson',key_insights:[{insight:'Demo'}],link:'tg',link_vk:'vk'}];
+    c.openInsightsModal(0);
+    const links=els['insights-modal-links'].innerHTML;
+    if(member){
+      assert.match(links,/openTgVideo\(/);
+      assert.match(links,/openVkLink\(/);
+    }else{
+      assert.equal(links.match(/openPaywall\(/g)?.length,2);
+      assert.doesNotMatch(links,/openTgVideo|openVkLink/);
+    }
+  }
+});
