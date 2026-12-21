@@ -64,3 +64,11 @@ test('hidden time does not consume the deadline, explicit pause survives foregro
   c.storyTogglePause();c.document.hidden=true;c.storyVisibility();c.document.hidden=false;c.storyVisibility();
   assert(v.paused);assert.equal(timers.size,0);
 });
+test('only exhausted playback reports a story failure, including when a mirror stalls',()=>{
+ const {c,sources,expire}=fixture(),alerts=[];
+ c.window={ClubClientDiagnostics:{storyFailed:(video,id)=>alerts.push([video,id])}};
+ assert.equal(sources[0].clubStoryPlayback,true);
+ sources[0].onerror();assert.equal(alerts.length,0);
+ sources[1].onplaying();assert.equal(alerts.length,0);
+ expire();assert.deepEqual(alerts,[[sources[1],1]]);
+});

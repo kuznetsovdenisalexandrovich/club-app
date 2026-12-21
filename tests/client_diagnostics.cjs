@@ -115,3 +115,19 @@ test('extension rejections consume no JS diagnostic slots, unknown and app error
  await s.flush();
  assert.deepEqual(s.calls.flatMap(c=>JSON.parse(c.options.body).records.map(r=>r.event)),['rejection','error']);
 });
+test('a story transport error is retained, only a terminal failure alerts, unrelated video still reports',()=>{
+ const s=setup(),reports=[];s.w.URL=URL;s.w.location.href='https://example.test/';s.w.__reportError=(...args)=>reports.push(args);
+ const video={tagName:'VIDEO',clubStoryPlayback:true,src:'https://media.test/PRIVATE.mp4?token=SECRET',error:{code:4}};
+ s.events.error({target:video});
+ assert.equal(s.w.ClubClientDiagnostics.resources()[0].cause,'media_unsupported');
+ assert.equal(reports.length,0);
+ s.events.error({target:{...video,clubStoryPlayback:false}});
+ assert.equal(reports.length,1);assert.match(reports[0][0],/other_video/);
+ const mirror={...video,src:'https://reserve.test/PRIVATE.mp4?token=SECRET'};
+ s.events.error({target:mirror});
+ s.w.ClubClientDiagnostics.storyFailed(mirror,9);
+ s.w.ClubClientDiagnostics.storyFailed(mirror,9);
+ assert.equal(reports.length,2);
+ assert.match(reports[1][1],/story=9/);assert.match(reports[1][1],/cause=media_unsupported/);
+ assert(!/PRIVATE|SECRET|reserve.test/.test(JSON.stringify(reports)));
+});

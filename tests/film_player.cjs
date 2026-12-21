@@ -274,13 +274,13 @@ setImmediate(()=>{
  console.log('OK buffered seek is capped at20s, never claims recovery, explicit pause cancels it');
 });
 
-// Windows WebView can report native HLS and never deliver metadata on either host.
+// Windows and Android WebViews can report native HLS and never deliver metadata on either host.
 setImmediate(async()=>{
  const canPlay=Element.prototype.canPlayType,supported=Hls.isSupported;
  Element.prototype.canPlayType=()=> 'probably';
  const sources=['primary','reserve'].map(host=>({url:'https://'+host+'.test/master',type:'hls'}));
  const create=extra=>{
-  const p=new ctx.ClubFilmPlayer(new Element('div'),{sources,windowsStartupRecovery:true,text:k=>k,onEvent:()=>{},...extra});
+  const p=new ctx.ClubFilmPlayer(new Element('div'),{sources,nativeStartupRecovery:true,text:k=>k,onEvent:()=>{},...extra});
   Object.assign(p.video,{readyState:0,networkState:2});
   p.play();return p;
  };
@@ -293,7 +293,7 @@ setImmediate(async()=>{
   assert(!log.some(e=>e.event==='recovered'));
   video.readyState=4;video.currentTime=1;video.fire('timeupdate');
   assert(log.some(e=>e.event==='recovered'));p.destroy();
-  for(const [opts,media] of [[{windowsStartupRecovery:false},{}],[{position:12},{}],[{},{seeking:true}],[{},{readyState:1}],[{},{networkState:1}],[{sources:sources.map(s=>({...s,type:'mp4'}))},{}]]){
+  for(const [opts,media] of [[{nativeStartupRecovery:false},{}],[{position:12},{}],[{},{seeking:true}],[{},{readyState:1}],[{},{networkState:1}],[{sources:sources.map(s=>({...s,type:'mp4'}))},{}]]){
    const guarded=create(opts);Object.assign(guarded.video,media);advance(8000);
    assert(!guarded.forceHls);guarded.destroy();
   }
@@ -310,3 +310,8 @@ setImmediate(async()=>{
  retry.retry.onclick();assert(!retry.panel.hidden);retry.other.onclick();assert(retry.panel.hidden);retry.destroy();
  console.log('OK native Windows HLS startup fallback, guarded playback and reusable bot action');
 });
+const filmPage=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+const startupFlag=filmPage.match(/nativeStartupRecovery:([^,]+),/)[1];
+for(const [ua,expected] of [['Android 14',true],['Windows NT 10.0',true],['iPhone',false],['Macintosh',false]]){
+ assert.equal(vm.runInNewContext(startupFlag,{navigator:{userAgent:ua},windowsStartupRecovery:ua.includes('Windows NT')}),expected);
+}

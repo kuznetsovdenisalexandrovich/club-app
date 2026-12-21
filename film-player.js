@@ -237,10 +237,10 @@
           }
           this.lateWatchdog(due);
           this.failure('progress_timeout');
-          // A Windows WebView may claim native HLS but never deliver metadata.
+          // Windows and Android WebViews may claim native HLS but never deliver metadata.
           // Reuse the already scheduled mirror attempt and the warmed decoder.
           const v=this.video;
-          if(this.options.windowsStartupRecovery&&this.engine==='native'&&!this.started&&!this.forceHls&&
+          if(this.options.nativeStartupRecovery&&this.engine==='native'&&!this.started&&!this.forceHls&&
              this.index===0&&this.sources.length>1&&this.sources[0].type==='hls'&&this.sources[1].type==='hls'&&
              this.quality==='auto'&&!this.resumePending&&!this.seekLoading&&!this.position&&
              !v.paused&&!v.seeking&&v.readyState===0&&v.networkState===2&&root.Hls?.isSupported()){

@@ -79,7 +79,7 @@
   });
  }
  function reportResource(info){
-  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.key)detail+='; resource_key='+info.key;w.__reportError('Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -110,18 +110,31 @@
   }}catch(e){}
   return out;
  }
- function rememberResource(info){
+ function rememberResource(info, managedStory){
   if(!info)return;
-  var key=info.type+':'+info.asset;
+  var key=managedStory?'story:video':info.type+':'+info.asset;
   if(Object.prototype.hasOwnProperty.call(resourceSeen,key)){var i=resourceSeen[key];if(resourceFacts[i].cause==='browser_unknown'&&info.cause!=='browser_unknown'){resourceFacts[i]=info;return true;}return false;}
   if(resourceFacts.length>=4)return false;
-  resourceSeen[key]=resourceFacts.length;resourceFacts.push(info);resources.push(info);reportResources();return true;
+  resourceSeen[key]=resourceFacts.length;resourceFacts.push(info);
+  // Keep the first transport failure for diagnostics. The story viewer knows
+  // whether the mirror worked and owns the single terminal notification.
+  if(!managedStory){resources.push(info);reportResources();}
+  return true;
  }
- w.ClubClientDiagnostics={reportResources:reportResources,emit:emit,probe:probe,bind:function(id){parent=id;},parent:function(){return parent;},resources:function(){return resourceFacts.map(function(x){return Object.assign({},x);});}};
+ var storyReported=false;
+ function storyFailed(video,id){
+  if(disabled||storyReported||!video||video.clubStoryPlayback!==true)return;
+  var info=resourceInfo(video,false);
+  if(!info||info.type!=='video')return;
+  storyReported=true;
+  info.story=/^[1-9][0-9]{0,9}$/.test(String(id))?String(id):'unknown';
+  resources.push(info);reportResources();
+ }
+ w.ClubClientDiagnostics={storyFailed:storyFailed,reportResources:reportResources,emit:emit,probe:probe,bind:function(id){parent=id;},parent:function(){return parent;},resources:function(){return resourceFacts.map(function(x){return Object.assign({},x);});}};
  function error(event,rejection){
   if(disabled||w.clubExtensionOnly(event))return;
   var resource=!rejection&&event.target&&event.target!==w;
-  var info=resource?resourceInfo(event.target,false):null;if(info&&!rememberResource(info))return;
+  var info=resource?resourceInfo(event.target,false):null;if(info&&!rememberResource(info,info.type==='video'&&event.target.clubStoryPlayback===true))return;
   if(!parent)return;
   var value=rejection?event.reason:event.error,name=value&&value.name;
   emit({attempt:parent,kind:'javascript',event:resource?'resource':rejection?'rejection':'error',error:/^(TypeError|ReferenceError|SyntaxError|RangeError|AbortError|Error)$/.test(name||'')?name:'unknown',line:event.lineno,column:event.colno,...(info?{resource:info}:{}),...(name==='AbortError'&&w.ClubAbortDiagnostics?{trace:w.ClubAbortDiagnostics.snapshot(value)}:{})});
