@@ -5,7 +5,7 @@ const html = require('node:fs').readFileSync(require('node:path').join(__dirname
 const range = (a,b) => html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
 function fixture(api,claimed=true){
   const nodes = {}, copied = [], toast = [];
-  const node = id => nodes[id] ||= {classList:{add(){},remove(){}},toggleAttribute(k,v){this[k]=v},focus(){},select(){},blur(){}};
+  const node = id => nodes[id] ||= {classList:{add(){},remove(){}},closest(){return null},toggleAttribute(k,v){this[k]=v},focus(){},select(){},blur(){}};
   const link='https://t.me/club/app?startapp=';
   const data={link:link+'r_u12345678',claimed,variants:[
     {key:'lecture',texts:['Смотри {занятие}'],cta:'Смотреть',lectures:[
@@ -49,12 +49,12 @@ test('denied clipboard keeps a selectable post and link in the existing editor',
   const {c,node,data}=fixture(async()=>({ok:false}));
   c.ivCopy=async()=>false;
   await c.ivSendBot(0);
-  assert.equal(node('iv-ed')['data-compact-dialog'],true);
+  assert.equal(node('iv-ed')['data-copy'],true);
   assert.equal(node('iv-ed-area').readOnly,true);
   assert(node('iv-ed-area').value.endsWith(data.variants[0].lectures[0].link));
   c.ivEdClose(true);c.ivEdit(0,'body');
   assert.equal(node('iv-ed-area').value,'Смотри Первое');
-  assert.equal(node('iv-ed')['data-compact-dialog'],false);
+  assert.equal(node('iv-ed')['data-copy'],false);
   assert.equal(node('iv-ed-area').readOnly,false);
 });
 test('guest copies only the claimed link and can retry a failed claim',async()=>{
@@ -75,4 +75,30 @@ test('a delayed attachment preserves a newer pending referral',async()=>{
   assert.equal(pending,'u87654321');
   const next=c.attachPendingReferral();finish({ok:true});await next;
   assert.equal(pending,null);
+});
+test('the editor keeps a draft on Back, applies only Done and discards on explicit cancel',()=>{
+  const {c,node}=fixture(async()=>({ok:true}));
+  const area=node('iv-ed-area');
+  assert.match(html,/id="iv-ed" data-compact-dialog/);
+  assert.match(html,/ivEdClose\(false,true\)" id="iv-ed-no"/);
+  c.ivEdit(0,'body');area.value='Черновик';c.ivEdClose(false);
+  assert.equal(vm.runInContext('ivBodyOf(ivVariants[0])',c),'Смотри Первое');
+  c.ivEdit(0,'cta');assert.equal(area.value,'Смотреть');c.ivEdClose(false);
+  c.ivEdit(0,'body');assert.equal(area.value,'Черновик');c.ivEdClose(false,true);
+  c.ivEdit(0,'body');assert.equal(area.value,'Смотри Первое');
+  area.value='Исправленный текст';c.ivEdClose(true);
+  assert.equal(vm.runInContext('ivBodyOf(ivVariants[0])',c),'Исправленный текст');
+});
+test('reopening the stand cannot submit a second invitation or change a pending lecture',async()=>{
+  let finish,calls=0;
+  const {c,node}=fixture(async()=>{calls++;return new Promise(r=>finish=r)});
+  const first=c.ivSendBot(0);
+  c.ivNextLecture(0);
+  assert.equal(vm.runInContext('ivVariants[0].lec.slug',c),'one');
+  node('iv-send-0').disabled=false;
+  vm.runInContext('ivVariants=ivBuildVariants()',c);
+  await c.ivSendBot(0);
+  assert.equal(calls,1);
+  finish({ok:true});await first;
+  assert.equal(node('iv-send-0').disabled,false);
 });
