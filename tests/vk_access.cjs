@@ -1,11 +1,11 @@
 const fs=require('fs'),vm=require('vm'),test=require('node:test'),assert=require('node:assert/strict');
 const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8');
-const code=html.slice(html.indexOf('let vkJoinBusy='),html.indexOf('\nfunction proceedAfterVkAccess()',html.indexOf('let vkJoinBusy=')));
+const code=html.slice(html.indexOf('var vkGate=null;'),html.indexOf('async function pollForVkAccess('));
 function setup(fetch,inside=false){
- const els={},opened=[],calls=[];
- const element=id=>els[id]||=( {textContent:'',style:{},className:'',classList:{add(){},remove(){}},setAttribute(){},appendChild(el){els[el.id]=el;}});
- const c={fetch,AbortSignal,API_URL:'https://api.test',telegramId:123,isMember:true,vkAccessGranted:false,vkAccessWatch:false,clubPass:'old',clubPassId:'123',crypto:{randomUUID:()=> 'stable-request'},sessionHeaders:()=>({'X-Session':'signed'}),isInsideVk:()=>inside,vkLaunchQuery:()=> 'signed-launch',vkBridge:{send:async(method,data)=>calls.push({method,data})},document:{getElementById:id=>id==='vk-join-renew'?(els[id]||null):element(id),createElement:()=>({style:{},setAttribute(){}})},openUrl:url=>opened.push(url),openUrlResolved:url=>opened.push(url),openPaywall(){calls.push('paywall')},pollForVkAccess(){calls.push('poll')},waitProfile:async()=>{},clubPassEnsure:async()=>{},loadProfile:async()=>{},switchView(){},funnelLeave(){},vkAccessFresh:async()=>false,proceedAfterVkAccess(){calls.push('proceed')}};
- vm.createContext(c);vm.runInContext(code,c);return {c,els,opened,calls};
+ const els={},opened=[],calls=[],visible=new Set();
+ const element=id=>els[id]||=( {textContent:'',style:{},className:'',classList:{add(){visible.add(id)},remove(){visible.delete(id)}},setAttribute(){},appendChild(el){els[el.id]=el;}});
+ const c={fetch,AbortSignal,API_URL:'https://api.test',telegramId:123,isMember:true,vkAccessGranted:false,vkAccessWatch:false,clubPass:'old',clubPassId:'123',crypto:{randomUUID:()=> 'stable-request'},sessionHeaders:()=>({'X-Session':'signed'}),isInsideVk:()=>inside,vkLaunchQuery:()=> 'signed-launch',vkBridge:{send:async(method,data)=>calls.push({method,data})},nbWallFake:()=>false,VK_GROUP_LINK:'group',document:{querySelectorAll:()=>[],querySelector:()=>null,addEventListener(){},removeEventListener(){},getElementById:id=>id==='vk-join-renew'?(els[id]||null):element(id),createElement:()=>({style:{},setAttribute(){}})},openUrl:url=>opened.push(url),openUrlResolved:url=>opened.push(url),openPaywall(){calls.push('paywall')},pollForVkAccess(){calls.push('poll')},waitProfile:async()=>{},clubPassEnsure:async()=>{},loadProfile:async()=>{},switchView(){},funnelLeave(){},window:{scrollY:0},openLectureLink:(...args)=>calls.push(args)};
+ vm.createContext(c);vm.runInContext(code,c);return {c,els,opened,calls,visible};
 }
 test('failed or missing handshake URL never opens unlinked group',async()=>{
  for(const body of [{ok:false,status:503,json:async()=>({detail:'Ошибка связи'})},{ok:true,json:async()=>({})}]){
@@ -27,7 +27,9 @@ test('unconfirmed approval stays pending instead of reporting access',async()=>{
  await c.grantVkAccessAndJoin();assert.equal(c.vkAccessGranted,false);assert.equal(opened.length,0);assert(calls.includes('poll'));assert.match(els['vk-join-status'].textContent,/Проверяем/);
 });
 test('already-have-access requires actual VK confirmation',async()=>{
- const {c,calls}=setup(async()=>{});await c.alreadyHaveVkAccess();assert.equal(c.vkAccessGranted,false);assert(!calls.includes('proceed'));
+ const {c,opened,visible}=setup(async()=>{throw Error('offline')});
+ await c.openVkGateForUrl('chat');await c.alreadyHaveVkAccess();
+ assert.equal(c.vkAccessGranted,false);assert.deepEqual(opened,[]);assert(visible.has('vk-access-overlay'));
 });
 test('claim restores canonical paid identity and clears old pass',async()=>{
  const {c,els}=setup(async()=>({ok:true,json:async()=>({linked:true,is_member:true,telegram_id:321,group_id:232119632,url:'https://vk.ru/club232119632',in_group:true})}),true);
@@ -44,10 +46,11 @@ test('expired personal VK link offers a stable TG entry without reusing the tick
  assert.match(els['vk-join-status'].textContent,/получи новую/);assert.equal(opened.length,0);
 });
 test('fresh VK check never falls back to a stale positive flag',async()=>{
- const source=html.slice(html.indexOf('async function vkAccessFresh(){'),html.indexOf('\nasync function openVkAccessGate'));
  for(const response of [{ok:true,json:async()=>({found:true,in_group:false})},{ok:true,json:async()=>({found:true,in_group:true,error:'unavailable'})},null]){
-  const c={telegramId:123,vkAccessGranted:true,API_URL:'https://test',AbortSignal,fetch:async()=>{if(!response)throw Error('offline');return response;}};
-  vm.createContext(c);vm.runInContext(source,c);assert.equal(await c.vkAccessFresh(),false);assert.equal(c.vkAccessGranted,false);
+  const {c}=setup(async()=>{if(!response)throw Error('offline');return response;});
+  c.vkAccessGranted=true;
+  assert.equal(await c.vkAccessFresh(c.beginVkGate()),false);assert.equal(c.vkAccessGranted,false);
+
  }
 });
 test('shared entry copy describes linking and contains no temporary ticket',()=>{
@@ -71,4 +74,58 @@ test('unlinked VK entry offers authenticated Telegram recovery, never grants acc
  await c.claimVkMembership('start');
  assert.equal(els['vk-join-renew'].href,'https://t.me/youselllikeagod_bot/app?startapp=vk');
  assert.equal(c.vkAccessGranted,false);assert.equal(opened.length,0);
+});
+const answer=data=>({ok:true,json:async()=>data});
+const state=in_group=>answer({found:true,in_group});
+test('a late channel check cannot redirect the chat or replace its state',async()=>{
+ const pending=[];
+ const {c,opened,visible}=setup(()=>new Promise(r=>pending.push(r)));
+ const first=c.openVkGateForUrl('channel'),second=c.openVkGateForUrl('chat');
+ pending[1](state(false));await second;pending[0](state(true));await first;
+ assert.equal(c.vkAccessGranted,false);assert.deepEqual(opened,[]);assert(visible.has('vk-access-overlay'));
+ const verify=c.alreadyHaveVkAccess();pending[2](state(true));await verify;
+ assert.deepEqual(opened,['chat']);assert(!visible.has('vk-access-overlay'));
+});
+test('navigation and account change invalidate pending access checks',async()=>{
+ for(const granted of [true,false])for(const changed of [true,false]){
+  let release;
+  const {c,opened,visible}=setup(()=>new Promise(r=>release=r));
+  const check=c.openVkGateForUrl('channel');
+  if(changed)c.telegramId=555;else c.cancelPendingVkGate();
+  release(state(granted));await check;
+  assert(!visible.has('vk-access-overlay'));assert.deepEqual(opened,[]);assert(!c.vkAccessGranted);
+ }
+});
+test('closing a direct VK entry while checking cannot begin linking or navigate',async()=>{
+ for(const granted of [true,false]){
+  let release,count=0;
+  const {c,opened}=setup(()=>++count===1?new Promise(r=>release=r):answer({url:'unexpected'}));
+  const task=c.openVkAccessFlow();c.closeVkAccessGate();release(state(granted));await task;
+  assert.equal(count,1);assert.deepEqual(opened,[]);
+ }
+});
+test('close during verification or linking ignores late replies even after reopening',async()=>{
+ for(const action of ['alreadyHaveVkAccess','grantVkAccessAndJoin']){
+  let release,count=0;
+  const {c,opened,els,visible}=setup(()=>++count===2?new Promise(r=>release=r):state(false));
+  await c.openVkGateForUrl('chat');
+  const first=c[action]();await c[action]();assert.equal(count,2);
+  c.closeVkAccessGate();await c.openVkGateForUrl('channel');
+  release(answer({found:true,in_group:true,url:'link'}));await first;
+  assert(visible.has('vk-access-overlay'));assert.equal(els['vk-join-status'].textContent,'');
+  assert.deepEqual(opened,[]);assert(!c.vkAccessGranted);assert(!c.vkAccessWatch);
+ }
+});
+test('verified lecture returns to its own playlist, including index zero',async()=>{
+ let n=0;
+ const {c,calls}=setup(async()=>state(++n>1));
+ await c.openVkAccessGate(0,'plan');await c.alreadyHaveVkAccess();
+ assert.deepEqual(calls,[[0,'vk','plan']]);
+});
+test('a failed check is distinct from a negative answer and allows retry',async()=>{
+ let n=0;
+ const {c,els,opened}=setup(async()=>{if(++n===2)throw Error('offline');return state(n>2)});
+ await c.openVkGateForUrl('chat');await c.alreadyHaveVkAccess();
+ assert.match(els['vk-join-status'].textContent,/Не удалось проверить/);assert.deepEqual(opened,[]);
+ await c.alreadyHaveVkAccess();assert.deepEqual(opened,['chat']);
 });

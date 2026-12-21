@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v978 -->
+<!-- FILE_VERSION: index-v979 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v978';
+window.CLUB_BUILD_ID = 'app-v979';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10233,6 +10233,13 @@ html[data-tg-native-back] :is(#view-plan,#view-schedule) .inline-back{display:no
 /* v397: ворота доступа ВК/Телеграма открываются и из попапа остановки карты
    (z-index 660) — были под ним ([stated] Denis 28.09). Ниже окна обязательных */
 #vk-access-overlay,#tg-access-overlay{z-index:700}
+#vk-access-modal{display:flex;flex-direction:column;gap:14px;padding:18px;overflow-wrap:anywhere}
+#vk-access-modal>*{flex:none;margin:0}
+#vk-access-modal .access-btn{min-height:44px;font-size:14px;white-space:normal;color:var(--text);border:1px solid var(--warm)}
+#vk-access-modal .payment-help-link{background:none;border:0;padding:0;min-height:40px;font:inherit;font-size:14px;color:var(--club-link-ink);text-underline-offset:3px}
+#vk-access-modal :is(.access-btn,.payment-help-link)[aria-disabled=true]{cursor:wait}
+#vk-join-status{color:var(--text-dim);font-size:14px;line-height:1.45;text-align:center}
+#vk-join-status:empty{display:none}
 #nb-mand .nb-h{font-family:var(--disp);font-size:17px;font-weight:700;margin-bottom:6px;text-align:center}
 #nb-mand .nb-sub{font-size:13.5px;color:var(--text-dim);line-height:1.45;text-align:center;margin:4px 0 2px}
 #nb-mand .nb-btn{margin-top:10px}
@@ -17982,15 +17989,16 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
     <button type="button" class="payment-help-link" id="live-entry-share" style="display:none;margin-top:10px" onclick="shareLive()" data-text="live.share_link">Позвать друга по своей ссылке</button>
   </div>
 </div>
-<div class="center-modal-overlay" id="vk-access-overlay" onclick="if(event.target===this) document.getElementById('vk-access-overlay').classList.remove('open')">
-  <div class="center-modal club-join-accent" id="vk-access-modal">
+<div class="center-modal-overlay" id="vk-access-overlay" data-compact-dialog onclick="if(event.target===this) closeVkAccessGate()" onkeydown="shareDialogKeys(event,this,closeVkAccessGate)">
+  <div class="center-modal club-join-accent" id="vk-access-modal" role="dialog" aria-modal="true" aria-labelledby="vk-access-title" tabindex="-1">
     <div class="center-modal-header">
-      <div class="center-modal-title">Доступ к группе ВК</div>
-      <button class="icon-btn" onclick="document.getElementById('vk-access-overlay').classList.remove('open')">✕</button>
+      <div class="center-modal-title" id="vk-access-title">Доступ к группе ВК</div>
+      <button class="ui-close-control" type="button" aria-label="Закрыть" onclick="closeVkAccessGate()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
-    <div style="font-size:14px;color:var(--text-dim);line-height:1.5;margin-bottom:16px" >Свяжем твой аккаунт ВК с подпиской клуба. Затем подай заявку в группу — система проверит подписку и откроет доступ. Повторно платить не нужно.</div>
-    <button class="lec-link-btn access-btn" onclick="grantVkAccessAndJoin()">Получить доступ к ВК</button>
-    <div class="payment-help-link" style="margin-top:10px" onclick="alreadyHaveVkAccess()">У меня уже есть доступ</div>
+    <div style="font-size:14px;color:var(--text-dim);line-height:1.5">Свяжем твой аккаунт ВК с подпиской клуба. Затем подай заявку в группу. Повторно платить не нужно.</div>
+    <button type="button" class="lec-link-btn access-btn" onclick="grantVkAccessAndJoin()">Получить доступ к ВК</button>
+    <button type="button" class="payment-help-link" onclick="alreadyHaveVkAccess()">У меня уже есть доступ</button>
+    <div id="vk-join-status" role="status"></div>
   </div>
 </div>
 
@@ -21623,6 +21631,7 @@ function tgBackHandler(){
   if (now - tgBackLast < 400) return;   // одно нажатие пришло обоими путями
   tgBackLast = now;
   tgBackFired++;
+  if(typeof cancelPendingVkGate==='function')cancelPendingVkGate();
   const layer=appBackLayer(); if(layer){layer.dismiss(); return;}
   if(document.body?.classList?.contains?.('home-edit')){stopHomeEdit(true);return;}
   if(window.ClubPremium?.back?.())return;
@@ -21781,6 +21790,7 @@ function switchView(name, preserveGame) {
   if(typeof cancelPendingDigest==='function')cancelPendingDigest();
   if(typeof cancelNowRoute==='function')cancelNowRoute();
   if(typeof cancelScheduleLive==='function')cancelScheduleLive();
+  if(typeof cancelPendingVkGate==='function')cancelPendingVkGate();
   if(gtPending)gtCancelStart();
   if(nbPtsReturn && name!==nbPtsReturn.target)nbPtsReturn=null;
   scheduleVisit++;
@@ -38807,9 +38817,6 @@ async function downloadPdf(slug, btn){
   }
 }
 
-let pendingVkOpenIndex = null;
-let pendingVkOpenSrc = 'lib';
-let pendingVkOpenUrl = null;   // ворота открылись не из-за лекции, а из-за кнопки канала/чата
 let vkAccessWatch = false;     // ждём, пока бэкенд подтвердит выданный доступ
 
 
@@ -40400,46 +40407,91 @@ function startLiveWatch(){
    момента запуска, а одобрение заявки приходит позже и совсем другим путём.
    Спрашивать сервер в момент показа ворот — самое дешёвое место: один запрос
    ровно тогда, когда ответ на него и нужен. */
-async function vkAccessFresh(){
+// Один переход — одна цель. Запоздалый результат не должен открывать другую ссылку.
+var vkGate=null;
+function beginVkGate(target={}){
+  closeVkAccessGate();
+  vkJoinNote('');
+  document.getElementById('vk-join-renew')?.remove();
+  vkGate={...target,owner:telegramId};
+  setVkGateBusy(false);
+  return vkGate;
+}
+function currentVkGate(gate){
+  return !!gate && gate===vkGate && gate.owner===telegramId;
+}
+function setVkGateBusy(busy){
+  vkGate.busy=busy;
+  for(const button of document.querySelectorAll('#vk-access-modal > button')){
+    button.setAttribute('aria-disabled',String(busy));
+  }
+}
+function closeVkAccessGate(){
+  const previous=vkGate;
+  // Закрытие возвращает в поток страницы блок уровня. Восстанавливаем место после пересчёта.
+  if(previous?.view)requestAnimationFrame(()=>{
+    if(!vkGate && previous.owner===telegramId && previous.view.classList.contains('active'))
+      window.scrollTo({top:previous.scrollY,behavior:'instant'});
+  });
+  document.removeEventListener('click',cancelPendingVkGate,true);
+  vkGate=null;
+  document.getElementById('vk-access-overlay').classList.remove('open');
+}
+function cancelPendingVkGate(){
+  if(vkGate?.pending)closeVkAccessGate();
+}
+async function vkAccessFresh(gate){
   if (!telegramId) return false;
+  let granted=false;
+  gate.unavailable=true;
   try {
     const r = await fetch(`${API_URL}/access/vk/state?telegram_id=${telegramId}&fresh=1`,{signal:AbortSignal.timeout(12000)});
     const d = await r.json();
-    vkAccessGranted = !!(r.ok && d && d.found && d.in_group && !d.error);
-  } catch (e) { vkAccessGranted = false; }
-  return vkAccessGranted;
+    gate.unavailable=!r.ok || !d?.found || !!d.error;
+    granted = !gate.unavailable && d.in_group===true;
+  } catch (e) {}
+  if (!currentVkGate(gate)) return false;
+  vkAccessGranted=granted;
+  return granted;
 }
 
-async function openVkAccessGate(index, src){
-  pendingVkOpenIndex = index;
-  pendingVkOpenSrc = src || 'lib';
-  pendingVkOpenUrl = null;
-  // Может оказаться, что доступ уже есть — тогда ворота не нужны вовсе
-  if (!nbWallFake('vk') && await vkAccessFresh()){ proceedAfterVkAccess(); return; }
+async function checkVkTarget(target){
+  const gate=beginVkGate(target);
+  gate.pending=true;
+  document.addEventListener('click',cancelPendingVkGate,true);
+  const granted=!nbWallFake('vk') && await vkAccessFresh(gate);
+  if(gate!==vkGate)return;
+  document.removeEventListener('click',cancelPendingVkGate,true);
+  gate.pending=false;
+  if(!currentVkGate(gate)){closeVkAccessGate();return;}
+  if(granted){proceedAfterVkAccess();return;}
+  gate.view=document.querySelector('.view.active');
+  gate.scrollY=window.scrollY;
   document.getElementById('vk-access-overlay').classList.add('open');
 }
-
-// Те же ворота, но человек шёл не в лекцию, а по кнопке «Канал ВК» / «Чат ВК»
-async function openVkGateForUrl(url){
-  pendingVkOpenIndex = null;
-  pendingVkOpenUrl = url;
-  if (!nbWallFake('vk') && await vkAccessFresh()){ proceedAfterVkAccess(); return; }
-  document.getElementById('vk-access-overlay').classList.add('open');
+function openVkAccessGate(index, src){
+  return checkVkTarget({index,src:src||'lib'});
+}
+function openVkGateForUrl(url){
+  return checkVkTarget({url});
 }
 
-// Единая точка входа для любых ссылок в ВК: сначала участие, потом доступ
-/* Точка входа по ссылке: сразу ведём человека получать доступ, а если он уже
-   есть — говорим об этом и открываем группу, а не гоняем по кругу */
 async function openVkAccessFlow(){
   if (!isMember){ openPaywall(); return; }
   switchView('portal');
+  const gate=beginVkGate();
   document.getElementById('vk-access-overlay').classList.add('open');
+  setVkGateBusy(true);
   vkJoinNote('Проверяем участие в группе…');
-  if (await vkAccessFresh()){
+  const granted=await vkAccessFresh(gate);
+  if(!currentVkGate(gate))return;
+  setVkGateBusy(false);
+  if(granted){
+    closeVkAccessGate();
     openUrlResolved(VK_GROUP_LINK);
     return;
   }
-  grantVkAccessAndJoin();
+  return grantVkAccessAndJoin();
 }
 
 function openVkLink(url){
@@ -40462,35 +40514,36 @@ function markVkAccessGranted(){
 // апп считал, что доступ есть, ещё до того, как человек дошёл до ВК. Бросил на полпути —
 // и ворота больше не покажутся, а видео не откроются. Теперь отметку ставит БЭКЕНД
 // в момент реального одобрения заявки, а мы её подхватываем при возврате в апп.
-let vkJoinBusy=false, vkJoinRequest='', vkJoinTicket='';
+let vkJoinRequest='', vkJoinTicket='';
 function vkLinkRecovery(){
   if(!isInsideVk())return;
   let link=document.getElementById('vk-join-renew');
   if(!link){link=document.createElement('a');link.id='vk-join-renew';link.className='lec-link-btn access-btn';document.getElementById('vk-access-modal').appendChild(link);}
   link.href='https://t.me/youselllikeagod_bot/app?startapp=vk';
   link.textContent='Оплачивал в Telegram? Связать аккаунты';
-  link.style.marginTop='12px';
 }
 function vkJoinNote(text){
-  let el=document.getElementById('vk-join-status');
-  if(!el){el=document.createElement('div');el.id='vk-join-status';el.className='payment-help-link';el.setAttribute('role','status');document.getElementById('vk-access-modal').appendChild(el);}
-  el.textContent=text;
+  document.getElementById('vk-join-status').textContent=text;
 }
 async function grantVkAccessAndJoin(){
-  if(vkJoinBusy)return;
   if(!isMember&&!isInsideVk()){openPaywall();return;}
-  vkJoinBusy=true;
+  const gate=vkGate||beginVkGate();
+  if(gate.busy||!currentVkGate(gate))return;
+  setVkGateBusy(true);
   document.getElementById('vk-access-overlay').classList.add('open');
   vkJoinNote('Проверяем доступ…');
   try{
     let d;
     if(isInsideVk()){
       d=await vkJoinCheck(vkJoinTicket||'start');
+      if(!currentVkGate(gate))return;
       if(d.in_group){vkAccessGranted=true;vkJoinNote('Доступ открыт');openUrlResolved(d.url);return;}
       vkJoinNote('Подай заявку в группу — после неё доступ откроется автоматически.');
       try{await vkBridge.send('VKWebAppJoinGroup',{group_id:d.group_id});}
-      catch(e){openUrlResolved(d.url);vkAccessWatch=true;return;}
+      catch(e){if(currentVkGate(gate)){openUrlResolved(d.url);vkAccessWatch=true;}return;}
+      if(!currentVkGate(gate))return;
       d=await vkJoinCheck('start');
+      if(!currentVkGate(gate))return;
       vkAccessGranted=!!d.in_group;
       vkJoinNote(d.in_group?'Доступ открыт':d.check_error||'Заявка отправлена. Проверяем одобрение…');
       vkAccessWatch=!d.in_group;
@@ -40499,12 +40552,17 @@ async function grantVkAccessAndJoin(){
       if(!vkJoinRequest)vkJoinRequest=crypto.randomUUID();
       const r=await fetch(API_URL+'/access/vk/start',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...sessionHeaders()},body:JSON.stringify({telegram_id:telegramId,request_id:vkJoinRequest}),signal:AbortSignal.timeout(15000)});
       d=await r.json().catch(()=>({}));
+      if(!currentVkGate(gate))return;
       if(!r.ok){if(['ticket_expired','ticket_used','reissue_required'].includes(d.code))vkJoinRequest='';throw new Error(d.detail||'Не удалось открыть доступ к ВК');}
       if(!d.url)throw new Error('Сервер не вернул ссылку для ВК');
       vkAccessWatch=true;vkJoinNote('Продолжи во ВКонтакте');openUrlResolved(d.url);
     }
-  }catch(e){vkJoinNote(e.message||'Не удалось проверить доступ. Нажми кнопку ещё раз.');vkLinkRecovery();}
-  finally{vkJoinBusy=false;}
+  }catch(e){
+    if(!currentVkGate(gate))return;
+    vkJoinNote(e instanceof TypeError || e.name==='TimeoutError' || !e.message
+      ? 'Не удалось проверить доступ. Нажми кнопку ещё раз.' : e.message);
+    vkLinkRecovery();
+  }finally{if(currentVkGate(gate))setVkGateBusy(false);}
 }
 async function vkJoinCheck(ticket){
   const r=await fetch(API_URL+'/access/vk/app-claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket,vk_query:vkLaunchQuery()}),signal:AbortSignal.timeout(20000)});
@@ -40514,19 +40572,23 @@ async function vkJoinCheck(ticket){
   return d;
 }
 async function claimVkMembership(ticket){
+  const gate=beginVkGate();
+  setVkGateBusy(true);
   vkJoinTicket=ticket;
   document.getElementById('vk-access-overlay').classList.add('open');vkJoinNote('Связываем аккаунты…');
   try{
     await waitProfile(8000);
     const d=await vkJoinCheck(ticket);
     vkJoinTicket='';telegramId=Number(d.telegram_id);isMember=true;clubPass='';clubPassId='';
+    gate.owner=telegramId;
     if(typeof funnelLeave==='function')funnelLeave();
     await clubPassEnsure();await loadProfile();
     document.getElementById('app-shell').style.display='block';document.getElementById('tabbar').style.display='flex';
     document.getElementById('web-login-screen').style.display='none';
     switchView('portal');vkAccessGranted=!!d.in_group;
-    vkJoinNote(d.in_group?'Аккаунты связаны. Доступ в группу открыт.':d.check_error||'Аккаунты связаны. Нажми «Получить доступ к ВК», чтобы вступить в группу.');
+    if(currentVkGate(gate))vkJoinNote(d.in_group?'Аккаунты связаны. Доступ в группу открыт.':d.check_error||'Аккаунты связаны. Нажми «Получить доступ к ВК», чтобы вступить в группу.');
   }catch(e){
+    if(!currentVkGate(gate))return;
     vkJoinNote(e.message||'Связь не подтверждена. Попробуй ещё раз.');vkLinkRecovery();
     if(['ticket_expired','ticket_not_found','reissue_required'].includes(e.code)){
       vkJoinTicket='';
@@ -40534,24 +40596,27 @@ async function claimVkMembership(ticket){
       let link=document.getElementById('vk-join-renew');
       if(!link){link=document.createElement('a');link.id='vk-join-renew';link.className='lec-link-btn access-btn';link.href='https://t.me/youselllikeagod_bot/app?startapp=vk';link.textContent='Получить новую ссылку в Telegram';document.getElementById('vk-access-modal').appendChild(link);}
     }
-  }
+  }finally{if(currentVkGate(gate))setVkGateBusy(false);}
 }
 async function alreadyHaveVkAccess(){
+  const gate=vkGate;
+  if(!gate||gate.busy||!currentVkGate(gate))return;
+  setVkGateBusy(true);
+  vkJoinNote('Проверяем участие в группе…');
   try{
-    const inside=isInsideVk()?(await vkJoinCheck('start')).in_group:await vkAccessFresh();
-    if(!inside){vkJoinNote('ВК пока не подтвердил участие. Нажми «Получить доступ к ВК».');return;}
+    const inside=isInsideVk()?(await vkJoinCheck('start')).in_group:await vkAccessFresh(gate);
+    if(!currentVkGate(gate))return;
+    if(!inside){vkJoinNote(gate.unavailable?'Не удалось проверить участие. Попробуй ещё раз.':'ВК пока не подтвердил участие.');return;}
     vkAccessGranted=true;proceedAfterVkAccess();
-  }catch(e){vkJoinNote(e.message||'Не удалось проверить участие');}
+  }catch(e){if(currentVkGate(gate))vkJoinNote('Не удалось проверить участие. Попробуй ещё раз.');}
+  finally{if(currentVkGate(gate))setVkGateBusy(false);}
 }
 
 function proceedAfterVkAccess(){
-  document.getElementById('vk-access-overlay').classList.remove('open');
-  const idx = pendingVkOpenIndex;
-  const url = pendingVkOpenUrl;
-  pendingVkOpenIndex = null;
-  pendingVkOpenUrl = null;
-  if (url) { openUrl(url); return; }
-  if (idx !== null) openLectureLink(idx, 'vk', pendingVkOpenSrc); // vkAccessGranted уже true — на этот раз пройдёт
+  const {url,index,src}=vkGate;
+  closeVkAccessGate();
+  if(url){openUrl(url);return;}
+  if(index!=null)openLectureLink(index,'vk',src);
 }
 
 // Человек ушёл в ВК подавать заявку. Одобрение делает наш бэкенд, но не мгновенно:
