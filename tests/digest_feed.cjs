@@ -94,3 +94,57 @@ test('only the verified digest cover has a public fallback, with one try per ima
   image.dataset.dgsCover='local'; image.closest=()=>null;
   c.dgsCoverError(image);assert.equal(calls.length,1);
 });
+
+function issueReader(){
+  const issue={classList:{contains:k=>k==='open'}}, pending=[],opened=[],frames=[],marks=[];
+  const scroll={clientHeight:300,scrollTop:0};
+  const row={isConnected:true,offsetTop:450,offsetHeight:60,classList:{add:k=>marks.push(k)}};
+  const nodes={'dgs':issue,'insights-scroll':scroll,'insights-modal-body':{children:[{},row]},
+    'insights-modal-overlay':{classList:{contains:k=>k==='open'}}};
+  const c={dgsMode:'issue',isMember:true,telegramId:123,dgsRevision:1,document:{getElementById:id=>nodes[id]},
+    appBackLayer:()=>({el:issue}),safeContentKey:String,allLectures:[{slug:'lesson',key_insights:['a','b']}],
+    setTimeout(){},clearTimeout(){},requestAnimationFrame:f=>frames.push(f),showToast:msg=>assert.fail(msg),
+    openArchiveLecture:key=>opened.push(key),openInsightsModal:(i,src)=>{opened.push([i,src]);return true},
+    openLectureByKey:(key,mode,seconds,active,done)=>new Promise(resolve=>{
+      assert.equal(mode,'digest');
+      pending.push(()=>{if(active())done(c.allLectures[0]);resolve()});
+    })};
+  vm.createContext(c);
+  vm.runInContext(section('let dgsLessonRequest=','function dgsPage('),c);
+  return {c,pending,opened,frames,marks,scroll,row};
+}
+
+test('A later digest selection wins and its row takes precedence over restored scroll',async()=>{
+  const {c,pending,opened,frames,marks,scroll}=issueReader();
+  const slow=c.dgsOpenLecture('slow','insights',0);
+  const latest=c.dgsOpenLecture('lesson','insights',1);
+  pending[1]();await latest;
+  pending[0]();await slow;
+  assert.deepEqual(opened,[[0,'digest']]);
+  scroll.scrollTop=720;
+  frames.shift()();
+  assert.equal(scroll.scrollTop,330);
+  assert.deepEqual(marks,['ins-focus']);
+});
+
+test('Pending digest lookups respect reader, account, and top dialog ownership',async()=>{
+  for(const leave of [c=>c.dgsRevision++,c=>c.telegramId++,c=>c.appBackLayer=()=>null]){
+    const {c,pending,opened}=issueReader();
+    const req=c.dgsOpenLecture('lesson');
+    leave(c);pending.shift()();await req;
+    assert.deepEqual(opened,[]);
+  }
+});
+
+test('A replaced insight row cannot scroll the next dialog',async()=>{
+  const {c,pending,frames,marks,scroll,row,opened}=issueReader();
+  const req=c.dgsOpenLecture('lesson','insights',1);
+  pending.shift()();await req;
+  row.isConnected=false;
+  frames.shift()();
+  assert.equal(scroll.scrollTop,0);
+  assert.deepEqual(marks,[]);
+  const card=c.dgsOpenLecture('lesson');
+  pending.shift()();await card;
+  assert.deepEqual(opened,[[0,'digest'],'lesson']);
+});

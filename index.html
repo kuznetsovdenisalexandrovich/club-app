@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v984 -->
+<!-- FILE_VERSION: index-v985 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v984';
+window.CLUB_BUILD_ID = 'app-v985';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -34176,6 +34176,8 @@ async function openLectureByKey(key, mode, momentSeconds, stillHere, onOpened){
     showToast(t('deeplink.not_found'));
     return;
   }
+  // The reader owns its in-place dialogs, but uses the same lookup and bot permission.
+  if(mode==='digest' && onOpened){onOpened(lec);return;}
   // History resumes in place. Direct links still need the lecture underneath.
   if(mode==='resume-insights'){
     const index=allLectures.indexOf(lec);
@@ -35398,7 +35400,7 @@ let oneCardItems = [];
 function playOneLecture(lec){ if (!lec) return; oneCardItems = [lec]; playLecture(0, 'one'); }
 
 function cardList(src){
-  if (src === 'history') return allLectures;
+  if (src === 'history' || src === 'digest') return allLectures;
   if (src === 'assistant') return aiChat.items;
   if (src === 'quiz-lesson') return kqLectureItems;
   if (src === 'schedule') return scheduleLessonItems;
@@ -38745,6 +38747,7 @@ function openInsightsModal(index, src, entryLesson=null){
   overlay.entryLesson=entryLesson;
   overlay.classList.add('open');
   window.ClubMaterialHistory?.watchScroll('insights',l.slug,l.title,document.getElementById('insights-scroll'));
+  return true;
 }
 
 function _renderPdfBtn(slug) {
@@ -41104,7 +41107,10 @@ async function openArchiveLecture(key, supplied){
     scheduleLessonItems=[lesson];
     body.innerHTML=lecCardHtml(lesson,0,'schedule',{inCalendar:true});
     const quiz=body.querySelector('[onclick*="openKnowledgeQuiz"]');
-    if(quiz)quiz.addEventListener('click',()=>{closeScheduleLesson(true);closeSchedPopup();},{capture:true});
+    if(quiz)quiz.addEventListener('click',()=>{
+      closeScheduleLesson(true);closeSchedPopup();
+      if(document.getElementById('dgs')?.classList.contains('open'))closeDigest();
+    },{capture:true});
     body.scrollTop=0;
   }catch(e){
     if(request.signal.aborted)return;
@@ -55663,7 +55669,10 @@ function dgsCount(n){
 function dgsGoto(num){
   const ov = document.getElementById('dgs');
   const page=ov?.querySelectorAll('.dgs-page')[num-1];
-  if(page) ov.scrollTo({top:ov.scrollTop+page.getBoundingClientRect().top-ov.getBoundingClientRect().top-parseFloat(getComputedStyle(ov).scrollPaddingTop||0),behavior:'smooth'});
+  if(!page)return;
+  page.tabIndex=-1;
+  page.focus({preventScroll:true});
+  ov.scrollTo({top:ov.scrollTop+page.getBoundingClientRect().top-ov.getBoundingClientRect().top-parseFloat(getComputedStyle(ov).scrollPaddingTop||0),behavior:'smooth'});
 }
 
 const DGS_ART = ['', 'b', 'c'];
@@ -55749,7 +55758,34 @@ function dgsDayMon(iso){
    `mode = 'insights'` + номер мысли — выжимка сразу на этой мысли:
    перемотать запись в канале на минуту из приложения нельзя, а в выжимке у
    мысли есть свой таймкод. */
-async function dgsOpenLecture(slug, mode, idx){
+let dgsLessonRequest=0;
+async function dgsOpenLecture(slug, mode, idx, trigger){
+  const reader=document.getElementById('dgs');
+  const idea=mode==='insights' && idx!=null;
+  if(dgsMode==='issue' && reader.classList.contains('open') && (idea || isMember)){
+    const request=++dgsLessonRequest, generation=dgsRevision, owner=telegramId;
+    const active=()=>request===dgsLessonRequest && generation===dgsRevision && owner===telegramId &&
+      reader.classList.contains('open') && appBackLayer()?.el===reader &&
+      (!trigger || (trigger.isConnected && trigger.getBoundingClientRect().bottom>0 && trigger.getBoundingClientRect().top<innerHeight));
+    trigger?.focus({preventScroll:true});
+    const pending=setTimeout(()=>{if(active())trigger?.setAttribute('aria-busy','true');},350);
+    try{
+      await openLectureByKey(safeContentKey(slug),'digest',undefined,active,lec=>{
+        if(!idea){
+          if(isMember)openArchiveLecture(lec.slug,lec);
+          return;
+        }
+        const index=allLectures.indexOf(lec);
+        if(index<0 || !lec.key_insights?.length){
+          showToast('Не удалось открыть выжимку. Попробуй ещё раз.');
+          return;
+        }
+        if(openInsightsModal(index,'digest'))dgsFocusInsight(Number(idx));
+      });
+    }catch(e){if(active())showToast('Не удалось открыть занятие. Попробуй ещё раз.');}
+    finally{clearTimeout(pending);trigger?.removeAttribute('aria-busy');}
+    return;
+  }
   const fromFeed=dgsMode==='feed';
   closeDigest();
   const generation=dgsRevision,source=document.querySelector('.view.active');
@@ -55757,19 +55793,20 @@ async function dgsOpenLecture(slug, mode, idx){
   if (typeof openLectureByKey !== 'function'){ switchView('library'); return; }
   try { await openLectureByKey(safeContentKey(slug), mode || '',undefined,fromFeed?current:undefined); }
   catch(e){if(fromFeed&&current())showToast(t('deeplink.not_found'));}
-  if (mode === 'insights' && idx !== undefined && idx !== null && idx !== '') dgsFocusInsight(Number(idx));
 }
-/* Мысль в открытой выжимке: прокрутить к ней и ненадолго подсветить.
-   Выжимка открывается с задержкой (её ставит `openLectureByKey`), поэтому ждём
-   появления строки, а не угадываем паузу одним числом */
-function dgsFocusInsight(i, попытка){
-  попытка = попытка || 0;
-  const body = document.getElementById('insights-modal-body');
-  const el = body && body.children[i];
-  if (!el){ if (попытка < 12) setTimeout(function(){ dgsFocusInsight(i, попытка + 1); }, 100); return; }
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  el.classList.add('ins-focus');
-  setTimeout(function(){ el.classList.remove('ins-focus'); }, 2400);
+// The modal has just rendered the selected lesson. Only scroll its own viewport.
+function dgsFocusInsight(i){
+  const scroll=document.getElementById('insights-scroll');
+  const row=Number.isInteger(i) && document.getElementById('insights-modal-body').children[i];
+  if(!row){showToast('Этой мысли уже нет в выжимке.');return;}
+  // History restores the previous scroll on the next frame. An explicit target wins.
+  requestAnimationFrame(()=>{
+    if(!row.isConnected || !document.getElementById('insights-modal-overlay').classList.contains('open'))return;
+    const space=Math.max(0,(scroll.clientHeight-row.offsetHeight)/2);
+    scroll.scrollTop=row.offsetTop-space;
+    row.classList.add('ins-focus');
+    setTimeout(()=>row.classList.remove('ins-focus'),2400);
+  });
 }
 
 function dgsPage(p, месяц){
@@ -55821,9 +55858,9 @@ function dgsPage(p, месяц){
 
   if (p.layout === 'toc'){
     const строки = (p.items || []).map(function(r){
-      return '<div class="dgs-toc-row" onclick="dgsGoto(' + Number(r.num) + ')">'
-        + '<div class="dgs-toc-n">' + String(r.num).padStart(2, '0') + '</div>'
-        + '<div class="dgs-toc-t">' + escapeHtml(r.rubric || '') + '</div></div>';
+      return '<button type="button" class="dgs-toc-row" onclick="dgsGoto(' + Number(r.num) + ')">'
+        + '<span class="dgs-toc-n">' + String(r.num).padStart(2, '0') + '</span>'
+        + '<span class="dgs-toc-t">' + escapeHtml(r.rubric || '') + '</span></button>';
     }).join('');
     return '<div class="dgs-page">' + dgsTop(t('digest.toc'), месяц)
       + '<div class="dgs-body">' + dgsHead('', t('digest.toc')) + dgsNote(p) + строки + dgsDecor(p) + '</div>'
@@ -55843,27 +55880,28 @@ function dgsPage(p, месяц){
       +   (p.phrase ? '<div class="dgs-phrase">' + escapeHtml(p.phrase) + '</div>' : '')
       +   (подпись ? '<div class="dgs-from">' + escapeHtml(подпись) + '</div>' : '')
       +   dgsNote(p)
-      +   (p.slug ? '<div class="dgs-link" onclick="dgsOpenLecture(' + jsArg(p.slug) + ',\'insights\',' + (p.index == null ? 'null' : Number(p.index)) + ')">'
-                    + escapeHtml(t(p.index == null ? 'digest.to_lecture' : 'digest.to_idea')) + '</div>' : '')
+      +   (p.slug ? '<button type="button" class="dgs-link" onclick="dgsOpenLecture(' + jsArg(p.slug) + ',\'insights\',' + (p.index == null ? 'null' : Number(p.index)) + ',this)">'
+                    + escapeHtml(t(p.index == null ? 'digest.to_lecture' : 'digest.to_idea')) + '</button>' : '')
       + '</div>' + dgsFoot(p.rubric || '', num) + '</div>';
   }
 
   if (p.layout === 'lesson'){
     const строки = (p.items || []).map(function(ins, k){
       /* v416: тап по мысли — выжимка занятия на этой мысли */
-      const тап = (p.slug && ins.index != null)
-        ? ' style="cursor:pointer" onclick="dgsOpenLecture(' + jsArg(p.slug) + ',\'insights\',' + Number(ins.index) + ')"' : '';
-      return '<div class="dgs-brief"' + тап + '><div class="dgs-brief-n">' + String(k + 1).padStart(2, '0') + '</div>'
-        + '<div style="flex:1"><div class="dgs-brief-t">' + escapeHtml(ins.text || '') + '</div>'
-        + (ins.timecode ? '<div class="dgs-tc">' + escapeHtml(ins.timecode) + '</div>' : '')
-        + '</div></div>';
+      const tap=p.slug && ins.index!=null;
+      const tag=tap?'button':'div';
+      const action=tap?' type="button" aria-haspopup="dialog" onclick="dgsOpenLecture(' + jsArg(p.slug) + ',\'insights\',' + Number(ins.index) + ',this)"':'';
+      return '<'+tag+' class="dgs-brief"' + action + '><span class="dgs-brief-n">' + String(k + 1).padStart(2, '0') + '</span>'
+        + '<span style="flex:1;min-width:0"><span class="dgs-brief-t">' + escapeHtml(ins.text || '') + '</span>'
+        + (ins.timecode ? '<span class="dgs-tc">' + escapeHtml(ins.timecode) + '</span>' : '')
+        + '</span></'+tag+'>';
     }).join('');
     return '<div class="dgs-page' + тёмная + '">' + dgsTop(t('digest.lesson_foot'), месяц)
       + '<div class="dgs-body">' + dgsHead(t('digest.lesson_foot'), p.title || '') + dgsNote(p) + строки
       +   (p.more ? '<div class="dgs-more">' + escapeHtml(tf('digest.more', { n: p.more })) + '</div>' : '')
       +   (p.phrase ? '<div class="dgs-phrase">' + escapeHtml(p.phrase) + '</div>' : '')
-      +   (p.slug ? '<div class="dgs-link" onclick="dgsOpenLecture(' + jsArg(p.slug) + ')">'
-                    + escapeHtml(t('digest.to_lecture')) + '</div>' : '')
+      +   (p.slug ? '<button type="button" class="dgs-link" onclick="dgsOpenLecture(' + jsArg(p.slug) + ',null,null,this)">'
+                    + escapeHtml(t('digest.to_lecture')) + '</button>' : '')
       +   dgsDecor(p)
       + '</div>' + dgsFoot(t('digest.lesson_foot'), num) + '</div>';
   }
@@ -55890,8 +55928,8 @@ function dgsPage(p, месяц){
       /* v469: закрывающее слово — под заголовком финала, без подписи «от редакции» */
       +   dgsNote(p, true)
       /* v472: поделиться номером — ссылка с меткой приводящего, как у занятий */
-      +   ((dgsMode === 'issue' && dgsSlug) ? '<div class="dgs-link" onclick="dgsShare()">' + escapeHtml(t('digest.share_btn')) + '</div>' : '')
-      +   '<div class="dgs-link" onclick="closeDigest()">' + escapeHtml(t('digest.back')) + '</div>'
+      +   ((dgsMode === 'issue' && dgsSlug) ? '<button type="button" class="dgs-link" onclick="dgsShare()">' + escapeHtml(t('digest.share_btn')) + '</button>' : '')
+      +   '<button type="button" class="dgs-link" onclick="closeDigest()">' + escapeHtml(t('digest.back')) + '</button>'
       + '</div>' + dgsFoot(t('digest.title'), num) + '</div>';
   }
 
@@ -55926,11 +55964,11 @@ function dgsPage(p, месяц){
       +   '<div class="dgs-t">' + escapeHtml(it.title || '') + '</div>'
       +   (подпись ? '<div class="dgs-s">' + escapeHtml(подпись) + '</div>' : '')
       +   (строка.text ? '<div class="dgs-idea-line">' + escapeHtml(строка.text) + '</div>' : '')
-      +   (m.slug ? '<div class="dgs-link" onclick="dgsOpenLecture(' + jsArg(m.slug) + ')">'
-                    + escapeHtml(t('digest.to_lecture')) + '</div>' : '')
+      +   (m.slug ? '<button type="button" class="dgs-link" onclick="dgsOpenLecture(' + jsArg(m.slug) + ',null,null,this)">'
+                    + escapeHtml(t('digest.to_lecture')) + '</button>' : '')
       /* v421 (g29): запись ведёт внутрь приложения — игры, карточки, журнал */
-      +   (m.route && !m.slug && DEEPLINKS[m.route] ? '<div class="dgs-link" onclick="feedGo(' + jsArg(m.route) + ')">'
-                    + escapeHtml(t('feed.open')) + '</div>' : '')
+      +   (m.route && !m.slug && DEEPLINKS[m.route] ? '<button type="button" class="dgs-link" onclick="feedGo(' + jsArg(m.route) + ')">'
+                    + escapeHtml(t('feed.open')) + '</button>' : '')
       +   dgsLinks(it)
       + '</div></div>';
   }).join('');
@@ -57225,6 +57263,32 @@ html[data-kq-screen="intro"] #gg-root #kq-panel h2{font-size:21px;line-height:1.
 #dgs.issue-mode:not(:has(iframe)) #dgs-pages{padding-top:var(--dgs-toolbar)}
 #dgs.issue-mode .dgs-page{box-sizing:border-box;min-height:calc(100dvh - var(--dgs-toolbar));padding-top:24px}
 #dgs.issue-mode .dgs-cover{padding-top:0}
+/* Keep the current issue underneath the existing lesson and its nested dialogs. */
+html[data-digest-open] #schedule-lesson-overlay{z-index:873}
+html[data-digest-open] #insights-modal-overlay{z-index:874}
+html[data-digest-open] :is(#insights-lock-overlay,#pdf-lock-overlay){z-index:875}
+html[data-digest-open] #levels-overlay.for-lesson{z-index:876}
+html[data-digest-open] :is(#tg-access-overlay,#vk-access-overlay){z-index:877}
+html[data-digest-open] #insights-scroll{position:relative}
+#dgs.issue-mode .dgs-page{overflow-wrap:anywhere;--issue-link:#963716}
+#dgs.issue-mode .dgs-page.dark{--issue-link:#ffb47c}
+#dgs.issue-mode :is(.dgs-top,.dgs-foot){gap:14px}
+#dgs.issue-mode :is(button.dgs-toc-row,button.dgs-brief){
+  appearance:none;width:100%;margin:0;text-align:left;background:none;color:inherit;font:inherit;cursor:pointer;
+  border-inline:none;min-height:44px;scroll-margin-block:14px}
+#dgs.issue-mode button.dgs-toc-row{border-top:none}
+#dgs.issue-mode button.dgs-brief{border-bottom:none}
+#dgs.issue-mode .dgs-brief-t,#dgs.issue-mode .dgs-tc{display:block}
+#dgs.issue-mode .dgs-tc{margin-top:10px;font-size:12px;letter-spacing:.04em}
+#dgs.issue-mode :is(.dgs-h1,.dgs-note) + :is(.dgs-brief,.dgs-toc-row){margin-top:15px}
+#dgs.issue-mode .dgs-link.quiet{cursor:default;border:0;text-decoration:none;color:inherit;font-weight:400}
+#dgs.issue-mode .dgs-link:not(.quiet){
+  appearance:none;text-align:left;align-self:flex-start;border:0;background:none;line-height:1.45;font-family:inherit;
+  min-height:44px;max-width:100%;padding:12px 0;margin:10px 14px 0 0;scroll-margin-block:14px}
+#dgs.issue-mode :is(.dgs-link:not(.quiet),button.dgs-brief .dgs-tc,button.dgs-toc-row .dgs-toc-t){
+  color:var(--issue-link);text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:4px}
+#dgs.issue-mode .dgs-page :is(button,a):focus-visible{outline:2px solid var(--issue-link);outline-offset:3px}
+#dgs.issue-mode .dgs-page [aria-busy=true]{cursor:progress;opacity:.72}
 #dgs.issue-mode:not(.native-back) .dgs-cover{min-height:min(calc(100dvh - var(--dgs-toolbar)),150vw)}
 #dgs.issue-mode .dgs-cover .dgs-art img{object-position:center top!important}
 #dgs.issue-mode .dgs-brand{top:18px}
