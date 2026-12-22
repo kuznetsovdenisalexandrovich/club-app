@@ -50,12 +50,34 @@ test('rejected and unconfirmed saves leave alerts off and allow retry',async()=>
 test('a late list read cannot undo a confirmed reminder and a late save cannot switch accounts',async()=>{
   const {c,enable}=fixture();
   let resolve;
-  c.fetch=()=>new Promise(r=>resolve=r);
+  const request=c.apiRequest;
+  c.apiRequest=(url,options)=>url.includes('action=check_lists')?new Promise(r=>resolve=r):request(url,options);
   const old=c.fetchListMembership();await new Promise(r=>setImmediate(r));
   await enable();
-  resolve({json:async()=>({status:'done',result:{[key]:'False'}})});await old;
+  resolve({status:'done',result:{[key]:'False'}});await old;
   assert.equal(c.listMembership[key],'True');
   c.listMembership={[key]:'False'};
   const write=enable();c.telegramId++;await write;
   assert.equal(c.listMembership[key],'False');
+});
+test('a failed list request never polls a previous response',async()=>{
+  for(const start of [null,{status:'failed'},{}]){
+    const {c}=fixture();
+    c.listMembership=null;
+    let requests=0;
+    c.apiRequest=async()=>{requests++;if(!start)throw Error('HTTP 503');return start};
+    assert.equal(await c.fetchListMembership(),null);
+    assert.equal(requests,1);
+    assert.equal(c.listMembership,null);
+  }
+});
+test('native notification lists render immediately and queued lists wait for confirmation',async()=>{
+  for(const status of ['done','pending']){
+    const {c}=fixture();
+    let waits=0;
+    c.setTimeout=f=>{waits++;f()};
+    c.apiRequest=async(url,o)=>o.method==='POST'?{status}:{status:'done',result:{[key]:'True'}};
+    assert.equal((await c.fetchListMembership())[key],'True');
+    assert.equal(waits,status==='done'?0:1);
+  }
 });

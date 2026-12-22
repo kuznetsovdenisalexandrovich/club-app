@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v985 -->
+<!-- FILE_VERSION: index-v986 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v985';
+window.CLUB_BUILD_ID = 'app-v986';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -8521,9 +8521,16 @@ button.cv-sheet-cancel{width:100%;border:0;background:none;font:inherit;font-siz
   padding-top:16px;border-top:1px solid rgba(241,234,224,.14)}
 
 /* Выбор канала уведомлений — сегментированный переключатель */
-.notif-ch-btn{flex:1;padding:9px 6px;border-radius:10px;border:1px solid var(--line);
-  background:transparent;color:var(--text-dim);font-size:12.5px;cursor:pointer;font-family:inherit}
-.notif-ch-btn.active{border-color:var(--warm);color:var(--warm);background:rgba(232,97,74,.10);font-weight:600}
+.notif-ch-btn{flex:1 1 0;min-width:min-content;overflow-wrap:normal;min-height:44px;padding:8px 3px;border-radius:12px;border:1px solid var(--border);
+  background:var(--card2);box-shadow:var(--shadow);color:var(--text);font:600 clamp(11.5px,3.3vw,13px)/1.35 var(--body);cursor:pointer}
+.notif-ch-btn.active{border-color:var(--warm);box-shadow:0 0 8px rgba(232,97,74,.22),var(--shadow)}
+#notif-channel-row button:focus-visible,#notif-list button:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+#notif-list [aria-disabled=true],#notif-channel-row [aria-disabled=true]{cursor:progress;opacity:.72}
+#notif-list .notif-save-status{font-size:13px;line-height:1.45;color:var(--text);padding:12px 0}
+#notif-list .notif-save-status:last-child{padding-bottom:0}
+#notif-list .notif-load-error{display:grid;justify-items:center;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.45}
+#notif-list .notif-load-error .lec-link-btn{color:var(--text);width:100%;margin:0;min-height:44px}
+#notif-list .notif-load-error .portal-section-link{margin:0;min-height:44px;text-decoration:underline;text-decoration-color:currentColor}
 
 .album-new{position:absolute;bottom:26px;left:4px;background:var(--warm);color:#fff;font-size:8.5px;
   font-weight:700;border-radius:20px;padding:1px 5px;letter-spacing:.02em}
@@ -13504,7 +13511,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
     <div class="card" id="notif-channel-card" style="margin-bottom:10px">
       <div style="font-size:13px;color:var(--text-dim);line-height:1.45;margin-bottom:10px">Где присылать</div>
       <div id="notif-channel-row" style="display:flex;flex-wrap:wrap;gap:12px"></div>
-      <div id="notif-channel-hint" style="font-size:12px;color:var(--text-dim);line-height:1.45;margin-top:9px"></div>
+      <div id="notif-channel-hint" role="status" style="font-size:12px;color:var(--text-dim);line-height:1.45;margin-top:12px"></div>
     </div>
     <div class="card" id="notif-list">
       <div class="loading">Загрузка...</div>
@@ -23145,28 +23152,23 @@ async function fetchListMembership() {
   }
 
   try {
-    const r0 = await fetchWithTimeout(`${API_URL}/app/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...ident, action: 'check_lists', params: {} })
-    }, 12000);
-    if (!r0.ok){
-      lastListError = r0.elapsed >= 11500
-        ? 'Сервер не ответил вовремя.' : 'Не дозвонились до сервера.';
-      return null;
-    }
-  } catch (e){
-    lastListError = 'Нет связи с сервером.';
-    return null;
-  }
-
-  for (let i = 0; i < 8; i++) {
-    await new Promise(r => setTimeout(r, 1200));
-    try {
-      const r = await fetch(`${API_URL}/app/action?${actionIdentQuery()}&action=check_lists`);
-      const data = await r.json();
-      if (owner!==actionIdentQuery())return null;
-      if (data.status === 'done' && data.result && typeof data.result==='object') {
+    const start = await apiRequest(API_URL+'/app/action', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...ident,action:'check_lists',params:{}})
+    },12000);
+    if(owner!==actionIdentQuery())return null;
+    if(!['done','pending'].includes(start?.status))throw Error('check_lists unavailable');
+    // Native lists are ready immediately. Only queued replies need polling.
+    const until=Date.now()+10000;
+    for(let i=0;i<8;i++){
+      if(i || start.status!=='done')await new Promise(r=>setTimeout(r,1200));
+      if(owner!==actionIdentQuery())return null;
+      const left=until-Date.now();
+      if(left<=0)break;
+      const data=await apiRequest(API_URL+'/app/action?'+owner+'&action=check_lists',{},left);
+      if(owner!==actionIdentQuery())return null;
+      if(data?.status==='pending')continue;
+      if(data?.status==='done' && data.result && typeof data.result==='object' && !Array.isArray(data.result)){
         // A slow list snapshot can predate a completed calendar or settings action.
         for(const [key,change] of notificationUpdates){
           if(change.owner===owner && before.get(key)!==change)data.result[key]=change.value;
@@ -23174,9 +23176,12 @@ async function fetchListMembership() {
         listMembership = data.result;
         return listMembership;
       }
-    } catch (e) {}
+      throw Error('unconfirmed list');
+    }
+    lastListError='Сервер не ответил вовремя.';
+  }catch(e){
+    if(owner===actionIdentQuery())lastListError='';
   }
-  lastListError = 'Бот не ответил за десять секунд.';
   return null;
 }
 
@@ -23530,35 +23535,31 @@ async function loadNewsForOwner(shared) {
   await Promise.allSettled([latest,urgentJob,replies,tickets]);
 }
 
-function notificationSaveMessage(text){
-  let el=document.getElementById('notif-save-status');
-  if(!el){
-    const list=document.getElementById('notif-list');
-    if(!list)return;
-    el=document.createElement('div');el.id='notif-save-status';el.setAttribute('role','status');
-    el.style.cssText='margin-top:12px;font-size:13px;line-height:1.5;color:var(--text-dim);scroll-margin-bottom:calc(140px + env(safe-area-inset-bottom, 0px))';
-    list.after(el);
-  }
-  el.textContent=text;el.hidden=!text;
+function notificationSaveMessage(text,label){
+  const list=document.getElementById('notif-list');
+  const row=Array.from(list.querySelectorAll('[role=switch]')).find(el=>el.getAttribute('aria-label')===label)?.closest('.notif-row');
+  if(!row)return;
+  const status=document.createElement('div');
+  status.className='notif-save-status';
+  status.setAttribute('role','status');
+  status.textContent=text;
+  row.after(status);
+  if(!appBackLayer() && row.contains(document.activeElement))revealNotificationBottom(status);
 }
 const notificationPending = new Set();
 let notifyChannelPending = false, notifyCardsPending = false;
 async function loadNotifications() {
-  const el = document.getElementById('notif-list');
-  const firstRender = !el.dataset.loadedOnce;
-  /* ⚠️ ВЫБОР КАНАЛА РИСУЕМ ПЕРВЫМ И БЕЗУСЛОВНО. Это НАША настройка, к Salebot
-     она отношения не имеет — а раньше стояла после раунд-трипа и терялась
-     вместе с ним: один сбой гасил два блока, и «Где присылать» оставалось
-     пустой рамкой (жалоба Denis'а 19.08.2026, веб с экрана Домой) */
   renderNotifChannel();
+  const owner=actionIdentQuery();
+  if(!listMembership)await fetchListMembership();
+  if(owner===actionIdentQuery())renderNotificationLists();
+}
 
-  if (!listMembership) await fetchListMembership();
-  if (!listMembership) {
-    el.innerHTML = roundTripErrorHtml(lastListError);
-    return;
-  }
+function renderNotificationLists(){
+  const el=document.getElementById('notif-list');
+  const firstRender=!el.dataset.loadedOnce;
   const focused=el.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
-  el.innerHTML = NOTIF_LISTS.map(cfg => {
+  el.innerHTML = (listMembership ? NOTIF_LISTS.map(cfg => {
     const isOn = listMembership[cfg.key] === 'True';
     return `
       <div class="notif-row">
@@ -23567,8 +23568,8 @@ async function loadNotifications() {
           <div class="toggle-thumb"></div>
         </div>
       </div>`;
-  }).join('')
-  // Шестой тип — не список Salebot, а наша настройка: он про механику аппа
+  }).join('') : roundTripErrorHtml(lastListError))
+  // Подарочные карточки доступны независимо от загрузки остальных списков.
   + `<div class="notif-row">
         <span class="notif-label">Подарочные карточки</span>
         <div class="toggle ${notifyCards ? 'on' : 'off'}" role="switch" tabindex="0" aria-label="Подарочные карточки" aria-checked="${notifyCards}" aria-disabled="${notifyCardsPending}" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click()}" onclick="toggleNotifyCards()">
@@ -23577,7 +23578,6 @@ async function loadNotifications() {
       </div>`;
 
   if(focused)Array.from(el.querySelectorAll('[role=switch]')).find(s=>s.getAttribute('aria-label')===focused)?.focus({preventScroll:true});
-  renderNotifChannel();
   // Плавность только на первом появлении — при переключении тумблера функция
   // перерисовывается ещё дважды (оптимистично и после сверки с сервером),
   // и повторное затухание-проявление ощущалось бы как лаг, а не как забота
@@ -23608,63 +23608,84 @@ function renderNotifChannel(){
   }
   if (card) card.style.display = '';
 
-  row.innerHTML = NOTIF_CHANNELS.map(function(c){
-    const active = (notifyChannel || 'both') === c.key;
-    return '<button class="notif-ch-btn' + (active ? ' active' : '') + '" '+(notifyChannelPending?'disabled ':'')+'onclick="setNotifyChannel(' + jsArg(c.key) + ')">'
-      + c.label + '</button>';
-  }).join('');
-
-  const texts = {
-    bot:  'Сообщения приходят только в бота. Push на устройство не отправляем.',
-    push: 'Push приходят на устройство. В боте сообщений не будет.',
-    both: 'Приходят и в бота, и push на устройство.',
+  if(!row.childElementCount){
+    row.innerHTML=NOTIF_CHANNELS.map(c=>'<button type="button" class="notif-ch-btn" onclick="setNotifyChannel('+jsArg(c.key)+')">'+c.label+'</button>').join('');
+  }
+  Array.from(row.children).forEach((btn,i)=>{
+    const active=(notifyChannel||'both')===NOTIF_CHANNELS[i].key;
+    btn.classList.toggle('active',active);
+    btn.setAttribute('aria-pressed',String(active));
+    btn.setAttribute('aria-disabled',String(notifyChannelPending));
+  });
+  const texts={
+    bot:'Уведомления приходят только в бота.',
+    push:'Уведомления приходят только в приложение.',
+    both:'Уведомления приходят в бота и в приложение.'
   };
-  if (hint) hint.textContent = texts[notifyChannel || 'both'] || '';
+  if(hint){
+    const channel=notifyChannel||'both';
+    const inactive=channel!=='bot' && (!hasPushSubscription || window.Notification?.permission!=='granted');
+    hint.textContent=notifyChannelPending?'Проверяю настройку…':inactive
+      ? 'На этом устройстве уведомления не включены. Нажми на нужный вариант, чтобы настроить их.'
+      : texts[channel];
+  }
+}
+
+async function saveNotifySetting(owner,key,value){
+  const saved=await apiRequest(API_URL+'/users/notify-settings',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({telegram_id:owner,[key]:value})
+  },12000);
+  if(saved?.status!=='ok'||saved.ok===false||saved[key]!==value)throw Error('unconfirmed notification setting');
 }
 
 async function setNotifyChannel(ch){
-  if(notifyChannelPending || !NOTIF_CHANNELS.some(c=>c.key===ch)) return;
+  if(notifyChannelPending || !NOTIF_CHANNELS.some(c=>c.key===ch))return;
+  const owner=telegramId;
   notifyChannelPending=true;
-  notificationSaveMessage('');
-  const prev = notifyChannel;
-  notifyChannel = ch;              // рисуем сразу, не ждём сервер
   renderNotifChannel();
-  try {
-    await apiRequest(`${API_URL}/users/notify-settings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: telegramId, notify_channel: ch })
-    }, 12000);
-    // Выбрал push, а подписки нет — спрашиваем разрешение сразу, не отдельным шагом
-    if ((ch === 'push' || ch === 'both') && !hasPushSubscription){
-      if (typeof enablePushNotifications === 'function') enablePushNotifications();
-      else showToast('Осталось разрешить уведомления в настройках приложения');
+  let error='';
+  try{
+    // A profile may have a subscription on a different device. Register this
+    // browser on the tap, before asking the server to change bot delivery.
+    if(ch!=='bot' && !await enablePushNotifications(null,message=>{error=message})){
+      error=(error||'Не удалось включить уведомления.')+' Способ доставки не изменился.';
+      return;
     }
-  } catch(e){
-    notifyChannel = prev;          // не сохранилось — откатываем вид
+    if(owner!==telegramId)return;
+    await saveNotifySetting(owner,'notify_channel',ch);
+    if(owner===telegramId)notifyChannel=ch;
+  }catch(e){
+    error='Не удалось подтвердить смену способа доставки. Попробуй ещё раз.';
+  }finally{
+    notifyChannelPending=false;
     renderNotifChannel();
-    notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.');
-  } finally { notifyChannelPending=false; renderNotifChannel(); }
+    if(error && owner===telegramId){
+      const hint=document.getElementById('notif-channel-hint');
+      hint.textContent=error;
+      if(!appBackLayer() && hint.parentElement.contains(document.activeElement))revealNotificationBottom(hint);
+    }
+  }
 }
 
 async function toggleNotifyCards(){
   if(notifyCardsPending)return;
+  const owner=telegramId, next=!notifyCards;
+  let failed=false;
   notifyCardsPending=true;
-  notificationSaveMessage('');
-  const prev = notifyCards;
-  notifyCards = !notifyCards;
-  loadNotifications();
-  try {
-    await apiRequest(`${API_URL}/users/notify-settings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: telegramId, notify_cards: notifyCards })
-    }, 12000);
-  } catch(e){
-    notifyCards = prev;
-    loadNotifications();
-    notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.');
-  } finally { notifyCardsPending=false; loadNotifications(); }
+  renderNotificationLists();
+  try{
+    await saveNotifySetting(owner,'notify_cards',next);
+    if(owner===telegramId)notifyCards=next;
+  }catch(e){
+    failed=true;
+  }finally{
+    notifyCardsPending=false;
+    if(owner===telegramId){
+      renderNotificationLists();
+      if(failed)notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.','Подарочные карточки');
+    }
+  }
 }
 
 async function toggleNotif(key) {
@@ -23672,8 +23693,9 @@ async function toggleNotif(key) {
   if (!cfg || !listMembership || notificationPending.has(key)) return;
   const isOn = listMembership[key] === 'True';
   if (!(isOn ? cfg.off_trigger : cfg.on_trigger)) return;
+  const owner=actionIdentQuery();
+  let failed=false;
   notificationPending.add(key);
-  notificationSaveMessage('');
   loadNotifications();
   try {
     await saveNotificationPreference(cfg,!isOn);
@@ -23681,10 +23703,13 @@ async function toggleNotif(key) {
     if (key === 'l2100153' && !isOn) onbDone('live');
     tourAdvanceOn('notif_toggled');
   } catch(e) {
-    notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.');
+    failed=true;
   } finally {
     notificationPending.delete(key);
-    loadNotifications();
+    if(owner===actionIdentQuery()){
+      loadNotifications();
+      if(failed)notificationSaveMessage('Не удалось сохранить настройку. Попробуй ещё раз.',cfg.name);
+    }
   }
 }
 
@@ -29161,17 +29186,40 @@ const SUPPORT_DM_LINK = 'https://t.me/kuznetsov_denis';
    «бот не ответил» и «сеть не дошла». Кнопка «Повторить» тут же: чаще всего
    помогает, потому что раунд-трип разовый и падает от таймаута */
 function roundTripErrorHtml(reason){
-  const why = reason ? '<div class="reward-hint" style="margin-top:6px">' + escapeHtml(reason) + '</div>' : '';
-  return `<div class="empty">Не получилось загрузить настройки.` + why
-    + `<div style="margin-top:10px"><button class="quiz-answer" onclick="retryNotifications()">Повторить</button></div>`
-    + `<div class="payment-help-link" style="margin-top:8px" onclick="openUrl('${botLinkForPlatform()}')">Настроить в боте</div>`
-    + `</div>`;
+  return `<div class="notif-load-error">
+    <div role="status">Не удалось загрузить список уведомлений. ${escapeHtml(reason||'')}</div>
+    <button type="button" class="lec-link-btn" onclick="retryNotifications()">Повторить</button>
+    <button type="button" class="portal-section-link" onclick="openUrl(botLinkForPlatform())">Открыть бота</button>
+  </div>`;
+}
+function revealNotificationBottom(el){
+  if(!el.closest('#view-schedule.active'))return;
+  const tabs=document.getElementById('tabbar')?.getBoundingClientRect();
+  const bottom=tabs?.height?Math.min(innerHeight,tabs.top):innerHeight;
+  const edge=el.matches('.notif-save-status:last-child')?el.parentElement:el;
+  const delta=edge.getBoundingClientRect().bottom+14-bottom;
+  const anchor=el.classList.contains('notif-save-status')?el.previousElementSibling:el;
+  const room=anchor.getBoundingClientRect().top-
+    parseFloat(getComputedStyle(document.getElementById('notif-section')).scrollMarginTop||'0');
+  if(delta>0 && room>0)window.scrollBy({top:Math.min(delta,room),behavior:'instant'});
 }
 async function retryNotifications(){
-  listMembership = null; lastListError = '';
-  const el = document.getElementById('notif-list');
-  if (el) el.innerHTML = '<div class="loading">Загрузка...</div>';
-  await loadNotifications();
+  const el=document.getElementById('notif-list');
+  const button=el.querySelector('.notif-load-error .lec-link-btn');
+  if(!button || button.getAttribute('aria-disabled')==='true')return;
+  button.setAttribute('aria-disabled','true');
+  button.textContent='Загружаю…';
+  const owner=actionIdentQuery(),guard=scheduleScrollGuard();
+  try{
+    await fetchListMembership();
+    if(owner!==actionIdentQuery())return;
+    const restore=guard.current() && button.isConnected && el.closest('.view.active');
+    renderNotificationLists();
+    if(restore){
+      el.querySelector('.notif-load-error button,[role=switch]')?.focus({preventScroll:true});
+      revealNotificationBottom(el);
+    }
+  }finally{guard.stop();}
 }
 let channelJoined = false;
 let chatJoined = false;
@@ -31586,13 +31634,14 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 let pushEnablePending=false;
-async function enablePushNotifications(button){
+async function enablePushNotifications(button,onFailure){
+  const report=typeof onFailure==='function'?onFailure:message=>showToast(message);
   if(isInTelegramApp()){
     openPushTelegramNotice(button?installSettingsReturn(button):null);
     return;
   }
   if(!('serviceWorker' in navigator)||!window.PushManager||!window.Notification){
-    showToast('Этот браузер не поддерживает push-уведомления');
+    report('Этот браузер не поддерживает push-уведомления');
     return;
   }
   if(pushEnablePending)return;
@@ -31606,12 +31655,12 @@ async function enablePushNotifications(button){
     const permission=await Notification.requestPermission();
     if(!current())return;
     if(permission!=='granted'){
-      showToast('Уведомления не разрешены — включить можно в настройках браузера');
+      report('Уведомления не разрешены. Включи их в настройках браузера.');
       return;
     }
     const keys=await apiRequest(API_URL+'/push/vapid-public-key',{},10000);
     if(!current())return;
-    if(!keys?.public_key){showToast('Пуши временно недоступны — попробуй позже');return;}
+    if(!keys?.public_key){report('Пуши временно недоступны — попробуй позже');return;}
     const key=urlBase64ToUint8Array(keys.public_key);
     if(key.length!==65||key[0]!==4)throw Error('invalid_push_key');
     let timer,registration;
@@ -31649,10 +31698,11 @@ async function enablePushNotifications(button){
     checkLevelUp();
     renderLevelCard();
     renderStepsPopup();
-    showToast('Уведомления включены!');
+    if(!onFailure)showToast('Уведомления включены!');
     try{if(typeof nbLoad==='function')nbLoad();}catch(e){}
+    return true;
   }catch(e){
-    if(current())showToast('Не получилось включить — попробуй ещё раз');
+    if(current())report('Не получилось включить — попробуй ещё раз');
   }finally{
     pushEnablePending=false;
     if(button)button.disabled=false;
