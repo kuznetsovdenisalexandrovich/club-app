@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v986 -->
+<!-- FILE_VERSION: index-v987 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v986';
+window.CLUB_BUILD_ID = 'app-v987';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -18259,6 +18259,7 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
         </label>
       </div>
       <p id="app-theme-hint">По теме устройства</p>
+      <div id="member-designs" hidden aria-live="polite"></div>
     </section>
     <!-- ⚠️ ТРИ ГРУППЫ ВМЕСТО ПЛОСКОГО СПИСКА ИЗ ВОСЬМИ ОДИНАКОВЫХ КНОПОК.
          Разные по смыслу вещи (вид приложения, уведомления, спасательные доступы)
@@ -21105,7 +21106,7 @@ function applyThemeIcon(theme){
 function appSyncChrome(){
   const tg=window.Telegram?.WebApp;if(!tg)return;
   const dark=document.documentElement.dataset.theme==='dark';
-  const color=dark?'#222320':'#eee8df';
+  const color=document.documentElement.dataset.design==='layers'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222b21':'#e9dfc9'):(dark?'#222320':'#eee8df');
   try{tg.setHeaderColor(color);tg.setBackgroundColor(color);tg.setBottomBarColor?.(color);}catch(e){}
 }
 function syncThemeSettings(){
@@ -23950,6 +23951,7 @@ async function loadProfileData() {
   const requestedProfileId=String(telegramId);
   window.ClubAccessDiagnostics?.record('profile','request',{observed_id:telegramId});
   try {
+    const designRevision = typeof AppDesigns==="undefined"?0:AppDesigns.revision();
     const layoutRevision = window.homeApplyServerPrefs?.revision || 0;
     const u = await requestProfileBootstrap(`${API_URL}/users/me?telegram_id=${telegramId}&bootstrap=1`);
     if(String(telegramId)!==requestedProfileId)return;
@@ -23963,6 +23965,7 @@ async function loadProfileData() {
     // Access is server evidence, independent of optional profile rendering.
     isPaused=!!u.found&&!!u.paused;
     isMember=!!u.found&&!!u.is_member&&!isPaused;
+    try{AppDesigns.profile(u,designRevision)}catch(ignore){}
     window.ClubAccessDiagnostics?.record('profile',!u.found?'not_found':isPaused?'paused':isMember?'member':'nonmember',{observed_id:telegramId,found:u.found,member:!!u.is_member,paused:!!u.paused});
     pausedUntil=u.paused_until||'';
     markProfileReady();
@@ -26131,7 +26134,91 @@ function homeAddBlock(key){
   if(!availableHomeBlocks().length)document.querySelector('.home-editbar button')?.focus({preventScroll:true});
 }
 
+/* Account rights come only from the server. Brightness stays device-local. */
+const AppDesigns=(()=>{
+ const root=document.documentElement;
+ const box=()=>document.getElementById('member-designs');
+ const id=()=>String(telegramId||'');
+ let serial=0, owner='', busy=false, timer, info=null;
+ function designApply(data){
+   clearTimeout(timer);
+   const expires=data?.until?Date.parse(data.until+'Z'):0;
+   const permanent=data?.items?.some(i=>i.key===data.active&&(i.paid||i.gift||i.earned));
+   if(data?.active==='layers'&&data.owner===id()&&isMember){
+     root.dataset.design='layers';
+     if(expires&&!permanent)timer=setTimeout(()=>{if(data.owner===id()){if(expires<=Date.now())delete root.dataset.design;designSend('sync')}},Math.min(2147480000,Math.max(2000,expires-Date.now()+500)));
+   }else delete root.dataset.design;
+   appSyncChrome();
+ }
+ function designProfile(u,rev){
+   if(owner!==id()||!isMember){owner=id();serial++;info=null;busy=false;box().hidden=true}
+   else if(busy||rev!==serial)return;
+   designApply(isMember?u.appearance:null);
+   if(isMember&&u.appearance?.pending)designSend('sync');
+ }
+ function designDraw(msg='',confirm=false){
+   const el=box();el.replaceChildren();el.hidden=!isMember||!id();
+   if(el.hidden)return;
+   const designAdd=(tag,label)=>{const a=document.createElement(tag);a.textContent=label;el.append(a);return a};
+   function designButton(label,fn,kind=''){
+     const b=designAdd('button',label);b.type='button';b.disabled=busy;b.onclick=fn;
+     if(kind)b.className=kind;
+     return b
+   }
+   const item=info?.items?.find(i=>i.key==='layers');
+   const fmt=n=>n.toLocaleString('ru-RU');
+   if(!item){designAdd('p',msg||'Загружаем стили…');if(!busy)designButton('Обновить',()=>designSend('sync'));return}
+   const active=info.active==='layers';
+   designAdd('strong','Слои').className='design-sample';
+   if(confirm){
+     designAdd('p','За «Слои» спишется '+fmt(item.price)+' баллов. Останется '+fmt(info.points-item.price)+'. Оформление сохранится за тобой.');
+     const submit=designButton('Списать '+fmt(item.price)+' баллов',()=>designSend('buy','layers',item.price),'design-main');
+     submit.disabled=true;setTimeout(()=>{if(submit.isConnected&&!busy)submit.disabled=false},450);
+     designButton('Отмена',()=>designDraw());
+     return;
+   }
+   if(msg){designAdd('p',msg);if(!busy)designButton('Обновить',()=>designSend('sync'));return}
+   if(item.available){
+     const why=item.paid?'Куплено за баллы':item.earned?'Награда за уровень':item.gift?'Подарок клуба':'Доступно по подписке';
+     designAdd('p',(active?'Выбрано. ':'')+why);
+     designButton(active?'Вернуть стандартный стиль':'Применить «Слои»',()=>designSend('choose',active?'default':'layers'),'design-main');
+   }else{
+     designAdd('p','На счету '+fmt(info.points)+' баллов.'+(item.level?' Бесплатно с '+item.level+'-го уровня.':''));
+     if(info.points>=item.price)designButton('Купить за '+fmt(item.price)+' баллов',()=>{designDraw('',true);el.querySelector('button:last-child').focus()},'design-main');
+     else designAdd('p','Цена '+fmt(item.price)+' баллов. Не хватает '+fmt(item.price-info.points)+'.');
+     designButton('Входит в премиум',null,'design-link').setAttribute('data-vp-info','');
+   }
+ }
+ async function designSend(action,key='default',price){
+   if(!isMember||!id()||busy)return;
+   const who=owner=id(), seq=++serial;
+   busy=true;
+   designDraw(action==='sync'?'Обновляем…':'Сохраняем…');
+   try{
+     const result=await apiRequest(API_URL+'/app-designs/me',{method:'POST',headers:{...sessionHeaders(),'Content-Type':'application/json'},body:JSON.stringify({telegram_id:Number(who),action,key,price})});
+     if(seq!==serial||who!==id()||!isMember)return;
+     if(result.owner!==who||!Array.isArray(result.items))throw Error();
+     info=result;busy=false;serial++;designApply(info);designDraw();
+     if(action==='buy'){
+       points=info.points;
+       try{updateMenuPointsBadge();renderLevelCard()}catch(ignore){}
+     }
+   }catch(e){
+     if(seq!==serial||who!==id())return;
+     busy=false;
+     if(action==='sync'&&root.dataset.design&&info?.until&&Date.parse(info.until+'Z')<=Date.now())designApply(null);
+     designDraw(e.status===409?e.message:action==='buy'?'Покупку не удалось подтвердить. Обнови данные перед повтором.':'Не удалось обновить оформление. Попробуй ещё раз.');
+   }finally{if(seq===serial)busy=false}
+ }
+ function designOpen(){
+   if(!isMember||!id()){box().hidden=true;return}
+   if(!busy){info=null;designSend('sync')}
+ }
+ return {open:designOpen,profile:designProfile,revision:()=>serial};
+})();
+
 function openAppSettingsPopup(){
+  AppDesigns.open();
   syncTelegramFullscreen();
   syncThemeSettings();
   document.getElementById('app-settings-overlay').classList.add('open');
@@ -60999,6 +61086,54 @@ html[data-app-layer] #restore-access-button,html[data-games-category] #restore-a
 @media(prefers-reduced-motion:reduce){#restore-access-button{transition:none}}
 </style>
 
+<style id="design-styles">
+#app-settings-popup{--design-link:#9c4017;--design-edge:#d36124}
+[data-theme=dark] #app-settings-popup{--design-link:#ffb477;--design-edge:#ffa265}
+#member-designs:not([hidden]){display:grid;gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#member-designs p{margin:0;color:var(--text);font:400 13px/1.45 var(--font-body,system-ui)}
+#member-designs button{border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh-sm);background:var(--card-bg);color:var(--text);font:600 14px/1.4 var(--font-body,system-ui);min-height:44px;padding:11px 14px;cursor:pointer}
+#member-designs .design-main{border-color:var(--design-edge);box-shadow:var(--sh-sm),0 0 7px #df782223}
+#member-designs .design-link{border:0;background:none;box-shadow:none;color:var(--design-link);text-decoration:underline;text-underline-offset:3px}
+#member-designs button:focus-visible,#app-settings-popup .theme-option input:focus-visible+.theme-option-face{outline:2px solid var(--design-link);outline-offset:3px}
+#member-designs .design-sample{display:flex;align-items:center;gap:14px;font:650 16px/1.3 var(--font-body,system-ui)}
+.design-sample:before{content:'';flex:none;width:36px;height:34px;border-radius:10px;background:repeating-linear-gradient(90deg,#ffffff22 0 1px,#0002 1px 3px),#3b5136;box-shadow:7px 0 #ecab51,11px 0 #9c4a24,1px 3px 6px #0003;margin-right:11px}
+#app-settings-popup .theme-options{gap:12px}
+#app-settings-popup .theme-option input:checked+.theme-option-face{border-color:var(--design-edge);box-shadow:0 0 6px #df782240;background:transparent}
+#app-settings-popup .theme-option input:checked+.theme-option-face .theme-check{border-color:var(--design-edge)}
+#app-settings-popup .theme-mini em{background:var(--design-edge)}
+@media(max-width:365px){#app-settings-popup .theme-option-caption{flex-wrap:wrap;font-size:11px;gap:5px}}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)){--bg:#e9dfc9;--bg-b:#dcd0b8;--bg-c:#f7efdc;--bg2:#f4ecd8;--card:#f4ecd8;--card-bg:#f4ecd8;--card2:#e8ddc6;--input-bg:#e9dfc9;--stat-bg:#e3d6bc;--border:#fff9;--line:#63513738;--text:#293528;--text-dim:#585641;--text-faint:#655f48;--warm:#993d13;--warm-deep:#8d3611;--lav:#90421e;--lav-deep:#883814;--lav-dim:#ac57171c;--sh-sm:inset 1px 1px 1px #fff9,inset -1px -1px 1px #24140030,0 2px 3px #31250b24,-2px 5px 10px #31250b18;--sh-r:var(--sh-sm);--shadow:var(--sh-sm);--panel:#3a5036;--amber:#a54713;--rail:#e4a449;--rim:#ffffff32}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active))[data-theme=dark]{--bg:#222b21;--bg-b:#192118;--bg-c:#323e2e;--bg2:#354230;--card:#354230;--card-bg:#354230;--card2:#414e3c;--input-bg:#263123;--stat-bg:#2b3527;--border:#ffffff25;--line:#f4e3bf35;--text:#fff1d2;--text-dim:#dfd3b6;--text-faint:#d1c5a6;--warm:#ffba69;--warm-deep:#ffd297;--lav:#ffc17e;--lav-deep:#ffbd75;--lav-dim:#ffad5022;--amber:#ffc175;--sh-sm:inset 1px 1px 1px #ffffff25,inset -1px -1px 1px #0004,0 3px 4px #0005,-2px 5px 10px #0003;--sh-r:var(--sh-sm);--shadow:var(--sh-sm)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) body{color:var(--text);background:linear-gradient(145deg,var(--bg-c),var(--bg) 50%,var(--bg-b)) fixed}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) body:before,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) body:after,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) .blob{opacity:0}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) body #app-settings-popup,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) body #app-settings-popup :is(.appearance-card,.sm-block),html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.card,.lec-card,.tile,.stream-tile,.mp-profile-menu,.library-topics),html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) body #tabbar,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) body :is(.sched-popup,.center-modal,.mp-sheet,.fp-sheet){background:var(--card-bg);color:var(--text);border-color:var(--border);box-shadow:var(--sh-sm)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.section-label,.tile-label,.lec-title,.stream-tile-title),html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .sm-block>.lec-link-btn{color:var(--text)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.portal-section-link,.payment-help-link),html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active{color:var(--warm);text-decoration-color:currentColor;text-shadow:none}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item:not(.active){color:var(--text-dim)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #view-portal .continue-panel{background:linear-gradient(110deg,#41583b,#253325);color:#fff3dc;--text:#fff3dc;--text-dim:#f5d6a5}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card{background:transparent;color:inherit}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card :is(.continue-title,.continue-label){color:#fff3dc}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-progress-bar,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) .theme-switch-thumb{background:var(--rail);color:#33240f}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-dark{background:#283525}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-dark b{background:#465740}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-auto{background:linear-gradient(110deg,#ede1c5 50%,#283525 50%)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-auto b{background:linear-gradient(110deg,#fff1da 50%,#465740 50%)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-card,#refresh-btn,#theme-switch),html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #bonus-bar,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) .mp-own .mp-head button,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) .theme-option-face{background:var(--card-bg);border-color:var(--border);box-shadow:var(--sh-sm);color:var(--text)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .mark{animation:none;background:linear-gradient(145deg,#506443,#293724);color:#fff0d4;box-shadow:inset -4px 0 #e4a449,var(--sh-sm)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #reward-level-badge,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #theme-switch .theme-switch-thumb,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .level-bar-fill{background:linear-gradient(130deg,#ffce76,#e09b39);box-shadow:var(--sh-sm);color:#30220d}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-card-frac,.brand-sub){color:var(--text-dim)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card::after{background:linear-gradient(145deg,#ffca71,#df9b32);color:#30220d;border-color:#ffc875;box-shadow:0 3px 8px #0004;text-shadow:none}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #view-portal .continue-panel{background:repeating-linear-gradient(90deg,transparent 0 2px,#ffffff19 2px 3px,#0003 3px 4px) right/75px 100% no-repeat,linear-gradient(110deg,#41583b,#253325)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #ai-helper-btn,html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .ai-btn{background:linear-gradient(110deg,#975021,#843711);color:#fff7e7;box-shadow:var(--sh-sm)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) :is(.mp-own,.mp-sheet,.mp-profile-menu){--mp-panel:var(--bg2);--mp-control:var(--card-bg);--mp-border:var(--line);--mp-ink:var(--text);--mp-muted:var(--text-dim);--mp-accent:var(--warm)}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-icon{filter:none}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-underline{box-shadow:none;background:currentColor}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini i{background:#887445}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .cal-day:not(.today):not(.active){color:var(--text-dim)}
+#app-settings-popup .theme-option-face{height:100%;box-sizing:border-box}
+@media(max-width:365px){#app-settings-popup .theme-option-caption{flex-direction:column;align-items:flex-start;gap:10px}}
+html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) .scroll-fade{background:linear-gradient(to bottom,transparent,var(--bg) 78%)}
+</style>
 </body>
 
 </html>
