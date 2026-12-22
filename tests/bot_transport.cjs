@@ -27,3 +27,17 @@ test('ready acknowledgement survives the observed 2.6 second health response',as
  assert.equal((await t.request(canonical,{method:'POST',body})).status,200);
  assert.deepEqual(calls,[{u:primary+'/content/app-rescue',body}]);
 });
+
+test('rescue without Promise.any or finally still writes exactly once on the healthy route',async()=>{
+ const code=fs.readFileSync(require('path').join(__dirname,'../bot-transport.js'),'utf8');
+ const ctx={module:{exports:{}},URL,AbortController,setTimeout,clearTimeout};
+ vm.runInNewContext('Promise.any=undefined;Promise.prototype.finally=undefined;'+code,ctx);
+ const posts=[];
+ const transport=ctx.module.exports.createClubBotTransport(async (url,opts)=>{
+  if(url===primary+'/health')throw Error('offline');
+  if(url===reserve+'/')return ready();
+  posts.push([url,opts.method]);return Response.json({ok:true});
+ });
+ await transport.request(canonical,{method:'POST',body:'{}'});
+ assert.deepEqual(posts,[[reserve+'/content/app-rescue','POST']]);
+});

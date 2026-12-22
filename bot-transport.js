@@ -24,7 +24,15 @@ function createClubBotTransport(fetcher,config={}){
  }
  async function choose(){
   if(selected!==null&&Date.now()-verifiedAt<1000)return selected;
-  if(!pending)pending=Promise.any([probe(0),probe(1)]).then(i=>{selected=i;verifiedAt=Date.now();return i;}).finally(()=>{pending=null;});
+  if(!pending){
+   // Older WebViews still need the rescue transport when the app cannot parse.
+   const probes=[probe(0),probe(1)];
+   const first=Promise.any?Promise.any(probes):new Promise((resolve,reject)=>{
+    let left=probes.length;
+    probes.forEach(p=>p.then(resolve,error=>{if(!--left)reject(error);}));
+   });
+   pending=first.then(i=>{pending=null;selected=i;verifiedAt=Date.now();return i;},e=>{pending=null;throw e;});
+  }
   return pending;
  }
  async function request(input,options={}){
@@ -41,7 +49,7 @@ function createClubBotTransport(fetcher,config={}){
   const i=await choose();
   if(signal&&signal.aborted)throw new DOMException('Aborted','AbortError');
   try{
-   const r=await fetcher(bases[i]+path,{...options,redirect:'error'});
+   const r=await fetcher(bases[i]+path,Object.assign({},options,{redirect:'error'}));
    if(r.status>=500){selected=null;verifiedAt=0;}
    return r;
   }catch(e){selected=null;verifiedAt=0;throw e;}

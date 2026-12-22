@@ -229,3 +229,12 @@ test('the startup watchdog ignores an injected extension without hiding a real f
   await s.deadline();assert(s.calls.some(c=>c.event==='failed'));
  }
 });
+
+test('the bootstrap, theme and embedded SDK do not require optional chaining or optional catch binding',()=>{
+ const theme=html.match(/<script id="club-theme-controller">([\s\S]*?)<\/script>/)[1];
+ const boom=html.match(/<script data-club-bundle="boomstream-sdk.js">([\s\S]*?)<\/script>/)[1];
+ for(const src of [first,theme,boom]){
+  assert.doesNotMatch(src,/\?\.|\?\?|catch\s*\{/);
+ }
+ assert(!first.includes('...options')&&!first.includes('...ticket'));
+});

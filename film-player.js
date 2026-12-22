@@ -170,7 +170,7 @@
       if(!v||this.resumePending||v.seeking||v.readyState<2)return false;
       const advancing=v.currentTime>this.position+.02;this.position=v.currentTime;
       if(!advancing||v.paused)return false;
-      this.resumeStarved=false;this.lostRoutes=null;
+      this.resumeRoute=null;this.resumeStarved=false;this.lostRoutes=null;
       this.nativeBurstAt=null;this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
       if(!this.diagFrame||this.diagWaiting){this.diagnostic(this.diagWaiting?'recovered':'frame');this.diagWaiting=false;this.diagFrame=true;}
       this.progress();this.emit('time');return true;
@@ -237,13 +237,34 @@
           }
           this.lateWatchdog(due);
           this.failure('progress_timeout');
+          // A real 360p stream stalled on segment timeouts. If its mirror
+          // delivered no metadata, try that previously playing route ONCE.
+          // An old diagnostic sample from another position cannot qualify.
+          if(this.engine==='hls'&&this.quality==='360'&&this.sources.length===2&&!this.seekLoading){
+            const retry=this.resumeRoute;
+            this.resumeRoute=null;
+            if(retry&&this.resumePending&&this.video.readyState===0&&
+               this.failedSources.has(retry.index)&&this.sources[retry.index]===retry.source&&
+               Date.now()-retry.at<=12000&&Math.abs(retry.position-this.position)<1){
+              this.failedSources.delete(retry.index);
+              this.switchSource(false);return;
+            }
+            if(this.diagFrame&&!this.failedSources.size&&this.position>=1&&
+               this.fragmentTimeoutAt!=null&&Date.now()-this.fragmentTimeoutAt<=12000){
+              this.resumeRoute={index:this.index,source:this.sources[this.index],at:Date.now(),position:this.position};
+            }
+          }
           // Windows and Android WebViews may claim native HLS but never deliver metadata.
           // Reuse the already scheduled mirror attempt and the warmed decoder.
           const v=this.video;
-          if(this.options.nativeStartupRecovery&&this.engine==='native'&&!this.started&&!this.forceHls&&
+          // A saved position may already have initiated a native seek,
+          // without a single decoded frame. A manual seek keeps its own policy.
+          const savedResume=this.position>=1&&/Android/i.test(root.navigator?.userAgent||'')&&
+            (this.resumePending||v.seeking)&&v.readyState<2&&!this.hasBuffer();
+          const coldStart=!this.resumePending&&!this.position&&!v.seeking&&v.readyState===0;
+          if((this.options.nativeStartupRecovery&&coldStart||savedResume)&&this.engine==='native'&&!this.started&&!this.forceHls&&
              this.index===0&&this.sources.length>1&&this.sources[0].type==='hls'&&this.sources[1].type==='hls'&&
-             this.quality==='auto'&&!this.resumePending&&!this.seekLoading&&!this.position&&
-             !v.paused&&!v.seeking&&v.readyState===0&&v.networkState===2&&root.Hls?.isSupported()){
+             this.quality==='auto'&&!this.seekLoading&&!v.paused&&v.networkState===2&&root.Hls?.isSupported()){
             this.forceHls=true;
             this.diagnostic('milestone',{reason:'native_to_hls'});
           }
@@ -319,7 +340,7 @@
       return true;
     }
     switchSource(manual,same=false,reconnecting=false){
-      if(manual){this.cancelReconnect?.();this.lostRoutes=null;}
+      if(manual){this.resumeRoute=null;this.cancelReconnect?.();this.lostRoutes=null;}
       if(this.destroyed||this.refreshing)return;
       if(this.options.refreshSources&&Date.now()>=this.sourcesExpireAt&&Date.now()-this.lastRefresh>60000){this.refreshSources();return;}
       clearTimeout(this.timer);this.timer=null;
@@ -361,7 +382,7 @@
       this.exhausted=false;this.wrapper.className='native-film'+(this.wrapper.className.includes('club-video-expanded')?' club-video-expanded':'');
       this.sourceWaitStarted=null;this.seekLoading=false;this.restoreSeekTarget=null;this.lastUserSeekTarget=null;
       if(!same)this.index=next;
-      this.engine='unknown';this.diagFrame=false;this.hlsReports={};this.diagnostic('source',{reason:automaticLow?'automatic_low':manual&&!reconnecting?'manual':same?'quality':'automatic'});
+      this.engine='unknown';this.diagFrame=false;this.hlsReports={};this.fragmentTimeoutAt=null;this.diagnostic('source',{reason:automaticLow?'automatic_low':manual&&!reconnecting?'manual':same?'quality':'automatic'});
       const generation=++this.generation;
       // Subsecond startup timestamps are not a useful resume point. Seeking to
       // them on every replacement can strand native HLS before its first frame.
@@ -416,7 +437,7 @@
         // stalled segment. Source restoration keeps its existing bounded budget.
         const restoring=this.restoreSeekTarget!=null&&Math.abs(v.currentTime-this.restoreSeekTarget)<.1;
         if(!restoring&&(this.lastUserSeekTarget==null||Math.abs(v.currentTime-this.lastUserSeekTarget)>.1)){
-          this.resumeStarved=false;this.lostRoutes=null;
+          this.resumeRoute=null;this.fragmentTimeoutAt=null;this.resumeStarved=false;this.lostRoutes=null;
           this.lastUserSeekTarget=v.currentTime;this.sourceWaitStarted=null;this.seekLoading=true;
         }
         this.restoreSeekTarget=null;this.emit('pause');this.clearTimers();this.arm();
@@ -465,6 +486,7 @@
           manifestLoadingTimeOut:8000,levelLoadingTimeOut:8000,fragLoadingTimeOut:10000});
         hls.on(root.Hls.Events.ERROR,(_,data)=>{if(active()){
           const reason=String(data.details||'hls_error');
+          if(reason==='fragLoadTimeOut')this.fragmentTimeoutAt=Date.now();
           // Never send loader URLs, response bodies, exception messages or signed tokens.
           if((this.hlsReports[reason]||0)<3||data.fatal){this.hlsReports[reason]=(this.hlsReports[reason]||0)+1;this.diagnostic('hls_error',{reason:/^[a-zA-Z_]{1,60}$/.test(reason)?reason:'hls_error',http:Math.max(0,Math.min(599,Number(data.response&&data.response.code)||0)),fatal:!!data.fatal,media_server:root.clubMediaStorage?root.clubMediaStorage(data.frag?.url||data.context?.url||''):'unknown',request_kind:data.frag?'segment':/manifest/i.test(reason)?'manifest':/level/i.test(reason)?'playlist':'unknown'});}
           if(data.fatal){this.diagWaiting=true;this.switchSource(false);}

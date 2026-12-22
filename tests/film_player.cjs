@@ -315,3 +315,52 @@ const startupFlag=filmPage.match(/nativeStartupRecovery:([^,]+),/)[1];
 for(const [ua,expected] of [['Android 14',true],['Windows NT 10.0',true],['iPhone',false],['Macintosh',false]]){
  assert.equal(vm.runInNewContext(startupFlag,{navigator:{userAgent:ua},windowsStartupRecovery:ua.includes('Windows NT')}),expected);
 }
+
+// Replay an Android cold resume and a stalled low-rendition mirror independently.
+setImmediate(async()=>{
+ const native=Element.prototype.canPlayType, ua=ctx.navigator;
+ const sources=['primary','reserve'].map(h=>({type:'hls',url:'https://'+h+'.test/master',lowUrl:'https://'+h+'.test/360'}));
+ const create=()=>new ctx.ClubFilmPlayer(new Element('div'),{sources,position:1168,text:k=>k,onEvent:()=>{}});
+ try{
+  ctx.navigator={userAgent:'Android Telegram'};
+  Element.prototype.canPlayType=()=> 'probably';
+  for(const mode of ['cold','metadata','scrub','paused','ios']){
+   ctx.navigator.userAgent=mode==='ios'?'iPhone':'Android Telegram';
+   const p=create(),v=p.video;
+   Object.assign(v,{duration:1890,networkState:2,readyState:0});p.play();
+   if(mode==='metadata'||mode==='scrub'){
+    v.readyState=1;v.fire('loadedmetadata');v.seeking=true;v.fire('seeking');
+    if(mode==='scrub'){v.currentTime=1177;v.fire('seeking');}
+   }
+   if(mode==='paused')p.action('pause');
+   advance(8000);
+   if(mode==='metadata'||mode==='cold'){
+    assert.equal(p.index,1);assert.equal(p.engine,'hls');assert.equal(p.hls.config.startPosition,1168);
+   }else assert(!p.forceHls,mode);
+   p.destroy();
+  }
+  Element.prototype.canPlayType=native;
+  for(const outcome of ['ok','no-timeout','stale','manual','metadata','no-frame','recovered']){
+   const p=create();p.setQuality('360');p.play();
+   const v=p.video;v.duration=1890;v.fire('loadedmetadata');v.readyState=2;v.fire('playing');
+   if(outcome!=='no-frame'){v.currentTime=1168.2;v.fire('timeupdate');}
+   if(outcome!=='no-timeout')p.hls.listeners.error(null,{details:'fragLoadTimeOut'});
+   advance(8000);assert.equal(p.index,1);v.readyState=outcome==='metadata'?1:0;
+   if(outcome==='manual')p.switchSource(true,true);
+   advance(outcome==='stale'?14000:8000);
+   if(outcome==='ok'||outcome==='recovered'){
+    assert.equal(p.index,0);assert.equal(p.hls.url,sources[0].lowUrl);
+    assert.equal(p.hls.config.startPosition,1168.2);assert(!p.exhausted);
+    if(outcome==='ok'){
+     advance(8000);assert(p.exhausted,'only one extra load for a recent fragment timeout');
+    }else{
+     v.readyState=4;v.fire('loadedmetadata');v.currentTime=1169;v.fire('timeupdate');
+     assert(p.diagFrame&&!p.failedSources.size&&p.retry.hidden);
+    }
+   }else if(outcome==='manual'){assert(!p.resumeRoute);}
+   else assert(p.exhausted,outcome);
+   p.destroy();
+  }
+  console.log('OK native saved seek, bounded 360p retry, interruption and stale timeout guards');
+ }finally{Element.prototype.canPlayType=native;ctx.navigator=ua;}
+});

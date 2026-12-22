@@ -142,7 +142,7 @@
   if(info&&!rememberResource(info,info.type==='video'&&event.target.clubStoryPlayback===true,stage))return;
   if(!parent)return;
   var value=rejection?event.reason:event.error,name=value&&value.name;
-  emit({attempt:parent,kind:'javascript',event:resource?'resource':rejection?'rejection':'error',error:/^(TypeError|ReferenceError|SyntaxError|RangeError|AbortError|Error)$/.test(name||'')?name:'unknown',line:event.lineno,column:event.colno,...(info?{resource:info}:{}),...(name==='AbortError'&&w.ClubAbortDiagnostics?{trace:w.ClubAbortDiagnostics.snapshot(value)}:{})});
+  emit(Object.assign({attempt:parent,kind:'javascript',event:resource?'resource':rejection?'rejection':'error',error:/^(TypeError|ReferenceError|SyntaxError|RangeError|AbortError|Error)$/.test(name||'')?name:'unknown',line:event.lineno,column:event.colno},info?{resource:info}:{},name==='AbortError'&&w.ClubAbortDiagnostics?{trace:w.ClubAbortDiagnostics.snapshot(value)}:{}));
  }
  w.addEventListener('error',function(e){error(e,false);},true);
  w.addEventListener('unhandledrejection',function(e){error(e,true);});
