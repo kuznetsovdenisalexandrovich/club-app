@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1004 -->
+<!-- FILE_VERSION: index-v1005 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1004';
+window.CLUB_BUILD_ID = 'app-v1005';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -5032,7 +5032,7 @@ html[data-tg-native-back] #view-reviews .review-heading .icon-btn{display:none!i
 #push-telegram-notice .access-btn{font:inherit;font-weight:650;font-size:14px;min-height:48px;color:var(--text);border:1px solid var(--warm)}
 :is(#home-screen-popup,#push-telegram-notice) .payment-help-link{
   align-self:center;min-height:44px;display:block;background:none;border:0;padding:8px;
-  font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;color:var(--text-dim)}
+  font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;color:var(--club-link-ink);text-decoration-color:currentColor}
 :is(#home-screen-popup,#push-telegram-notice) :is(button,.copy-link-row):focus-visible{outline:2px solid var(--warm);outline-offset:3px}
 
 /* ── Баллы в профиле ── */
@@ -18330,8 +18330,8 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
 @media(prefers-reduced-motion:reduce){.theme-option-face{transition:none}}
 </style>
 
-<div class="sched-popup-overlay" id="app-settings-overlay" onclick="if(event.target===this) closeAppSettingsPopup()">
-  <div class="sched-popup" id="app-settings-popup" role="dialog" aria-modal="true" aria-labelledby="app-settings-title">
+<div class="sched-popup-overlay" id="app-settings-overlay" data-compact-dialog onclick="if(event.target===this) closeAppSettingsPopup()">
+  <div class="sched-popup" id="app-settings-popup" tabindex="-1" onkeydown="scheduleDayKeys(event,closeAppSettingsPopup)" role="dialog" aria-modal="true" aria-labelledby="app-settings-title">
     <div class="sched-popup-handle"></div>
     <div class="sched-popup-header">
       <div class="sched-popup-title" id="app-settings-title">Настройки приложения</div>
@@ -21968,7 +21968,7 @@ function syncCompactFocus(layer){
   }
   if(!next || previous===next || next.contains(document.activeElement))return;
   next._compactReturn=document.activeElement;
-  const panel=next.querySelector('.center-modal,#sched-popup,#giftpoints-popup,#home-add-popup,.iv-ed-box');
+  const panel=next.querySelector('.center-modal,#sched-popup,#giftpoints-popup,#home-add-popup,#app-settings-popup,.iv-ed-box');
   panel.scrollTop=0;
   panel.focus({preventScroll:true});
 }
@@ -22004,7 +22004,7 @@ function appSyncNavigation(){
 window.addEventListener('DOMContentLoaded',()=>{
   // Mobile browsers can retarget a backdrop tap to the nearby focusable
   // dialog. Only correct taps on the panel itself, never a child control.
-  for(const panel of document.querySelectorAll('[data-compact-dialog] > .center-modal[tabindex],#giftpoints-popup,#home-add-popup,#iv-ed > .iv-ed-box')){
+  for(const panel of document.querySelectorAll('[data-compact-dialog] > .center-modal[tabindex],#giftpoints-popup,#home-add-popup,#app-settings-popup,#iv-ed > .iv-ed-box')){
     const overlay=panel.parentElement;
     let edgeTap=false;
     panel.addEventListener('pointerdown',e=>{
@@ -26354,7 +26354,7 @@ window.addEventListener('pagehide',()=>{
 function startHomeEdit(fromSettings){
   if (homeEditing) return;
   if (fromSettings){
-    homeSettingsReturn = {scroll:scrollY, sheet:document.querySelector('.app-settings-content').scrollTop};
+    homeSettingsReturn = {scroll:scrollY, owner:telegramId, restore:settingsPosition(document.querySelector('[data-text="home.set1"]'))};
     closeAppSettingsPopup();
     switchView('portal');
   }
@@ -26391,12 +26391,11 @@ function stopHomeEdit(back){
   /* v445: свайпы НЕ ВКЛЮЧАЕМ обратно — они выключены на всё приложение при
      старте (tgSetupWhenReady). Включение здесь ломало это для всех экранов
      после первой настройки главной — см. ggChrome */
-  if (!back || !origin) window.scrollTo({top:0,behavior:'instant'});
-  if (back && origin){
+  if (!back || !origin || origin.owner!==telegramId) window.scrollTo({top:0,behavior:'instant'});
+  else {
     switchView('profile');
     window.scrollTo({top:origin.scroll, behavior:'instant'});
-    openAppSettingsPopup();
-    document.querySelector('.app-settings-content').scrollTop = origin.sheet;
+    origin.restore();
   }
   appSyncNavigation();
   if (telegramId) homeFlush();
@@ -26661,6 +26660,10 @@ const AppDesigns=(()=>{
  function designButton(cls,label){return make('button',cls,label)}
  function designDraw(msg=''){
    const settings=box();
+   const sheet=settings.closest('.app-settings-content');
+   const anchor=sheet?.querySelector('.sm-group-title');
+   const offset=anchor&&sheet.scrollTop>0&&sheet.closest('.open')&&!settings.contains(document.activeElement)
+     ?anchor.getBoundingClientRect().top:null;
    settings.hidden=false;
    for(const host of document.querySelectorAll('#member-designs,.design-store')){
      if(host!==settings&&!host.closest('.open,.view.active'))continue;
@@ -26694,6 +26697,7 @@ const AppDesigns=(()=>{
        list.append(row);
      }
    }
+   if(offset!==null)sheet.scrollTop+=anchor.getBoundingClientRect().top-offset;
  }
  function closePreview(){
    if(!preview)return;
@@ -26883,8 +26887,9 @@ const AppDesigns=(()=>{
  return {levelLabels,open:designOpen,profile:designProfile,revision:()=>serial,back:designBack,refreshed,credited:n=>!!preview?.form&&n>preview.beforeBalance};
 })();
 
-function openAppSettingsPopup(){
-  AppDesigns.open();
+function openAppSettingsPopup(resume=false){
+  // Returning from a child should not discard an already loaded catalogue.
+  if(!resume || document.getElementById('member-designs').hidden)AppDesigns.open();
   syncTelegramFullscreen();
   syncThemeSettings();
   document.getElementById('app-settings-overlay').classList.add('open');
@@ -26894,7 +26899,10 @@ function openAppSettingsPopup(){
   renderAccessRows();
 }
 function closeAppSettingsPopup(){
-  document.getElementById('app-settings-overlay').classList.remove('open');
+  const overlay=document.getElementById('app-settings-overlay');
+  if(!overlay.classList.contains('open'))return;
+  overlay.classList.remove('open');
+  document.querySelector('#view-profile.active [data-text="mp.settings"]')?.focus({preventScroll:true});
 }
 
 /* ── "Контент классный, но..." — соблазнение перед отменой ────────────────────
@@ -32475,16 +32483,30 @@ function startTourFromSteps(){
    со ссылкой (тот же, что и у шага "Добавить на экран"). "Пропустить" — короткое
    объяснение тем же тостом, что и у копирования ссылки, и шаг засчитывается. */
 
+// The design catalogue above the controls may finish loading while a child is open.
+function settingsPosition(button){
+  const sheet=document.querySelector('.app-settings-content');
+  // Layout offsets stay stable while the dialog scales in.
+  const layoutTop=()=>{
+    let y=0;
+    for(let n=button;n&&n!==sheet&&n.id!=='app-settings-popup';n=n.offsetParent)y+=n.offsetTop;
+    return y;
+  };
+  const top=layoutTop(), scroll=sheet.scrollTop, member=isMember;
+  return ()=>{
+    openAppSettingsPopup(member===isMember);
+    sheet.scrollTop=scroll+layoutTop()-top;
+    button.focus({preventScroll:true});
+  };
+}
 // Only restore a parent that opened this dialog for the current participant.
 function installSettingsReturn(button){
-  const scroll=document.querySelector('.app-settings-content').scrollTop;
+  const restore=settingsPosition(button);
   const owner=telegramId,view=document.querySelector('.view.active');
   closeAppSettingsPopup();
   return ()=>{
     if(owner!==telegramId||!view?.classList.contains('active')||appBackLayer())return;
-    openAppSettingsPopup();
-    document.querySelector('.app-settings-content').scrollTop=scroll;
-    button.focus({preventScroll:true});
+    restore();
   };
 }
 let pushNoticeReturn=null;

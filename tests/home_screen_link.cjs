@@ -53,3 +53,24 @@ test('a link arriving after an account switch is discarded',async()=>{
   assert.deepEqual(x.copied,[]);
   assert.equal(x.calls(),2);
 });
+
+test('settings resume anchors the initiating button and respects account, view and upper layer',()=>{
+  const sheet={scrollTop:127},view={classList:{contains:()=>true}},events=[];
+  const button={offsetTop:352,offsetParent:sheet,focus:opts=>events.push(opts.preventScroll)};
+  const c={telegramId:6,isMember:true,appBackLayer:()=>null,
+    document:{querySelector:q=>q==='.app-settings-content'?sheet:view},
+    openAppSettingsPopup:resume=>events.push(resume),closeAppSettingsPopup:()=>{}};
+  vm.runInNewContext(html.slice(html.indexOf('function settingsPosition('),html.indexOf('let pushNoticeReturn=')),c);
+  const resume=c.installSettingsReturn(button);
+  button.offsetTop+=302;
+  sheet.scrollTop=0;
+  resume();
+  assert.equal(sheet.scrollTop,429);
+  assert.deepEqual(events,[true,true]);
+  c.telegramId=7;resume();c.telegramId=6;
+  c.appBackLayer=()=>({});resume();c.appBackLayer=()=>null;
+  view.classList.contains=()=>false;resume();
+  assert.equal(events.length,2);
+  view.classList.contains=()=>true;c.isMember=false;resume();
+  assert.deepEqual(events,[true,true,false,true]);
+});
