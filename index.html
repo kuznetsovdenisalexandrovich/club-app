@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1009 -->
+<!-- FILE_VERSION: index-v1010 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1009';
+window.CLUB_BUILD_ID = 'app-v1010';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -43385,6 +43385,7 @@ function resumeReloadedFilm(){
 setTimeout(resumeReloadedFilm,0);
 
 function filmNativeDispose(){
+  if(typeof filmTrace!=="undefined")filmTrace.stop();
   filmLegacyRecovery=null;
   if(filmLegacyDiagnostic){filmLegacyDiagnostic({event:'closed'});filmLegacyDiagnostic=null;}
   ++filmNativeGeneration;
@@ -43632,7 +43633,42 @@ window.addEventListener('message', function(ev){
   filmHandlePlayback(d, false);
 });
 
+// Only confirmed continuous playback. Seeking changes the anchor, never fills the gap.
+const filmTrace=(()=>{
+  let playing=false, prev=null, duration=0, spans=[], sent=0;
+  const flush=()=>{
+    if(!spans.length)return;
+    const ranges=spans.splice(0);sent=Date.now();
+    try{
+      const vk_query=isInsideVk()?vkLaunchQuery():'';
+      if(!telegramId&&!vk_query)return;
+      fetch(API_URL+'/events',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({event:'film_intervals',tg_init:ivIdent().tg_init,vk_query,
+          telegram_id:telegramId||0,value:duration,ref:ranges.map(pair=>pair.join('-')).join(',')})}).catch(()=>{});
+    }catch(_){}
+  }
+  const stop=()=>{flush();playing=false;prev=null}
+  function sample(d){
+    if(d.method==='play'){playing=true;prev=null;sent=Date.now();return}
+    if(d.method==='pause'||d.method==='stop'){stop();return}
+    if(!playing||d.method!=='time'||!Number.isFinite(d.time)||!Number.isFinite(d.duration)||d.time<0||d.duration<1||d.duration>14400)return;
+    const now=Date.now(),len=Math.round(d.duration),pos=Math.min(len,d.time);
+    if(duration!==len){flush();prev=null;duration=len}
+    const last=prev;prev={pos,now};
+    if(!last||pos<=last.pos||now-last.now>4000||pos-last.pos>(now-last.now)*.0025+.35)return;
+    const a=Math.floor(last.pos),b=Math.floor(pos);
+    if(b<=a)return;
+    const tail=spans[spans.length-1];
+    if(tail&&tail[1]===a)tail[1]=b;else spans.push([a,b]);
+    if(spans.length>=8||now-sent>=15000)flush();
+  }
+  window.addEventListener('pagehide',flush);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+  return {sample,stop};
+})();
+
 function filmHandlePlayback(d, native){
+  if(funnelPlayerReady&&!filmDone&&typeof filmTrace!=="undefined")filmTrace.sample(d);
   if (!funnelPlayerReady || filmDone) return;
 
   /* ⚠️⚠️ АВТОЗАПУСК ЧЕРЕЗ `play` УБРАН — ОН И ОТНИМАЛ ЗВУК (14.08.2026).
