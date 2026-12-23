@@ -85,3 +85,45 @@ test('public error report does not wait behind a stalled authentication',async()
  const result=await Promise.race([s.c.fetch('https://primary.test/client-error',{method:'POST'}).then(r=>r.status),wait(40).then(()=> 'hung')]);
  s.release();await auth;assert.equal(result,200);
 });
+
+function signedBootstrap(fetch){
+ const c={URL,Headers,Response,DOMException,AbortController,setTimeout,clearTimeout,Date,JSON,Promise,
+  API_PROD:'https://primary.test',API_STANDBY:'https://reserve.test',API_URL:'https://primary.test',
+  telegramId:77,location:{href:'https://app.test/'},localStorage:{getItem:()=>null,setItem(){}},
+  sessionHeaders:()=>({}),launchIdentity:()=>({}),tgLaunchData:()=>'signed-fixture',fetch};
+ c.window=c;vm.createContext(c);
+ vm.runInContext(slice("let clubPass = '', clubPassId = '';",'/* ══ v464 · ПЕРЕХОД')+slice('function clubPrepareBootstrapRead(','function showAccessRestricted(){'),c);
+ return c;
+}
+const bootPath='/users/me?telegram_id=77&bootstrap=1';
+test('cold Telegram bootstrap preserves the lost pass trace before any unsigned profile read',async()=>{
+ const failure=Object.assign(new TypeError('network'),{rfTrace:[{node:'selectel',phase:'network'},{node:'timeweb',phase:'readiness_timeout'}]});
+ const calls=[];
+ const c=signedBootstrap(async url=>{calls.push(url);throw failure});
+ const eager=c.clubPassEnsure();
+ await assert.rejects(c.clubPrepareBootstrapRead(bootPath),e=>e===failure);
+ await eager;
+ assert.deepEqual(calls,['https://primary.test/auth/pass']);
+});
+test('explicit pass refusal stays final and carries the original HTTP status',async()=>{
+ for(const status of [401,403,425]){
+  const c=signedBootstrap(async()=>Response.json({},{status}));
+  await assert.rejects(c.clubPrepareBootstrapRead(bootPath),e=>e.status===status&&!e.rfTrace);
+ }
+});
+test('cancellation or account change never attaches a pass from another owner',async()=>{
+ let release;
+ const c=signedBootstrap(()=>new Promise(resolve=>release=resolve));
+ const boot=c.clubPrepareBootstrapRead(bootPath);
+ c.telegramId=78;
+ release(Response.json({passes:{77:'77.2000000000.fixture'}}));
+ await assert.rejects(boot,e=>e.name==='AbortError');
+});
+test('session-based web bootstrap and public reads keep existing alternatives',async()=>{
+ const c=signedBootstrap(async()=>{throw new TypeError('network')});
+ c.tgLaunchData=()=>'';
+ await c.clubPrepareBootstrapRead(bootPath);
+ c.tgLaunchData=()=>'signed-fixture';c.sessionHeaders=()=>({'X-Session-Token':'fixture'});
+ await c.clubPrepareBootstrapRead(bootPath);
+ await c.clubPrepareBootstrapRead('/schedule');
+});

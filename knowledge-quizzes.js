@@ -37,7 +37,7 @@ function kqCurrent(epoch){return epoch===kqViewEpoch&&!kqPanel().hidden&&documen
 const KQ_LOCK='<svg width="18" height="20" viewBox="0 0 20 22" fill="none" aria-hidden="true"><rect x="3" y="9" width="14" height="11" rx="3" stroke="currentColor"/><path d="M6 9V6a4 4 0 0 1 8 0v3" stroke="currentColor"/></svg>';
 function kqSetScreen(screen){kqScreen=screen;document.documentElement.dataset.kqScreen=screen;kqHeaderSync()}
 function kqPanel(){return document.getElementById('kq-panel')}
-function kqHome(){kqLeave();if(typeof ggLeave==='function')ggLeave();gameProgressSync();document.documentElement.removeAttribute('data-kq-playing');document.documentElement.removeAttribute('data-games-category');document.querySelector('.kq-categories').hidden=false;document.getElementById('gg-list').style.display='none';kqPanel().hidden=true;syncTgBackButton('games');ggToTop()}
+function kqHome(){kqLeave();gameCategoryCovers();if(typeof ggLeave==='function')ggLeave();gameProgressSync();document.documentElement.removeAttribute('data-kq-playing');document.documentElement.removeAttribute('data-games-category');document.querySelector('.kq-categories').hidden=false;document.getElementById('gg-list').style.display='none';kqPanel().hidden=true;syncTgBackButton('games');ggToTop()}
 function kqCategory(kind){kqLeave();if(typeof ggLeave==='function')ggLeave();if(kind==='god'){openQuiz();return}document.documentElement.setAttribute('data-games-category',kind);document.querySelector('.kq-categories').hidden=true;document.getElementById('gg-list').style.display=kind==='ai'?'':'none';kqPanel().hidden=kind!=='quizzes';syncTgBackButton('games');ggToTop(kqViewEpoch);if(kind==='quizzes')kqOpen()}
 
 async function kqAPI(path,body){
@@ -347,8 +347,54 @@ async function openGameCategory(kind){await waitProfile(8000);switchView('games'
 const GAME_COVER_DEFAULTS={ai:'game-covers/ai.jpg',god:window.clubGodCover||'game-covers/gods.jpg',quizzes:'game-covers/quizzes.jpg'};
 function gameCoverFallback(img){if(img.dataset.fallbackDone){img.style.visibility='hidden';return}img.dataset.fallbackDone='1';img.src=GAME_COVER_DEFAULTS[img.dataset.gameCover]||GAME_COVER_DEFAULTS.ai}
 function gameCoverMarkup(url,kind,cls){const src=/^https:\/\//.test(url||'')?url:GAME_COVER_DEFAULTS[kind];return '<img class="'+cls+'" src="'+escapeHtml(src)+'" data-game-cover="'+kind+'" onerror="gameCoverFallback(this)" alt="" loading="lazy" width="960" height="640">'}
-async function gameCategoryCovers(){try{const images=await kqAPI('/gallery');document.querySelectorAll('.kq-categories [data-game-cover]').forEach(img=>{const url=images[img.dataset.gameCover];img.onerror=()=>gameCoverFallback(img);if(/^https:\/\//.test(url||''))img.src=url})}catch(e){}}
-window.addEventListener('DOMContentLoaded',gameCategoryCovers);
+// Category images belong to the games screen. A slow gallery must not
+// block local covers, or start a request on every unrelated app launch.
+let categoryGalleryStarted=false;
+async function gameCategoryCovers(){
+ if(categoryGalleryStarted)return;
+ const cards=Array.from(document.querySelectorAll('.kq-categories [data-game-cover]'));
+ if(!cards.length)return;
+ categoryGalleryStarted=true;
+ for(const img of cards){
+  const local=GAME_COVER_DEFAULTS[img.dataset.gameCover];
+  if(!local||img.hasAttribute('src'))continue;
+  // Keep the label and tap area usable even after a terminal image error.
+  const mark=document.createElement('span');
+  mark.className='game-category-cover game-cover-missing';
+  mark.setAttribute('aria-hidden','true');
+  mark.innerHTML='<i class="tab-sign" data-i="2"></i>';
+  img.addEventListener('error',()=>{
+   if(img.naturalWidth||!img.complete)return;
+   img.style.display='none';
+   img.after(mark);
+  });
+  img.addEventListener('load',()=>{mark.remove();img.style.removeProperty('display')});
+  // Stage a local image off-DOM. Install the original on success or try
+  // once outside a bad cache entry. A final error reaches normal reporting.
+  const probe=new Image();
+  probe.onload=probe.onerror=()=>{
+   probe.onload=probe.onerror=null;
+   if(img.hasAttribute('src'))return;
+   img.src=probe.naturalWidth?local:local+'?retry=1';
+  };
+  probe.src=local;
+ }
+ try{
+  const images=await kqAPI('/gallery');
+  for(const img of cards){
+   const url=images?.[img.dataset.gameCover];
+   if(!/^https:\/\//.test(url||'')||img.src===url)continue;
+   const preview=new Image();
+   preview.onload=()=>{
+    if(!preview.naturalWidth)return;
+    const fallback=img.getAttribute('src')||GAME_COVER_DEFAULTS[img.dataset.gameCover];
+    img.onerror=()=>{img.onerror=null;img.src=fallback};
+    img.src=url;
+   };
+   preview.src=url;
+  }
+ }catch(ignore){}
+}
 
 /* Completion and correctness are separate. No synthetic results or demo games. */
 let kqStreamKey=null;
