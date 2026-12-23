@@ -39,24 +39,42 @@
       this.retry=this.button(options.text('film.help'),'native-film-retry',()=>{this.panel.hidden=!this.panel.hidden;});
       this.retry.hidden=true;
       this.panel=document.createElement('div');this.panel.className='native-film-help-panel';this.panel.hidden=true;
-      this.other=this.button(options.text('film.other_server'),'native-film-option',()=>{this.panel.hidden=true;this.wantsPlay=true;this.switchSource(true);});
-      this.low=this.button(options.text('film.low'),'native-film-option',()=>this.setQuality('360'));
-      this.auto=this.button(options.text('film.auto'),'native-film-option',()=>this.setQuality('auto'));
-      this.panel.append(this.other,this.low,this.auto);this.help.append(this.retry,this.panel);
-      if(options.onAlternative){
-        this.alternative=this.button('Попробовать другой плеер','native-film-retry',()=>options.onAlternative());
-        this.alternative.hidden=true;this.help.append(this.alternative);
+      if(options.simpleRecovery){
+        // Keep source, rendition and engine selection automatic for the public film.
+        this.retry.onclick=()=>{
+          if(this.destroyed)return;
+          if(!this.exhausted){
+            if(this.wantsPlay&&options.onAlternative)options.onAlternative();
+            return;
+          }
+          this.retry.hidden=true;
+          if(this.botFallback)this.botFallback.hidden=true;
+          this.play();
+        };
+        this.help.append(this.retry);
+      }else{
+        this.other=this.button(options.text('film.other_server'),'native-film-option',()=>{this.panel.hidden=true;this.wantsPlay=true;this.switchSource(true);});
+        this.low=this.button(options.text('film.low'),'native-film-option',()=>this.setQuality('360'));
+        this.auto=this.button(options.text('film.auto'),'native-film-option',()=>this.setQuality('auto'));
+        this.panel.append(this.other,this.low,this.auto);this.help.append(this.retry,this.panel);
+        if(options.onAlternative){
+          this.alternative=this.button('Попробовать другой плеер','native-film-retry',()=>options.onAlternative());
+          this.alternative.hidden=true;this.help.append(this.alternative);
+        }
       }
       if(options.onBotFallback){
         this.botFallback=this.button(options.text('film.bot_watch'),'native-film-option native-film-bot',async()=>{
           if(this.botFallback.disabled)return;
           this.cancelReconnect?.();
+          const generation=this.generation;
+          const current=()=>!this.destroyed&&(!options.simpleRecovery||generation===this.generation);
           let label=options.text('film.bot_watch');
           this.botFallback.disabled=true;this.botFallback.textContent='Готовим видео в боте…';
-          try{const result=await options.onBotFallback();if(!this.destroyed){this.statusText(result.message||'');if(result.url&&result.status!=='start_bot')label=options.text('mp.bot_chat');}}
-          catch(e){if(!this.destroyed)this.statusText(e.message||options.text('film.bot_failed'));}
-          finally{if(!this.destroyed){this.botFallback.textContent=label;this.botFallback.disabled=false;}}
+          try{const result=await options.onBotFallback();if(current()){this.statusText(result.message||'');if(result.url&&result.status!=='start_bot')label=options.text('mp.bot_chat');}}
+          catch(e){if(current())this.statusText(options.simpleRecovery?'Не удалось открыть бота. Попробуй ещё раз.':e.message||options.text('film.bot_failed'));}
+          finally{if(!this.destroyed){this.botFallback.textContent=current()?label:options.text('film.bot_watch');this.botFallback.disabled=false;}}
         });
+        if(options.simpleRecovery)this.botFallback.className+=' lec-link-btn access-btn';
         this.botFallback.hidden=true;this.wrapper.append(this.botFallback);
       }
       this.wrapper.append(this.notice,this.start);slot.replaceChildren(this.wrapper,this.help);
@@ -162,7 +180,7 @@
     status(key){this.notice.textContent=key?this.options.text(key):'';}
     clearTimers(){clearTimeout(this.timer);clearTimeout(this.helpTimer);this.timer=null;this.helpTimer=null;}
     progress(){
-      this.clearTimers();this.retry.hidden=true;this.panel.hidden=true;if(this.alternative)this.alternative.hidden=true;if(this.botFallback)this.botFallback.hidden=true;
+      this.clearTimers();this.stallReported=false;this.retry.hidden=true;this.panel.hidden=true;if(this.alternative)this.alternative.hidden=true;if(this.botFallback)this.botFallback.hidden=true;
       if(this.wantsPlay)this.arm();
     }
     sampleProgress(){
@@ -178,14 +196,23 @@
     arm(){
       if(!this.wantsPlay||this.destroyed||this.exhausted||document.hidden)return;
       // Preserve these deadlines through source changes: continuous waiting counts.
-      if(!this.helpTimer&&this.retry.hidden){
+      if(!this.helpTimer&&this.retry.hidden&&!this.stallReported){
         const helpDue=Date.now()+(this.options.helpMs||10000);
         const helpTimer=setTimeout(()=>{
           if(this.helpTimer!==helpTimer)return;
           this.helpTimer=null;
           if(!this.wantsPlay||this.destroyed||this.exhausted||document.hidden||this.sampleProgress())return;
           this.lateWatchdog(helpDue);
-          this.retry.hidden=false;if(this.alternative)this.alternative.hidden=false;this.fault('film_stall');
+          if(this.options.simpleRecovery){
+            this.stallReported=true;
+            if(this.options.onAlternative){
+              this.retry.className='native-film-retry';
+              this.retry.textContent=this.options.text('film.try_again');
+              this.retry.hidden=false;
+            }
+          }
+          else{this.retry.hidden=false;if(this.alternative)this.alternative.hidden=false;}
+          this.fault('film_stall');
         },this.options.helpMs||10000);
         this.helpTimer=helpTimer;
       }
@@ -298,7 +325,7 @@
       if(this.refreshing||this.destroyed)return;
       this.refreshing=true;this.lastRefresh=Date.now();this.clearTimers();this.diagWaiting=true;
       if(!this.resumePending&&this.video&&this.video.currentTime>0)this.position=this.video.currentTime;
-      this.diagnostic('refresh',{reason:'links_expired'});this.status('film.switching');
+      this.diagnostic('refresh',{reason:'links_expired'});this.status(this.options.simpleRecovery?'film.buffering':'film.switching');
       try{
         const manifest=await this.options.refreshSources();
         if(this.destroyed)return;
@@ -374,10 +401,29 @@
       }
       if(!same&&this.failedSources.size>=this.sources.length){
         if(this.alternative)this.alternative.hidden=false;
-        if(this.wantsPlay)this.fault('film_unavailable');
+        const requested=this.wantsPlay;
+        if(requested)this.fault('film_unavailable');
         this.exhausted=true;this.wantsPlay=false;this.clearTimers();
         ++this.generation;if(this.video)this.video.pause();
-        this.wrapper.className='native-film native-film-failed'+(this.wrapper.className.includes('club-video-expanded')?' club-video-expanded':'');this.status('film.unavailable');if(this.botFallback)this.botFallback.hidden=false;this.retry.hidden=false;this.panel.hidden=false;this.start.hidden=true;return;
+        if(this.options.simpleRecovery&&!requested){
+          // An idle metadata failure is not a failed viewing. The next tap retries in place.
+          this.retry.hidden=true;this.stallReported=false;
+          this.status('');this.start.hidden=false;this.start.disabled=false;
+          this.start.textContent=this.options.text(this.started?'film.resume':'film.start');
+          return;
+        }
+        this.wrapper.className='native-film native-film-failed'+(this.wrapper.className.includes('club-video-expanded')?' club-video-expanded':'');
+        if(this.options.simpleRecovery){
+          this.retry.textContent=this.botFallback?'Попробовать здесь ещё раз':this.options.text('film.try_again');
+          this.retry.className=this.botFallback?'native-film-retry':'lec-link-btn access-btn film-retry-main';
+        }
+        this.status(this.options.simpleRecovery?'film.load_failed':'film.unavailable');
+        if(this.botFallback)this.botFallback.hidden=false;
+        this.retry.hidden=false;this.panel.hidden=!!this.options.simpleRecovery;this.start.hidden=true;return;
+      }
+      if(this.options.simpleRecovery&&this.exhausted){
+        this.stallReported=false;this.retry.hidden=true;
+        if(this.botFallback)this.botFallback.hidden=true;
       }
       this.exhausted=false;this.wrapper.className='native-film'+(this.wrapper.className.includes('club-video-expanded')?' club-video-expanded':'');
       this.sourceWaitStarted=null;this.seekLoading=false;this.restoreSeekTarget=null;this.lastUserSeekTarget=null;
@@ -494,7 +540,7 @@
         hls.on(root.Hls.Events.MANIFEST_PARSED,()=>{if(active()&&this.wantsPlay)this.play();});
         hls.loadSource(url);hls.attachMedia(v);
       }else{this.engine='native';v.src=url;v.load();}
-      this.status(this.wantsPlay?'film.switching':'');
+      this.status(this.wantsPlay?(this.options.simpleRecovery?'film.buffering':'film.switching'):'');
       if(this.wantsPlay)this.play();else this.showStart();
       this.arm();
     }

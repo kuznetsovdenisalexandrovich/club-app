@@ -364,3 +364,39 @@ setImmediate(async()=>{
   console.log('OK native saved seek, bounded 360p retry, interruption and stale timeout guards');
  }finally{Element.prototype.canPlayType=native;ctx.navigator=ua;}
 });
+
+// The public film manages its own failover. No technical panel for the viewer.
+require('node:test').test('Film retry preserves position, ignores late bot replies and keeps the backup player available',async()=>{
+ const code=fs.readFileSync(repo+'/film-player.js','utf8');
+ assert(html.includes(code.trim()));
+ let sent=0,reply,alternative=0;
+ const faults=[];
+ const scheduled=new Map();
+ const sandbox={document:new Element('document'),Hls,
+  setTimeout(fn,ms){scheduled.set(fn,ms);return fn},clearTimeout(fn){scheduled.delete(fn)}};
+ sandbox.document.createElement=tag=>new Element(tag);
+ vm.runInNewContext(code,sandbox);
+ const simple=new sandbox.ClubFilmPlayer(new Element('div'),{
+  simpleRecovery:true,position:23,text:k=>k,onEvent:()=>{},onFault:f=>faults.push(f),
+  sources:['a','b'].map(h=>({url:'https://'+h+'.test/master',lowUrl:'https://'+h+'.test/360',type:'hls'})),
+  onAlternative:()=>alternative++,onBotFallback:()=>{sent++;return new Promise(r=>reply=r)}
+ });
+ const fail=()=>simple.video.fire('error');
+ fail();fail();
+ assert(simple.exhausted&&!simple.start.hidden&&simple.retry.hidden&&simple.botFallback.hidden);
+ assert.deepEqual(faults,[]);assert.deepEqual(simple.help.children,[simple.retry]);
+ simple.start.onclick();assert(simple.wantsPlay&&!simple.exhausted);
+ simple.video.fire('loadedmetadata');assert.equal(simple.video.currentTime,23);
+ assert.equal(scheduled.get(simple.helpTimer),10000);simple.helpTimer();assert(!simple.retry.hidden);assert.equal(simple.retry.textContent,'film.try_again');
+ simple.retry.onclick();assert.equal(alternative,1);
+ for(let i=0;i<5&&!simple.exhausted;i++)fail();
+ assert.equal(simple.quality,'360');assert(simple.exhausted&&simple.panel.hidden);
+ assert.equal(simple.notice.textContent,'film.load_failed');assert(!simple.botFallback.hidden);
+ assert.equal(sent,0);
+ const wait=simple.botFallback.onclick();await simple.botFallback.onclick();assert.equal(sent,1);
+ simple.retry.onclick();simple.video.fire('loadedmetadata');simple.video.fire('playing');
+ assert.equal(simple.video.currentTime,23);assert(simple.wantsPlay&&!simple.exhausted);
+ reply({message:'Old response',status:'queued'});await wait;
+ assert.equal(simple.notice.textContent,'');assert(simple.botFallback.hidden&&simple.retry.hidden);
+ simple.destroy();
+});
