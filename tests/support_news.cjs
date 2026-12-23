@@ -140,3 +140,32 @@ test('a direct digest visit before shelf data is scoped to the current account a
  vm.runInContext("applyHomeMarks({home_seen:['digest:dec']})",c);
  assert.equal(c.dgIsNew(),false);
 });
+
+test('Help from a reply keeps paged support open only for the same viewer and Back',()=>{
+  for(const mode of ['back','destination','new viewer']){
+    const events=[];
+    const support={inert:false,classList:{contains:()=>true}};
+    const link={closest:s=>s==='#support-popup-overlay.open'?support:null,focus:()=>events.push('link')};
+    let open=false;
+    const overlay={classList:{add(){open=true},remove(){open=false},contains:()=>open}};
+    const ctx={
+      telegramId:7,supportHistoryOwner:'7',hdOpenSecs:new Set(),hdHistory:[],hdVisit:0,
+      document:{
+        activeElement:link,
+        getElementById:id=>id==='hd-overlay'?overlay:{replaceChildren(){},focus(){}},
+        querySelector:s=>s==='#ai-popup-overlay.open'?null:{setAttribute(){}},querySelectorAll:()=>[]
+      },
+      closeClubVideoFullscreen(){},helpDocsLoad(){},helpDocsSetSideOpen(){},helpDocsSyncThemeIcon(){},
+      helpDocsPauseVideos(){},helpDocsToggleSide(){},howtoBack:()=>false,
+      closeSupportPopup:navigate=>events.push(navigate?'navigate':'close')
+    };
+    vm.runInNewContext(slice('let hdOrigin = null;', 'function helpDocsNavigate(')+
+      slice('function openHelpDocs(', 'function helpDocsSyncThemeIcon('),ctx);
+    ctx.openHelpDocs();
+    assert.ok(open && support.inert);
+    if(mode==='new viewer')ctx.telegramId=8;
+    ctx.closeHelpDocs(mode!=='destination');
+    assert.ok(!open && !support.inert);
+    assert.deepEqual(events,[mode==='back'?'link':'navigate']);
+  }
+});
