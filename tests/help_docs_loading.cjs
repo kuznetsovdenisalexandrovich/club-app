@@ -14,7 +14,34 @@ test('help uses one top inset and Telegram Back dismisses the drawer first',()=>
  const back=vm.runInNewContext(action,{
    document:{getElementById:id=>id==='hd-side'?{classList:{contains:()=>open}}:null},
    helpDocsToggleSide:value=>{open=value;events.push('menu')},
-   closeHelpDocs:()=>events.push('help')
+   helpDocsBack:()=>events.push('help')
  });
  back();back();assert.deepEqual(events,['menu','help']);
+});
+
+test('related article → original article → mobile search → caller',()=>{
+  const input={value:'клуб'}, side={scrollTop:230,contains:el=>el===hit}, overlay={scrollTop:100};
+  for (const el of [side,overlay]) el.scrollTo=({top,behavior})=>{assert.equal(behavior,'instant');el.scrollTop=top};
+  let focus=null,open=true,closed=false;
+  const hit={focus:()=>focus='hit'}, next={focus:()=>focus='next'};
+  const context={
+    document:{
+      getElementById:id=>({'hd-side':side,'hd-overlay':overlay,'hd-search-input':input})[id],
+      querySelectorAll:sel=>sel.includes('side-link')?[hit]:[next]
+    },
+    window:{innerWidth:390},hit,next,
+    helpDocsSetSideOpen:v=>open=v,closeHelpDocs:()=>closed=true,
+    helpDocsRenderHub:()=>{},hdOpenSecs:new Set(['start']),hdCurrentSection:null,hdCurrentArticle:null,
+    helpDocsGo(sec,art){context.hdCurrentSection=sec;context.hdCurrentArticle=art;open=false;overlay.scrollTop=0}
+  };
+  vm.createContext(context);
+  const run=code=>vm.runInContext(code,context);
+  run(source.slice(source.indexOf('const hdHistory ='),source.indexOf('function helpDocsShowPage')));
+  run("helpDocsNavigate(hit,'start','one')");
+  overlay.scrollTop=780;side.scrollTop=0;input.value='новый запрос';
+  run("helpDocsNavigate(next,'start','two');helpDocsBack()");
+  assert.deepEqual([context.hdCurrentArticle,overlay.scrollTop,input.value,focus,open],['one',780,'новый запрос','next',false]);
+  run('helpDocsBack()');
+  assert.deepEqual([input.value,overlay.scrollTop,side.scrollTop,focus,open,closed],['клуб',100,230,'hit',true,false]);
+  run('helpDocsBack()');assert.ok(closed);
 });

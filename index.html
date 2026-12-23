@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1005 -->
+<!-- FILE_VERSION: index-v1006 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1005';
+window.CLUB_BUILD_ID = 'app-v1006';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13737,7 +13737,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
     <div class="icon-sq burger" id="hd-burger" role="button" tabindex="0" aria-label="Открыть меню" aria-expanded="false" onclick="helpDocsToggleSide()">
       <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </div>
-    <button type="button" class="icon-sq" aria-label="Закрыть справку" onclick="closeHelpDocs()">
+    <button type="button" class="icon-sq hd-back" aria-label="Закрыть справку" onclick="helpDocsBack()">
       <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
     <div class="top-logo">Ты <span>Боженька</span> Продаж</div>
@@ -13753,7 +13753,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
 
   <div class="layout">
     <nav class="side" id="hd-side"></nav>
-    <main class="main" id="hd-main"></main>
+    <main class="main" id="hd-main" tabindex="-1"></main>
   </div>
 </div>
 
@@ -14803,9 +14803,15 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
 #hd-overlay .hd-retry{min-height:44px;padding:12px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);cursor:pointer}
 #hd-overlay .hd-retry:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #hd-overlay .article{overflow-wrap:anywhere}
-#hd-overlay .hd-inner-link{color:var(--accent-strong);cursor:pointer;
-  border-bottom:1px solid rgba(115,92,244,.32)}
-[data-theme="dark"] #hd-overlay .hd-inner-link{border-bottom-color:rgba(154,137,255,.34)}
+#hd-overlay:has(#hd-side:empty) #hd-burger,#hd-overlay #hd-side:empty{display:none}
+#hd-overlay #hd-side:empty + .main{grid-column:1/-1}
+html[data-tg-native-back] #hd-overlay .hd-back{display:none}
+#hd-overlay .article .hd-inner-link,#hd-overlay .main .crumb span{
+  cursor:pointer;color:var(--club-link-ink);text-decoration:underline;
+  text-decoration-color:currentColor;text-underline-offset:3px}
+#hd-overlay .main:focus{outline:none}
+#hd-overlay [tabindex="0"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:880px){#hd-overlay .side:not(.open){visibility:hidden}}
 #hd-overlay{
   color-scheme:light;
 
@@ -15146,17 +15152,12 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
   margin:0 0 10px 10px;
   color:var(--text-faint);
   font-size:11px;
-}#hd-overlay .crumb span{
-  cursor:pointer;
-}#hd-overlay .crumb span:hover{
-  color:var(--accent-strong);
 }/* ── Статья ───────────────────────────────────────────────── */
 
 #hd-overlay .article{
   position:relative;
   overflow:hidden;
 
-  min-height:360px;
   padding:clamp(28px,4.8vw,58px);
 
   background:var(--surface);
@@ -21906,7 +21907,7 @@ function appBackLayer(){
     'gg-m-rules':()=>ggClose('gg-m-rules'),'gg-m-level':()=>ggClose('gg-m-level'),'gg-m-member':()=>ggClose('gg-m-member'),
     'story-viewer':()=>storyClose(),'iv-main':()=>ivClose(),'iv-stand':()=>ivCloseStand(),'iv-ed':()=>ivEdClose(false),
     'later-overlay':()=>closeLaterTimer(),'tz-sheet':()=>closeTzSheet(),
-    'hd-overlay':()=>document.getElementById('hd-side')?.classList.contains('open') ? helpDocsToggleSide(false) : closeHelpDocs(),
+    'hd-overlay':()=>document.getElementById('hd-side')?.classList.contains('open') ? helpDocsToggleSide(false) : helpDocsBack(),
     'vp-mastermind-overlay':()=>document.querySelector('#vp-mastermind-overlay [data-mm=close]')?.click(),
     'ci-overlay':()=>window.ClubIntroduction?.back(),
     'howto-popup-overlay':()=>closeHowToUsePopup(),
@@ -48325,10 +48326,79 @@ const HD_ARROW = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
 const HD_SUN   = 'M12 3v2M12 19v2M5 5l1.4 1.4M17.6 17.6L19 19M3 12h2M19 12h2M5 19l1.4-1.4M17.6 6.4L19 5M12 8a4 4 0 100 8 4 4 0 000-8z';
 const HD_MOON  = 'M20 14.5A8 8 0 119.5 4a6.5 6.5 0 1010.5 10.5z';
 
+// История только внутри открытой справки. Прямой вход из другого окна — корень.
+const hdHistory = [];
+let hdOrigin = null;
+function helpDocsNavigate(trigger, sec, art){
+  const side = document.getElementById('hd-side');
+  const fromSide = side.contains(trigger);
+  const selector = fromSide ? '#hd-side .side-link' : '#hd-main .next-row';
+  if (sec !== hdCurrentSection || art !== hdCurrentArticle){
+    hdHistory.push({
+      sec:hdCurrentSection, art:hdCurrentArticle,
+      top:document.getElementById('hd-overlay').scrollTop, sideTop:side.scrollTop,
+      query:document.getElementById('hd-search-input').value, expanded:new Set(hdOpenSecs),
+      fromSide, selector, index:[...document.querySelectorAll(selector)].indexOf(trigger)
+    });
+  }
+  helpDocsGo(sec, art);
+}
+
+function helpDocsBack(){
+  const prev = hdHistory.pop();
+  if (!prev) return closeHelpDocs();
+  hdOpenSecs = prev.expanded;
+  document.getElementById('hd-search-input').value = prev.query;
+  if (prev.art) helpDocsGo(prev.sec, prev.art);
+  else helpDocsRenderHub();
+  if (prev.fromSide && window.innerWidth <= 880) helpDocsSetSideOpen(true);
+  document.getElementById('hd-overlay').scrollTo({top:prev.top,behavior:'instant'});
+  document.getElementById('hd-side').scrollTo({top:prev.sideTop,behavior:'instant'});
+  document.querySelectorAll(prev.selector)[prev.index]?.focus({preventScroll:true});
+}
+
+function helpDocsShowPage(){
+  document.querySelector('#hd-overlay .hd-back').setAttribute('aria-label',hdHistory.length ? 'Назад' : 'Закрыть справку');
+  helpDocsRenderSide();
+  helpDocsCloseSideIfMobile();
+  document.getElementById('hd-overlay').scrollTo({top:0,behavior:'instant'});
+  document.getElementById('hd-main').focus({preventScroll:true});
+}
+
+document.getElementById('hd-overlay').addEventListener('keydown', event => {
+  if (event.defaultPrevented || document.fullscreenElement) return;
+  if (event.key === 'Tab' && appBackLayer()?.el === event.currentTarget){
+    const scope = document.querySelector('#hd-side.open') || event.currentTarget;
+    const items = [...scope.querySelectorAll('button:not(:disabled),input,a[href],[tabindex="0"]')]
+      .filter(el => el.offsetWidth && getComputedStyle(el).visibility === 'visible');
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement);
+    if (index < 0 || (event.shiftKey ? index === 0 : index === items.length - 1)){
+      event.preventDefault();
+      (event.shiftKey ? items.at(-1) : items[0]).focus();
+    }
+  } else if (event.key === 'Escape' && appBackLayer()?.el === event.currentTarget){
+    event.preventDefault();
+    event.stopPropagation();
+    if (document.getElementById('hd-side').classList.contains('open')) helpDocsToggleSide(false);
+    else helpDocsBack();
+  } else if (['Enter',' '].includes(event.key) && event.target.matches('[role="button"],.hd-inner-link:not([href])')){
+    event.preventDefault();
+    if (!event.repeat) event.target.click();
+  }
+});
+
 function openHelpDocs(secKey, artKey){
+  if (!document.getElementById('hd-overlay').classList.contains('open')) hdOrigin = document.activeElement;
+  hdHistory.length = 0;
+  hdOpenSecs.clear();
+  document.getElementById('hd-side').replaceChildren();
+  helpDocsSetSideOpen(false);
+  document.querySelector('#hd-overlay .hd-back').setAttribute('aria-label','Закрыть справку');
   hdTarget = secKey && artKey ? {secKey, artKey} : null;
   document.getElementById('hd-overlay').classList.add('open');
   helpDocsSyncThemeIcon();
+  document.getElementById('hd-main').focus({preventScroll:true});
   return helpDocsLoad();
 }
 
@@ -48338,8 +48408,10 @@ function closeHelpDocs(restore=true){
   document.querySelectorAll('#hd-main .hd-video').forEach(closeClubVideoFullscreen);
   helpDocsToggleSide(false);
   document.getElementById('hd-overlay').classList.remove('open');
-  if(restore)howtoBack('docs');
-  else howtoReturn=null;
+  hdHistory.length = 0;
+  if (!restore) howtoReturn=null;
+  else if (!howtoBack('docs')) hdOrigin?.focus({preventScroll:true});
+  hdOrigin = null;
 }
 
 /* Иконка темы показывает, КУДА переключишь, как в исходном файле: в светлой
@@ -48416,7 +48488,7 @@ function helpDocsRenderBody(src){
          такие ключи разбирает общий разборщик ссылок запуска */
       .replace(/\[([^\]]+)\]\(app:([a-z0-9_-]+)\)/g, function(m, text, key){
         if (!helpDocsRouteKnown(key)) return text;
-        return '<a class="hd-inner-link" onclick="helpDocsGoApp(\'' + key + '\')">' + text + '</a>';
+        return '<a class="hd-inner-link" role="link" tabindex="0" onclick="helpDocsGoApp(\'' + key + '\')">' + text + '</a>';
       })
       /* ⚠️ v424: ВНЕШНЯЯ ССЫЛКА — ЧЕРЕЗ openUrl, А НЕ ГОЛЫМ <a>. Голая ссылка
          на t.me внутри Telegram на айфоне уводила в браузер, а во ВКонтакте
@@ -48450,6 +48522,8 @@ function helpDocsRenderBody(src){
 }
 
 function helpDocsRenderSide(){
+  const input = document.getElementById('hd-search-input');
+  if (input) return helpDocsSearch(input.value);
   document.getElementById('hd-side').innerHTML =
     `<div class="side-mobile-head">
       <div class="side-mobile-title">
@@ -48471,12 +48545,12 @@ function helpDocsBuildSideList(){
   for (const sec of ((hdData && hdData.sections) || [])){
     const isOpen = hdOpenSecs.has(sec.key);
     html += `<div class="side-sec${isOpen ? ' open' : ''}">
-      <div class="side-head" onclick="helpDocsToggleSec('${sec.key}')">${sec.label}${HD_CHEV}</div>
+      <div class="side-head" role="button" tabindex="0" aria-expanded="${isOpen}" onclick="helpDocsToggleSec('${sec.key}')">${sec.label}${HD_CHEV}</div>
       <div class="side-items">`;
     if (sec.articles.length){
       for (const art of sec.articles){
         const active = sec.key === hdCurrentSection && art.key === hdCurrentArticle;
-        html += `<div class="side-link${active ? ' active' : ''}" onclick="helpDocsGo('${sec.key}','${art.key}')">${art.title}</div>`;
+        html += `<div class="side-link${active ? ' active' : ''}" role="button" tabindex="0" onclick="helpDocsNavigate(this,'${sec.key}','${art.key}')">${art.title}</div>`;
       }
     } else {
       html += `<div class="side-link" style="opacity:.6;font-style:italic;cursor:default">${t('helpdocs.no_articles')}</div>`;
@@ -48488,7 +48562,10 @@ function helpDocsBuildSideList(){
 
 function helpDocsToggleSec(key){
   hdOpenSecs.has(key) ? hdOpenSecs.delete(key) : hdOpenSecs.add(key);
-  document.getElementById('hd-side-list').innerHTML = helpDocsBuildSideList();
+  const list = document.getElementById('hd-side-list');
+  const index = [...list.querySelectorAll('.side-head')].indexOf(document.activeElement);
+  list.innerHTML = helpDocsBuildSideList();
+  list.querySelectorAll('.side-head')[index]?.focus({preventScroll:true});
 }
 
 function helpDocsSearch(q){
@@ -48502,7 +48579,7 @@ function helpDocsSearch(q){
     if (!hits.length) continue;
     html += `<div class="side-sec open"><div class="side-head">${sec.label}</div><div class="side-items">`;
     for (const art of hits){
-      html += `<div class="side-link" onclick="helpDocsGo('${sec.key}','${art.key}')">${art.title}</div>`;
+      html += `<div class="side-link" role="button" tabindex="0" onclick="helpDocsNavigate(this,'${sec.key}','${art.key}')">${art.title}</div>`;
     }
     html += '</div></div>';
   }
@@ -48512,6 +48589,7 @@ function helpDocsSearch(q){
 
 /* Стартовый экран: вступление плюс список разделов строками */
 function helpDocsRenderHub(){
+  hdHistory.length = 0;
   helpDocsPauseVideos();helpDocsVideoControls(true);
   hdCurrentSection = null; hdCurrentArticle = null;
   const sections = (hdData && hdData.sections) || [];
@@ -48519,12 +48597,11 @@ function helpDocsRenderHub(){
   html += `<div class="next-links"><div class="nl-label">${t('helpdocs.sections_label')}</div>`;
   for (const sec of sections){
     if (!sec.articles.length) continue;      // пустой раздел читателю показывать нечего
-    html += `<div class="next-row" onclick="helpDocsGo('${sec.key}','${sec.articles[0].key}')">${sec.label}${HD_ARROW}</div>`;
+    html += `<div class="next-row" role="button" tabindex="0" onclick="helpDocsNavigate(this,'${sec.key}','${sec.articles[0].key}')">${sec.label}${HD_ARROW}</div>`;
   }
   html += '</div>';
   document.getElementById('hd-main').innerHTML = html;
-  helpDocsRenderSide();
-  helpDocsCloseSideIfMobile();
+  helpDocsShowPage();
 }
 
 function helpDocsGo(secKey, artKey){
@@ -48539,19 +48616,16 @@ function helpDocsGo(secKey, artKey){
   if (others.length){
     nextHtml = `<div class="next-links"><div class="nl-label">${t('helpdocs.more_in_section')}</div>`;
     for (const a of others){
-      nextHtml += `<div class="next-row" onclick="helpDocsGo('${secKey}','${a.key}')">${a.title}${HD_ARROW}</div>`;
+      nextHtml += `<div class="next-row" role="button" tabindex="0" onclick="helpDocsNavigate(this,'${secKey}','${a.key}')">${a.title}${HD_ARROW}</div>`;
     }
     nextHtml += '</div>';
   }
 
   document.getElementById('hd-main').innerHTML =
-    `<div class="crumb"><span onclick="helpDocsRenderHub()">${t('helpdocs.back_to_list')}</span> · ${found.sec.label}</div>
+    `<div class="crumb"><span role="button" tabindex="0" onclick="helpDocsRenderHub()">${t('helpdocs.back_to_list')}</span> · ${found.sec.label}</div>
      <div class="article"><h1>${found.art.title}</h1>${helpDocsRenderBody(found.art.body)}</div>${nextHtml}`;
   helpDocsVideoControls(false);
-  helpDocsRenderSide();
-  const ov = document.getElementById('hd-overlay');
-  if (ov) ov.scrollTop = 0;
-  helpDocsCloseSideIfMobile();
+  helpDocsShowPage();
 }
 
 /* Переход по внутренней ссылке из текста справки. Закрываем слой и идём тем
@@ -48607,6 +48681,8 @@ function helpDocsToggleSide(force){
   if (!side) return;
   const open = typeof force === 'boolean' ? force : !side.classList.contains('open');
   helpDocsSetSideOpen(open);
+  if (open) side.querySelector('.side-close')?.focus({preventScroll:true});
+  else if (side.contains(document.activeElement)) document.getElementById('hd-burger').focus({preventScroll:true});
 }
 
 
