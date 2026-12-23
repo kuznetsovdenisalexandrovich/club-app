@@ -84,6 +84,9 @@ function createRFParallelTransport(config){
     // A cookie alone cannot identify the listener on a different host.
     if(method==='GET' && lectureAudio.test(path))return !!config.portableAudioAuth?.();
     if(method==='GET' && path==='/payments/config')return true;
+    // Read-only calendar. A silent primary should not leave the home grid
+    // pending after a ready Timeweb has already restored membership.
+    if(method==='GET' && /^\/schedule(?:\/archive)?(?:\?|$)/.test(path))return true;
     // A portable session token can be verified on either ready RF node.
     // Cookie-only auth is host-scoped: a reserve 401 would not prove expiry.
     if(['GET','HEAD'].includes(method)&&path.split('?')[0]==='/auth/me')return !!headers.get('X-Session-Token');
@@ -98,13 +101,14 @@ function createRFParallelTransport(config){
     if(parent&&parent.aborted)throw new DOMException('Aborted','AbortError');
     const savedBootstrap=origin===1 && reserveReadRoute && path.split('?')[0]==='/users/me';
     let aliasTimer,aliasStarted=false;
-    let timer,deadline,finished=false,otherStarted=false,completed=0,lastResponse,lastError;
+    let timer,deadline,blackout,finished=false,otherStarted=false,completed=0,lastResponse,lastError;
     const began=Date.now(),facts=[];
     const fact=(index,phase,http=0)=>{if(facts.length<12)facts.push({node:['selectel','timeweb'][index],phase,ms:Math.min(60000,Date.now()-began),http});};
     return await new Promise((resolve,reject)=>{
       const finish=(response,error,index,alternate=false)=>{
-        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(aliasTimer);clearTimeout(deadline);
+        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(aliasTimer);clearTimeout(deadline);clearTimeout(blackout);
         if(parent)parent.removeEventListener('abort',abort);controller.abort();
+        if(response && [502,503,504].includes(response.status))response.rfTrace=facts.slice();
         if(response){remember(response,index);if(!alternate&&(!paymentConfig||response.ok)&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
         else {const failure=error||new Error('Both API nodes unavailable');try{failure.rfTrace=facts.slice();}catch(ignore){}reject(failure);}
       };
@@ -188,6 +192,14 @@ function createRFParallelTransport(config){
         send(target,base);
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||lectureAudio.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
+      // Preserve the full deadline for a responsive peer, including a slow
+      // bootstrap alias. Bound dead air only after a failed second route.
+      if(config.blackoutMs && ['/auth/pass','/auth/me','/users/me'].includes(path.split('?')[0])){
+        blackout=setTimeout(()=>{
+          if(!finished && facts.some(f=>['readiness_network','readiness_timeout'].includes(f.phase)) &&
+             !facts.some(f=>['headers','ready','barrier','readiness_unready'].includes(f.phase)))abort();
+        },config.blackoutMs);
+      }
       timer=setTimeout(startOther,config.hedgeMs||900);
       if(savedBootstrap)aliasTimer=setTimeout(startAlias,2500);
       send(origin);

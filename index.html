@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v995 -->
+<!-- FILE_VERSION: index-v996 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v995';
+window.CLUB_BUILD_ID = 'app-v996';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11921,7 +11921,7 @@ html[data-theme=light] .connection-help{--ch-focus:#a63f06;--ch-panel:#f5eee7;--
 .nonrf-help-visible .connection-help p{color:var(--text-dim);line-height:1.45}
 .nonrf-help-visible .connection-help button{font-family:inherit;min-height:46px;padding:10px 12px;color:var(--text);background:var(--card2);border:1px solid var(--border);box-shadow:var(--sh-sm)}
 .nonrf-help-visible .connection-help .ch-primary{border-color:var(--warm);box-shadow:var(--sh-sm),0 0 14px #f975392e}
-.nonrf-help-visible .connection-help .ch-back{border-color:transparent;background:none;box-shadow:none;text-decoration:underline;text-underline-offset:3px}
+.nonrf-help-visible .connection-help .ch-back{color:var(--club-link-ink,var(--warm));border-color:transparent;background:none;box-shadow:none;text-decoration:underline;text-underline-offset:3px}
 html[data-tg-native-back] .nonrf-help-visible .connection-help .ch-back{display:none}
 .nonrf-help-visible #club-app-rescue{display:none!important}
 .nonrf-content-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px 16px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto;background:var(--bg,#151023)}
@@ -20371,7 +20371,7 @@ const API_URL = API_PROD;
 /* BEGIN_NONRF_ROUTE_V1: dormant until explicit user choice */
 window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.railway.app","publicConfig":"AEoBABAEeA4OEwC2/gQ03kRsxSOEMxLSIiS1s1PGOfGi+Ss1si+uD4e2bGaUtFqL4KcPY1ex+FvtqnRepf8J/a10VzH2PgAEAAEAAQ==","version":1};
 /* Connection help after terminal transport failure.
- * Host supplies existing rescue/video and encrypted-route actions. No fetching,
+ * Host supplies existing rescue/video and reload actions. No fetching,
  * storage, polling, location detection or automatic retries in this component.
  */
 (function(global){
@@ -20396,23 +20396,15 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
    button('Обновить страницу',()=>{busy=true;(options.reload||(()=>global.location.reload()))();},false,true);
   }
   function syncHelp(){if(typeof global.appSyncNavigation==='function')global.appSyncNavigation()}
-  function support(russian){
-   render(russian?'Попробуем восстановить связь':'Другой способ подключения пока недоступен',russian?'Попробуй переключиться между Wi-Fi и мобильной сетью, затем обнови страницу.':'Попробуй другую сеть или продолжи в боте.');
-   reloadButton();
-   if(typeof options.onVideo==='function')button(options.videoLabel||'Получить видео в боте',()=>once(options.onVideo,'Открываем бота…'),true);
-   button('Назад',choice,true).className='ch-secondary ch-back';syncHelp();
-  }
   function choice(){
-   if(busy||closed)return;
-   box.replaceChildren(node('h1','Связь прервалась'));
+   render('Связь прервалась','Не удалось загрузить приложение. Попробуй обновить страницу.');
    reloadButton();
-   box.append(node('p','Не помогло? Выбери, откуда заходишь.','ch-alt'));
-   button('Я из РФ',()=>{options.onRF?.();support(true)},true);
-   button('Я не из РФ',()=>{
-    // The host must check its authoritative kill switch again before forwarding.
-    if(options.routeEnabled===true&&typeof options.onNonRF==='function')once(options.onNonRF,'Подключаемся…');
-    else support(false);
-   },true);syncHelp();
+   support();
+  }
+  function support(){
+   if(typeof options.onVideo==='function')button(options.videoLabel||'Продолжить в боте',()=>once(options.onVideo,'Открываем бота…'),true);
+   if(options.dismiss)button('Закрыть',options.dismiss,true,true).className='ch-secondary ch-back';
+   syncHelp();
   }
   return {
    show(failure){
@@ -20430,44 +20422,190 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
 /* No networking on the ordinary path. Loaded inline before the existing auth wrapper. */
 (function(w,d){
  'use strict';
- const native=w.fetch.bind(w),key='club_nonrf_choice_v1';
+ const native=w.fetch.bind(w);
  const hosts=new Set(['api.youselllikeagod-magazine.ru','selectel-api.youselllikeagod-magazine.ru','reserve-api.youselllikeagod-magazine.ru','kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net','bot.youselllikeagod-magazine.ru','kuznetsovdenisalexandrovich-club-bot-9e57.twc1.net']);
- let selected=false,client=null,pending=null,help=null,host=null,generation=0,pendingFailure=null;
- try{selected=sessionStorage.getItem(key)==='1'}catch(e){}
+ let selected=false,client=null,pending=null,help=null,host=null,pendingFailure=null;
+ // A legacy manual choice must not pin subsequent launches to the relay.
  const config=w.CLUB_NONRF_CONFIG;
- function disable(){selected=false;client?.stop();client=null;try{sessionStorage.removeItem(key)}catch(e){}}
+ let epoch=0,attempted=false,supportsBarrier=false,refresh=false;
+ function disable(){epoch++;selected=false;refresh=false;pending=null;for(const job of [...queue])job.cancel();client?.stop();client=null;}
  async function check(){
   const c=new AbortController(),timer=setTimeout(()=>c.abort(),6000);
-  try{const r=await native(config.relayOrigin+'/control',{signal:c.signal,credentials:'omit',cache:'no-store'});const data=await r.json();return r.ok&&data.enabled===true}
+  try{const r=await native(config.relayOrigin+'/control',{signal:c.signal,credentials:'omit',cache:'no-store'});const data=await r.json();return r.ok&&data.enabled===true?data:null}
   finally{clearTimeout(timer)}
  }
  async function prepare(){
   if(client)return client;if(pending)return pending;
-  pending=(async()=>{
-   if(!config?.publicConfig||!await check()){disable();throw Error('Дополнительный маршрут сейчас выключен')}
+  const serial=epoch;
+  const task=pending=(async()=>{
+   const status=config?.publicConfig&&await check();
+   if(serial!==epoch)throw cancelled();
+   if(!status)throw new TypeError('Дополнительный маршрут сейчас выключен');
+   supportsBarrier=status.minTimeweb===true;
    let timer;const module=await Promise.race([import(new URL('nonrf/client.bundle.mjs',d.baseURI).href),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new TypeError('Не удалось загрузить подключение')),8000)})]).finally(()=>clearTimeout(timer));
+   if(serial!==epoch)throw cancelled();
    client=module.createClient({...config,onDisabled:disable});return client;
-  })();try{return await pending}finally{pending=null}
+  })();try{return await task}finally{if(pending===task)pending=null}
  }
- function owned(input){try{return hosts.has(new URL(typeof input==='string'?input:input.url,location.href).hostname)}catch(e){return false}}
- async function request(input,init){const c=await prepare();return c.request(input,init)}
- w.fetch=function(input,init){return selected&&owned(input)?request(input,init):native(input,init)};
+ function owned(input){
+  try{
+   const url=new URL(typeof input==='string'?input:input.url,location.href);
+   if(url.protocol==='https:'&&!url.port&&!url.username&&!url.password&&hosts.has(url.hostname))return url;
+  }catch(ignore){}
+ }
+ const cancelled=()=>new DOMException('Aborted','AbortError');
+ function routeOwner(){try{return String(telegramId||'')+'|'+savedSessionToken()}catch(ignore){return ''}}
+ const queue=[];
+ let running=0;
+ function routedHeaders(url,initial){
+  const headers=new Headers(initial);
+  const barrier=w.__rfTransport?.state().returnBarrier||0;
+  if(barrier&&!url.hostname.startsWith('bot.')&&!url.hostname.includes('-club-bot-')){
+   if(!supportsBarrier)throw new TypeError('Ожидаем синхронизацию');
+   headers.set('x-rf-min-timeweb',String(barrier));
+  }
+  return headers;
+ }
+ function drain(){
+  while(queue.length&&running<4){
+   const job=queue[0];
+   if(running===3&&job.priority<2)break;
+   queue.shift();job.cleanup();
+   if(job.signal?.aborted||!selected||job.owner!==routeOwner()||job.client!==client){job.reject(cancelled());continue}
+   running++;
+   job.start().then(job.resolve,job.reject).finally(()=>{running--;drain()});
+  }
+ }
+ async function request(input,init={}){
+  const url=owned(input),signal=init.signal||input?.signal,owner=routeOwner();
+  if(!selected||!url||signal?.aborted)throw cancelled();
+  const c=await prepare();
+  if(!selected||signal?.aborted||owner!==routeOwner()||c!==client||init.rfCardCurrent?.()===false)throw cancelled();
+  const priority=['/auth/pass','/auth/me','/users/me'].includes(url.pathname)?2:
+    ['/settings','/schedule','/lectures','/streams','/content/app-rescue'].includes(url.pathname)?1:0;
+  if(queue.length>=(priority===2?64:60))throw new TypeError('Слишком много запросов');
+  return new Promise((resolve,reject)=>{
+   const job={client:c,owner,signal,priority,resolve,reject,start:async()=>{
+    const headers=routedHeaders(url,init.headers||input?.headers);
+    const method=(init.method||input?.method||'GET').toUpperCase();
+    if(method!=='GET'&&!headers.has('Idempotency-Key'))headers.set('Idempotency-Key',crypto.randomUUID());
+    if(signal&&(method==='GET'||url.pathname==='/content/app-rescue'||url.pathname==='/auth/pass')){
+     // An aborted browser fetch does not free the relay's upstream slot.
+     // Reject the caller now, keep counting a dispatched read until settled.
+     const abort=()=>reject(cancelled());
+     signal.addEventListener('abort',abort,{once:true});
+     try{return await c.request(input,{...init,headers,signal:new AbortController().signal})}
+     finally{signal.removeEventListener('abort',abort)}
+    }
+    if(init.rfCardCurrent?.()===false)throw cancelled();
+    return c.request(input,{...init,headers});
+   }};
+   job.cancel=()=>{
+    const i=queue.indexOf(job);if(i<0)return;
+    queue.splice(i,1);job.cleanup();reject(cancelled());
+   };
+   const write=(init.method||input?.method||'GET').toUpperCase()!=='GET';
+   const timer=setTimeout(job.cancel,write?5000:15000);
+   job.cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',job.cancel)};
+   signal?.addEventListener('abort',job.cancel,{once:true});
+   const i=queue.findIndex(other=>other.priority<priority);
+   queue.splice(i<0?queue.length:i,0,job);drain();
+  });
+ }
+ w.fetch=function(input,init){return selected&&!init?.rfDirect&&owned(input)?request(input,init):native(input,init)};
+ function outage(facts){
+  if(!Array.isArray(facts)||facts.some(f=>['caller_abort','barrier','readiness_unready','readiness_decode'].includes(f.phase)||
+    (['headers','readiness_http'].includes(f.phase)&&f.http>=300&&![502,503,504].includes(f.http))))return false;
+  return ['selectel','timeweb'].every(node=>facts.some(f=>f.node===node&&['request','readiness'].includes(f.phase)));
+ }
+ // Only a portable session or a read-only profile is allowed to switch the
+ // session. Never replay a visit, a payment, a sign-in or an arbitrary GET.
+ function recover(input,init={},direct){
+  const url=typeof input==='string'&&owned(input);
+  if(!url||!['/auth/me','/users/me'].includes(url.pathname)||url.origin!==API_PROD||init.rfNoRetry||init.rfPrimaryOnly||(init.method||'GET').toUpperCase()!=='GET')return direct;
+  const profile=!!telegramId&&url.pathname==='/users/me'&&url.searchParams.get('bootstrap')==='1'&&url.searchParams.get('telegram_id')===String(telegramId);
+  const session=url.pathname==='/auth/me'&&!!new Headers(init.headers).get('X-Session-Token');
+  if(!profile&&!session)return direct;
+  const owner=routeOwner(),serial=epoch;
+  async function fallback(error){
+   if(!outage(error?.rfTrace)||(profile&&(accessRestricted||clubPassDenied===owner))||d.hidden||w.navigator?.onLine===false||init.signal?.aborted||
+     serial!==epoch||owner!==routeOwner()||attempted){
+    if(error instanceof Response)return error;
+    throw error;
+   }
+   attempted=true;
+   try{
+    const c=await prepare();
+    if(serial!==epoch||c!==client||init.signal?.aborted||owner!==routeOwner()||d.hidden)throw cancelled();
+    const current=()=>serial===epoch&&c===client&&!init.signal?.aborted&&owner===routeOwner()&&!d.hidden;
+    // Do not join an unfinished direct pass request or move other traffic
+    // until the protected route has returned a valid profile/session.
+    let proof='';
+    if(profile){
+     proof=clubPassId===String(telegramId)&&Number(clubPass.split('.')[1])>Date.now()/1000+60?clubPass:'';
+     if(!proof){
+      const auth=await c.request(API_PROD+'/auth/pass',{method:'POST',signal:init.signal,
+       headers:routedHeaders(url,{'Content-Type':'application/json',...sessionHeaders()}),body:JSON.stringify(clubPassPayload())});
+      if(!current())throw cancelled();
+      if(!auth.ok){if(auth.status>=500)throw new TypeError('Не подтверждён вход');return auth;}
+      proof=(await auth.json()).passes?.[String(telegramId)];
+      if(!proof)throw new TypeError('Не подтверждён вход');
+     }
+     url.searchParams.set('_cp',proof);
+    }
+    if(!current())throw cancelled();
+    const r=await c.request(url.href,{...init,headers:routedHeaders(url,{...Object.fromEntries(new Headers(init.headers)),...sessionHeaders()})});
+    if(!current())throw cancelled();
+    if(!r.ok){if(r.status>=500)throw new TypeError('Нет ответа');return r;}
+    const data=await r.clone().json();
+    if(!current())throw cancelled();
+    if(profile){
+     if(typeof data?.found!=='boolean'||(data.found&&typeof data.is_member!=='boolean'))throw new TypeError('Не получен профиль');
+     clubPassId=String(telegramId);clubPass=proof;
+    }else if(!data?.telegram_id)throw new TypeError('Не подтверждён вход');
+    selected=true;refresh=profile;
+    return r;
+   }catch(e){
+    if(serial!==epoch||init.signal?.aborted||owner!==routeOwner()||d.hidden){attempted=false;throw e;}
+    disable();
+    throw Object.assign(new TypeError('Связь прервалась'),{relayFailed:true,rfTrace:error.rfTrace});
+   }
+  }
+  return direct.then(r=>r.rfTrace?fallback(r):r,fallback);
+ }
  function resume(){if(d.hidden)return;const error=pendingFailure;pendingFailure=null;d.removeEventListener('visibilitychange',resume);if(error)show(error)}
- function close(){pendingFailure=null;d.removeEventListener('visibilitychange',resume);generation++;help?.close();host?.remove();help=null;host=null;d.body?.classList.remove('nonrf-help-visible')}
+ function helpKeys(event){
+  if(event.key==='Escape'){event.preventDefault();close();return}
+  if(event.key!=='Tab')return;
+  const buttons=Array.from(host.querySelectorAll('button:not(:disabled)')).filter(el=>el.offsetHeight);
+  if(!buttons.length)return;
+  const i=buttons.indexOf(d.activeElement);
+  event.preventDefault();
+  buttons[(i+(event.shiftKey?-1:1)+buttons.length)%buttons.length].focus();
+ }
+ let previousFocus=null;
+ function close(){if(host){d.removeEventListener('keydown',helpKeys);if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});previousFocus=null}
+  pendingFailure=null;d.removeEventListener('visibilitychange',resume);help?.close();host?.remove();help=null;host=null;d.body?.classList.remove('nonrf-help-visible')}
  function show(error){
   if(!error||!['TypeError','AbortError'].includes(error.name)||help)return;
   if(d.hidden){pendingFailure=error;d.addEventListener('visibilitychange',resume);return;}
   host=d.createElement('div');host.style.cssText='position:fixed;inset:0;z-index:2147483647;background:var(--bg,#151023);display:flex;align-items:center;justify-content:center;padding:20px;padding-top:max(20px,var(--safe-top,0px),env(safe-area-inset-top));padding-bottom:max(20px,env(safe-area-inset-bottom));box-sizing:border-box;overflow:auto';
   const inner=d.createElement('div');inner.style.cssText='width:100%;max-width:390px;margin:auto';host.append(inner);d.body.append(host);d.body.classList.add('nonrf-help-visible');
-  const mine=++generation;
-  help=w.ClubConnectionHelp.create(inner,{routeEnabled:true,
-   reload:()=>location.reload(),onRF:disable,
+
+  help=w.ClubConnectionHelp.create(inner,{dismiss:close,
+   reload:()=>{disable();location.reload()},
    videoLabel:/^(film|namedfilm|bonus)/.test(w.__leadMaterialBoot?.code||'')?'Получить видео в боте':'Продолжить в боте',
    onVideo:()=>{if(w.ClubAppRescue?.openBot)w.ClubAppRescue.openBot();else throw Error('bot unavailable')},
-   onNonRF:async()=>{await prepare();if(mine!==generation)return;selected=true;try{sessionStorage.setItem(key,'1')}catch(e){disable();throw Error('Не удалось сохранить выбор')}location.reload()}
   });help.show('network');
+  if(host.querySelector){
+   previousFocus=d.activeElement;
+   host.setAttribute('role','dialog');host.setAttribute('aria-modal','true');
+   host.setAttribute('aria-label','Связь прервалась');
+   d.addEventListener('keydown',helpKeys);
+   host.querySelector('.ch-primary')?.focus({preventScroll:true});
+  }
  }
- w.ClubNonrf={active:()=>selected,request,show,close,disable};
+ w.ClubNonrf={active:()=>selected,recover,takeRefresh:()=>{const value=refresh;refresh=false;return value},request,show,close,disable};
 })(window,document);
 
 /* Passive non-RF media help. No requests, retries, player or route mutations. */
@@ -20506,7 +20644,7 @@ window.CLUB_NONRF_CONFIG={"relayOrigin":"https://club-nonrf-relay-production.up.
 /* END_NONRF_ROUTE_V1 */
 const clubConnectionProbeFetch = window.fetch.bind(window);
 let clubPass = '', clubPassId = '';
-let clubPassPending = null;
+let clubPassPending = null, clubPassDenied = null;
 let accessRestricted = false;
 const CLUB_PASS_KEY = 'club_pass_v1';
 function clubPassUse(id){
@@ -20547,7 +20685,7 @@ function clubPassUse(id){
           if (clubPass && Number(clubPass.split('.')[1]) <= Date.now()/1000+60) clubPass='';
           // Readiness must bypass the auth wait: the auth request itself uses it.
           // Otherwise slow cold login cancels itself before the business request.
-          if (!clubPass && !/^\/(?:auth\/|rf\/readiness$|client-error$|media\/(?:film|onboarding)(?:$|\/)|settings$|app-texts$)/.test(new URL(input,location.href).pathname)){
+          if (!clubPass && !(init?.rfDirect && new URL(input).pathname==='/users/me' && new URL(input).searchParams.get('bootstrap')==='1') && !/^\/(?:auth\/|rf\/readiness$|client-error$|media\/(?:film|onboarding)(?:$|\/)|settings$|app-texts$)/.test(new URL(input,location.href).pathname)){
             await clubPassWait(clubPassEnsure(), init && init.signal);
           }
           if (clubPass){
@@ -20681,6 +20819,9 @@ function createRFParallelTransport(config){
     // A cookie alone cannot identify the listener on a different host.
     if(method==='GET' && lectureAudio.test(path))return !!config.portableAudioAuth?.();
     if(method==='GET' && path==='/payments/config')return true;
+    // Read-only calendar. A silent primary should not leave the home grid
+    // pending after a ready Timeweb has already restored membership.
+    if(method==='GET' && /^\/schedule(?:\/archive)?(?:\?|$)/.test(path))return true;
     // A portable session token can be verified on either ready RF node.
     // Cookie-only auth is host-scoped: a reserve 401 would not prove expiry.
     if(['GET','HEAD'].includes(method)&&path.split('?')[0]==='/auth/me')return !!headers.get('X-Session-Token');
@@ -20695,13 +20836,14 @@ function createRFParallelTransport(config){
     if(parent&&parent.aborted)throw new DOMException('Aborted','AbortError');
     const savedBootstrap=origin===1 && reserveReadRoute && path.split('?')[0]==='/users/me';
     let aliasTimer,aliasStarted=false;
-    let timer,deadline,finished=false,otherStarted=false,completed=0,lastResponse,lastError;
+    let timer,deadline,blackout,finished=false,otherStarted=false,completed=0,lastResponse,lastError;
     const began=Date.now(),facts=[];
     const fact=(index,phase,http=0)=>{if(facts.length<12)facts.push({node:['selectel','timeweb'][index],phase,ms:Math.min(60000,Date.now()-began),http});};
     return await new Promise((resolve,reject)=>{
       const finish=(response,error,index,alternate=false)=>{
-        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(aliasTimer);clearTimeout(deadline);
+        if(finished)return;finished=true;clearTimeout(timer);clearTimeout(aliasTimer);clearTimeout(deadline);clearTimeout(blackout);
         if(parent)parent.removeEventListener('abort',abort);controller.abort();
+        if(response && [502,503,504].includes(response.status))response.rfTrace=facts.slice();
         if(response){remember(response,index);if(!alternate&&(!paymentConfig||response.ok)&&![425,502,503,504].includes(response.status)&&active!==index){active=index;streak=0;persist();if(config.onSwitch)config.onSwitch(active);}resolve(response);}
         else {const failure=error||new Error('Both API nodes unavailable');try{failure.rfTrace=facts.slice();}catch(ignore){}reject(failure);}
       };
@@ -20785,6 +20927,14 @@ function createRFParallelTransport(config){
         send(target,base);
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||lectureAudio.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
+      // Preserve the full deadline for a responsive peer, including a slow
+      // bootstrap alias. Bound dead air only after a failed second route.
+      if(config.blackoutMs && ['/auth/pass','/auth/me','/users/me'].includes(path.split('?')[0])){
+        blackout=setTimeout(()=>{
+          if(!finished && facts.some(f=>['readiness_network','readiness_timeout'].includes(f.phase)) &&
+             !facts.some(f=>['headers','ready','barrier','readiness_unready'].includes(f.phase)))abort();
+        },config.blackoutMs);
+      }
       timer=setTimeout(startOther,config.hedgeMs||900);
       if(savedBootstrap)aliasTimer=setTimeout(startAlias,2500);
       send(origin);
@@ -20943,7 +21093,7 @@ if(typeof module==='object'&&module.exports)module.exports={createRFParallelTran
 else root.createRFParallelTransport=createRFParallelTransport;
 })(typeof globalThis==='object'?globalThis:this);
 
-window.__rfTransport=createRFParallelTransport({endpoints:["https://selectel-api.youselllikeagod-magazine.ru", "https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net"],aliases:["https://api.youselllikeagod-magazine.ru", "https://reserve-api.youselllikeagod-magazine.ru", "https://club-backend-production-fc7f.up.railway.app"],fetch:window.fetch.bind(window),beforeRead:clubPrepareBootstrapRead,
+window.__rfTransport=createRFParallelTransport({endpoints:["https://selectel-api.youselllikeagod-magazine.ru", "https://kuznetsovdenisalexandrovich-club-backend-3c7e.twc1.net"],aliases:["https://api.youselllikeagod-magazine.ru", "https://reserve-api.youselllikeagod-magazine.ru", "https://club-backend-production-fc7f.up.railway.app"],fetch:((direct)=>(url,init)=>direct(url,{...init,rfDirect:true}))(window.fetch.bind(window)),blackoutMs:7500,beforeRead:clubPrepareBootstrapRead,
   portableAudioAuth:()=>!!telegramId && !!(savedSessionToken() ||
     (clubPassId===String(telegramId) && clubPass && Number(clubPass.split('.')[1])>Date.now()/1000+60)),
   storage:(()=>{try{return localStorage;}catch(e){return null;}})(),onSwitch:index=>{document.body.classList.remove('fo-on');}});
@@ -20958,7 +21108,9 @@ const FO = { checking: false, okStreak: 0, timer: null, back: false };
   if(window.ClubNonrf?.active())return orig(input,init);
   if(window.__rfTransport){
     let trace;try{trace=window.ClubAbortDiagnostics?.begin('fetch',null,input);}catch(ignore){}
-    return window.__rfTransport.request(input,init).catch(error=>{
+    const direct=window.__rfTransport.request(input,init);
+    const guarded=window.ClubNonrf?.recover?window.ClubNonrf.recover(input,init,direct):direct;
+    return guarded.catch(error=>{
       try{window.ClubAbortDiagnostics?.fail(error,trace,init?.signal?.aborted?'caller':'unknown');}catch(ignore){}
       throw error;
     });
@@ -24101,6 +24253,19 @@ async function loadProfileData() {
     if(String(telegramId)!==requestedProfileId)return;
     if(!u||typeof u.found!=='boolean'||(u.found&&typeof u.is_member!=='boolean')){const err=new Error('Invalid profile response');err.code='invalid_response';throw err;}
     profileResponseReceived=true;
+    // Only the first successful Telegram bootstrap after a switch needs to
+    // refill reads which may have failed while the direct routes were down.
+    if(window.ClubNonrf?.takeRefresh?.())setTimeout(()=>{
+      if(String(telegramId)!==requestedProfileId||!window.ClubNonrf.active())return;
+      void loadAppSettings();void loadBotAccess();
+      if(bootNeedsPortal()){
+        // The first portal batch can still be waiting on an unrelated read.
+        // Restart only its GETs, with a new calendar generation.
+        void Promise.allSettled([loadWidgetMonth(false,true),loadNews(),loadContinueWidget(),loadRaffle(),
+          loadSavedSlugs(),loadCards(),loadDigestBlock(),loadStories()]);
+      }
+      if(!filmBrowseDeferred()){void loadLibrary();void loadStreams();}
+    },0);
     try{window.ClubNonrf?.close()}catch(ignore){}
     // Publish the card terms together with the identity, before waking a pending deep link.
     cardChangeOffer = u.card_change_offer || null;
@@ -24282,6 +24447,10 @@ async function requestProfileBootstrap(url) {
     const blocked=()=> (typeof navigator!=='undefined'&&navigator.onLine===false) ||
       (owner!==null&&String(telegramId)!==owner);
     if(!transient || error.status || error.rfTrace?.some(f=>f.phase==='headers'&&f.http>=400) || blocked())throw error;
+    if(error.relayFailed){
+      if(!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(error);
+      throw error;
+    }
     if(plain&&!document.hidden)await new Promise(resolve=>setTimeout(resolve,900));
     if(document.hidden)await new Promise(resolve=>{
       const resume=()=>{if(!document.hidden){document.removeEventListener('visibilitychange',resume);resolve();}};
@@ -24292,7 +24461,7 @@ async function requestProfileBootstrap(url) {
     try { return await apiRequest(url,{},attemptTimeoutMs); }
     catch(finalError) {
       try{finalError.profileAttempts=[error.rfTrace||[],finalError.rfTrace||[]];}catch(ignore){}
-      try{if(!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(finalError)}catch(ignore){}
+      try{if(!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(finalError?.name==='Error'&&!finalError.status&&!finalError.code?new TypeError('Offline'):finalError)}catch(ignore){}
       throw finalError;
     }
   }
@@ -41611,11 +41780,11 @@ function bindWidgetSwipe(card){
     if(Math.abs(dx)>44 && Math.abs(dx)>Math.abs(dy)*1.5)calWidgetShiftWeek(dx<0?1:-1);
   },{passive:true});
 }
-async function loadWidgetMonth(navigation=false){
+async function loadWidgetMonth(navigation=false,recoverRoute=false){
   const {dates,today}=widgetRange(widgetOffset);
   const key=dates[0],last=dates[13],same=key.slice(0,7)===last.slice(0,7);
   const grid=document.getElementById('cal-widget-grid');
-  if(loadWidgetMonth.pending && grid.dataset.range===key)return loadWidgetMonth.pending;
+  if(!recoverRoute && loadWidgetMonth.pending && grid.dataset.range===key)return loadWidgetMonth.pending;
   const sequence=loadWidgetMonth.sequence=(loadWidgetMonth.sequence||0)+1;
   if(!grid.dataset.range)bindWidgetSwipe(grid.parentElement);
   if(grid.dataset.range!==key){
@@ -46390,7 +46559,7 @@ function launchIdentity(){
    человека. Свежий пропуск есть — сервер не дёргаем. Без подтверждения личности сервер отдаёт только гостевое содержимое */
 function clubPrepareBootstrapRead(path,options={}){
   // Public media, including the funnel film/preload, retain their exact path.
-  if(!/^\/(?:users\/me|streams(?:\/[^/]+\/lectures)?|lectures(?:\/[^/]+)?)(?:\?|$)/.test(path)||!telegramId)return;
+  if(!/^\/(?:users\/me|schedule(?:\/archive)?|streams(?:\/[^/]+\/lectures)?|lectures(?:\/[^/]+)?)(?:\?|$)/.test(path)||!telegramId)return;
   if(clubPassId!==String(telegramId))clubPassUse(telegramId);
   if(clubPass&&Number(clubPass.split('.')[1])>Date.now()/1000+60)return;
   return clubPassWait(clubPassEnsure(),options.signal);
@@ -46420,20 +46589,28 @@ function clubPassEnsure(){
   if(!clubPassPending)clubPassPending=clubPassRequest().finally(()=>{clubPassPending=null;});
   return clubPassPending;
 }
-async function clubPassRequest(){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-  try {
-    if (!telegramId || clubPassId===String(telegramId) && clubPass && Number(clubPass.split('.')[1])>Date.now()/1000+60 || clubPassUse(telegramId)) return;
+function clubPassPayload(){
     const body = Object.assign({}, launchIdentity());
     const tgd = clubPassTgData();
     if (tgd) body.tg_launch = tgd;
     try { if (VIEW_TOKEN) body.view_token = VIEW_TOKEN; } catch(e){}
+    return body;
+}
+async function clubPassRequest(){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try {
+    if (!telegramId || clubPassId===String(telegramId) && clubPass && Number(clubPass.split('.')[1])>Date.now()/1000+60 || clubPassUse(telegramId)) return;
+    const owner=String(telegramId)+'|'+(sessionHeaders()['X-Session-Token']||'');
+    const body = clubPassPayload();
     const r = await fetch(API_URL + '/auth/pass', {
       method: 'POST', credentials: 'include', signal: controller.signal,
       headers: Object.assign({ 'Content-Type': 'application/json' }, sessionHeaders()),
       body: JSON.stringify(body)
     });
+    if (owner!==String(telegramId)+'|'+(sessionHeaders()['X-Session-Token']||'')) return;
+    if (r.status===401||r.status===403)clubPassDenied=owner;
     if (!r.ok) return;
+    clubPassDenied=null;
     const d = await r.json().catch(function(){ return {}; });
     const got = d.passes || {};
     let all = {};
@@ -46760,6 +46937,7 @@ function rememberSessionToken(token){
   try { localStorage.setItem(SESSION_KEY, token); } catch(e){}
 }
 function forgetSessionToken(){
+  if(window.ClubNonrf?.active?.())window.ClubNonrf.disable();
   try { localStorage.removeItem(SESSION_KEY); } catch(e){}
 }
 // Заголовок добавляем ТОЛЬКО если токен есть — пустой сбивал бы проверку на сервере
