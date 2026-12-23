@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1003 -->
+<!-- FILE_VERSION: index-v1004 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1003';
+window.CLUB_BUILD_ID = 'app-v1004';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -5107,6 +5107,9 @@ html[data-tg-native-back] #view-reviews .review-heading .icon-btn{display:none!i
 #rewards-popup:focus,#reward-confirm-modal:focus{outline:none}
 #rewards-body .reward-body,#pi-rewards-list .reward-body{gap:10px}
 #rewards-body .reward-item:focus-visible{outline-offset:-2px}
+#view-points-info .pi-native-title{display:none}
+html[data-tg-native-back] #view-points-info .pi-native-title{display:block}
+html[data-tg-native-back] #view-points-info .pi-back,
 html[data-tg-native-back] #view-points-info.from-goal>.section-label:first-child{display:none}
 #reward-confirm-body .payment-help-link{background:none;border:0;text-decoration:underline;font-family:inherit}
 #reward-confirm-body button,#rewards-body .pi-feed-retry button,#giftpoints-popup .access-btn{width:100%;min-height:44px;margin:0;font-size:14px}
@@ -13005,7 +13008,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
         <div class="tile-icon" style="background:rgba(110,168,254,0.16);color:#6ea8fe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 18 18 6M18 6H9M18 6v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="tile-label">Пригласить друга</div>
       </button>
-      <button type="button" class="tile" onclick="switchView('points-info')">
+      <button type="button" class="tile" onclick="openMenuPoints(this)">
         <div class="tile-icon tile-icon-number" id="menu-points-badge" style="background:var(--lav-dim);color:var(--lav-deep)">0</div>
         <div class="tile-label">Баллы</div>
       </button>
@@ -13518,7 +13521,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
 
   <!-- ── Баллы: справочная страница (не попап) ── -->
   <div class="view" id="view-points-info">
-    <div class="section-label"><button class="pi-back" onclick="pointsInfoBack()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span id="pi-back-label">Баллы</span></button></div>
+    <div class="section-label"><span class="pi-native-title">Баллы</span><button class="pi-back" onclick="pointsInfoBack()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span id="pi-back-label">Баллы</span></button></div>
     <div class="pi-overview">
     <div class="card points-card" style="cursor:default">
       <div class="points-value" id="pi-points">0</div>
@@ -22094,7 +22097,7 @@ function tgBackHandler(){
   }
   if(document.getElementById('view-schedule')?.classList.contains('active')){scheduleBack();return;}
   if(document.getElementById('view-deck-rules')?.classList.contains('active')){deckBack();return;}
-  if(document.getElementById('view-points-info')?.classList.contains('active')&&pointsGoalReturn){pointsInfoBack();return;}
+  if(document.getElementById('view-points-info')?.classList.contains('active')&&(pointsGoalReturn||pointsMenuReturn)){pointsInfoBack();return;}
   if(document.getElementById('view-payment-help')?.classList.contains('active')){paymentHelpBack();return;}
   if(document.getElementById('view-access')?.classList.contains('active')){accessNavigateBack();return;}
   if(document.getElementById("dgs")?.classList.contains("open")){closeDigest();return;}
@@ -25886,7 +25889,13 @@ async function submitDonation(){
   }
 }
 let pointsGoalReturn=null,pointsPurchaseRevision=0,pointsOrder=null;
+let pointsMenuReturn=null;
+function openMenuPoints(tile){
+  pointsMenuReturn={peer:telegramId,top:window.scrollY,tile};
+  switchView('points-info');
+}
 function resetPointsPurchase(){
+  pointsMenuReturn=null;
   pointsPurchaseRevision++;
   pointsGoalReturn=null;pointsOrder=null;
   const form=document.getElementById('donate-section');
@@ -25912,6 +25921,13 @@ function openPointsForGoal(item,balance){
 }
 function pointsInfoBack(){
   const dest=pointsGoalReturn;
+  const menu=pointsMenuReturn;
+  if(!dest&&menu&&menu.peer===telegramId){
+    switchView('portal');
+    window.scrollTo({top:menu.top,behavior:'instant'});
+    menu.tile.focus({preventScroll:true});
+    return;
+  }
   if(!dest||dest.peer!==telegramId)return switchView('portal');
   if(dest.rewards){
     switchView('profile');
