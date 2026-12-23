@@ -9,3 +9,27 @@ test('background authorization refusal is never retried',async()=>{let calls=0;c
 
 test('foreground network failure recovers without reload and only retries the same read',async()=>{const calls=[];const s=setup(async(...args)=>{calls.push(args);if(calls.length===1)throw Object.assign(Error('network'),{name:'TypeError'});return {found:true};});assert.equal((await s.c.requestProfileBootstrap('/users/me?telegram_id=77&bootstrap=1')).found,true);assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);assert.equal(s.listeners.size,0);});
 test('offline failure does not launch a futile retry',async()=>{let calls=0;const s=setup(async()=>{calls++;throw aborted();});s.c.navigator={onLine:false};await assert.rejects(s.c.requestProfileBootstrap('/users/me?bootstrap=1'));assert.equal(calls,1);assert.equal(s.listeners.size,0);});
+
+test('plain WebView Error without an HTTP result retries one read after a short pause',async()=>{
+ const calls=[],timers=[];
+ const s=setup(async url=>{calls.push(url);if(calls.length===1)throw Error('offline route');return {found:true,is_member:true};});
+ s.c.setTimeout=(fn,ms)=>{timers.push(ms);fn()};
+ const url='/users/me?telegram_id=7&bootstrap=1';
+ assert.equal((await s.c.requestProfileBootstrap(url)).is_member,true);
+ assert.deepEqual(calls,[url,url]);assert.deepEqual(timers,[900]);
+});
+test('failed bootstrap does not retry application failures, access decisions, offline or stale identity',async()=>{
+ for(const patch of [{code:'invalid_response'},{status:401},{status:403},{status:502},{rfTrace:[{phase:'headers',http:403}]},{offline:true},{switched:true}]){
+  let reads=0;
+  const s=setup(async()=>{reads++;throw Object.assign(Error(),patch)});
+  s.c.telegramId=7;s.c.navigator={onLine:!patch.offline};
+  s.c.setTimeout=fn=>{if(patch.switched)s.c.telegramId=8;fn()};
+  await assert.rejects(s.c.requestProfileBootstrap('/users/me?telegram_id=7&bootstrap=1'));
+  assert.equal(reads,1,JSON.stringify(patch));
+ }
+});
+test('plain profile failure is bounded when the network stays unavailable',async()=>{
+ let reads=0;const s=setup(async()=>{reads++;throw Error()});s.c.setTimeout=fn=>fn();
+ await assert.rejects(s.c.requestProfileBootstrap('/users/me?bootstrap=1'));
+ assert.equal(reads,2);
+});

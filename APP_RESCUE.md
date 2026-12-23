@@ -885,3 +885,11 @@ same platform and account without replaying acceptance. Mailing eligibility
 does not determine the film prompt. A missing, declined, mismatched or
 unconfirmed choice still presents the local button. Existing local receipts
 and unsigned web entry need no lookup. Explicit clicks continue immediately.
+
+2026-12-23 v995 — Keep the signed profile bootstrap read recoverable after
+a plain Error without a status or application code. One bounded retry after
+900 ms, subject to visibility, connectivity and the original identity.
+Fast network failure of the reserve readiness probe can use the same pinned
+alias as a timeout, after verifying readiness and the saved sequence barrier.
+Negative readiness, HTTP refusals and legacy visit writes are not replayed.
+Rendering alone still cannot satisfy the startup watchdog.

@@ -165,7 +165,10 @@ function createRFParallelTransport(config){
         // The first completed read, cancellation or deadline stops it too.
         const retryConfig=paymentConfig && target===1 && reserveReadRoute &&
           ['readiness_timeout','readiness_network'].includes(result.phase);
-        if(retryConfig || (result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me')){
+        const bootstrap=path.split('?')[0]==='/users/me';
+        const retryProfile=bootstrap && (result.phase==='readiness_timeout' ||
+          (target===1 && reserveReadRoute && result.phase==='readiness_network'));
+        if(retryConfig || retryProfile){
           fact(target,result.phase,result.http);
           // Reuse the second probe slot. Verify the alternate origin itself
           // before sending the same read there. It cannot change the
@@ -179,6 +182,9 @@ function createRFParallelTransport(config){
         if(!ready)fact(target,result.phase,result.http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
+        if(bootstrap && target===1 && base===reserveReadRoute && ready.own_seq<returnBarrier){
+          fact(target,'barrier');fail();return;
+        }
         send(target,base);
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||lectureAudio.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));

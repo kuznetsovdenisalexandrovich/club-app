@@ -101,3 +101,30 @@ for(const kind of ['bootstrap','film'])test(kind+' does not restart the deadline
   assert(calls.some(x=>x.url.startsWith(alias)&&!x.url.endsWith('readiness')));
   assert(calls.every(x=>x.o.signal.aborted));
 });
+
+for (const patch of [null,{ready:false},{node:'selectel'},{protocol:1},{own_seq:9}]) {
+ test('primary-first bootstrap after fast network failures checks alias readiness and freshness '+JSON.stringify(patch),async()=>{
+  const calls=[];
+  const c={module:{exports:{}},URL,Request,Response,Headers,AbortController,DOMException,setTimeout,clearTimeout};
+  c.window=c;vm.createContext(c);vm.runInContext(src('rf-parallel.js').split('\n(function(){')[0],c);
+  const transport=c.module.exports.createRFParallelTransport({
+   endpoints:[primary,standby],aliases:[alias],
+   storage:{getItem:()=>JSON.stringify({active:0,returnBarrier:10}),setItem(){}},
+   fetch:async(url,o)=>{
+    calls.push(url);
+    if(url===alias+'/rf/readiness')return json({...ready,...patch});
+    if(url.startsWith(alias))return json({found:true,is_member:true});
+    throw Error('unreachable');
+   }
+  });
+  const expected=[profile,standby+'/rf/readiness',alias+'/rf/readiness'];
+  if(patch)await assert.rejects(transport.request(profile),/unreachable/);
+  else{
+   const result=await transport.request(profile);
+   assert.equal((await result.json()).is_member,true);
+   expected.push(profile.replace(primary,alias));
+  }
+  assert.deepEqual(calls,expected);
+  assert.equal(transport.state().active,'selectel');
+ });
+}

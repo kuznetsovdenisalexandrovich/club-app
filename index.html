@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v994 -->
+<!-- FILE_VERSION: index-v995 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v994';
+window.CLUB_BUILD_ID = 'app-v995';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -20762,7 +20762,10 @@ function createRFParallelTransport(config){
         // The first completed read, cancellation or deadline stops it too.
         const retryConfig=paymentConfig && target===1 && reserveReadRoute &&
           ['readiness_timeout','readiness_network'].includes(result.phase);
-        if(retryConfig || (result.phase==='readiness_timeout' && path.split('?')[0]==='/users/me')){
+        const bootstrap=path.split('?')[0]==='/users/me';
+        const retryProfile=bootstrap && (result.phase==='readiness_timeout' ||
+          (target===1 && reserveReadRoute && result.phase==='readiness_network'));
+        if(retryConfig || retryProfile){
           fact(target,result.phase,result.http);
           // Reuse the second probe slot. Verify the alternate origin itself
           // before sending the same read there. It cannot change the
@@ -20776,6 +20779,9 @@ function createRFParallelTransport(config){
         if(!ready)fact(target,result.phase,result.http);
         fact(target,!ready?'readiness_failed':target===0&&ready.peer_seq<returnBarrier?'barrier':'ready');
         if(!ready||(target===0&&ready.peer_seq<returnBarrier)){fail();return;}
+        if(bootstrap && target===1 && base===reserveReadRoute && ready.own_seq<returnBarrier){
+          fact(target,'barrier');fail();return;
+        }
         send(target,base);
       };
       deadline=setTimeout(abort,/^\/auth\/(?:pass|me)(?:\?|$)/.test(path)?(config.authTimeoutMs||12000):(config.readTimeoutMs||(/^\/media\//.test(path)||lectureAudio.test(path)||path.split('?')[0]==='/users/me'?12000:7000)));
@@ -24265,14 +24271,23 @@ async function requestProfileBootstrap(url) {
   // Keep the outer deadline through JSON without cutting that read to 3s.
   // This budget applies only to bootstrap; visits and mutations are unchanged.
   const attemptTimeoutMs=27000;
+  const owner=typeof telegramId==='undefined'?null:String(telegramId);
   try { return await apiRequest(url,{},attemptTimeoutMs); }
   catch(error) {
-    const transient=error&&(error.name==='AbortError'||error.name==='TypeError');
-    if(!transient||(typeof navigator!=='undefined'&&navigator.onLine===false))throw error;
+    // Some WebViews report a plain Error without a status when the network
+    // drops. Retry only the initial profile read, never an HTTP refusal.
+    const plain=error?.name==='Error' && !error.code && /\/users\/me\?/.test(url) &&
+      /[?&]bootstrap=1(?:&|$)/.test(url);
+    const transient=plain||error?.name==='AbortError'||error?.name==='TypeError';
+    const blocked=()=> (typeof navigator!=='undefined'&&navigator.onLine===false) ||
+      (owner!==null&&String(telegramId)!==owner);
+    if(!transient || error.status || error.rfTrace?.some(f=>f.phase==='headers'&&f.http>=400) || blocked())throw error;
+    if(plain&&!document.hidden)await new Promise(resolve=>setTimeout(resolve,900));
     if(document.hidden)await new Promise(resolve=>{
       const resume=()=>{if(!document.hidden){document.removeEventListener('visibilitychange',resume);resolve();}};
       document.addEventListener('visibilitychange',resume);resume();
     });
+    if(blocked())throw error;
     // The fresh attempt rechecks both routes. No visits, payments or mutations here.
     try { return await apiRequest(url,{},attemptTimeoutMs); }
     catch(finalError) {
