@@ -876,3 +876,12 @@ has a grant, the regular route offers to view it before confirmation. A missing
 or unverified grant on card30 cannot start regular checkout or route to a
 generic bot checkout. Web launches resume after session resolution. Keep the
 existing primary-only write, explicit confirmation and target-aware rescue.
+
+2026-12-23 v993 — On a film link without a local receipt, Telegram and VK
+can recover the current document's data choice via the signed choices endpoint.
+The status lookup starts alongside launch, is shared with the film gate and
+has an 1800 ms deadline. A confirmed match is kept in page memory for the
+same platform and account without replaying acceptance. Mailing eligibility
+does not determine the film prompt. A missing, declined, mismatched or
+unconfirmed choice still presents the local button. Existing local receipts
+and unsigned web entry need no lookup. Explicit clicks continue immediately.

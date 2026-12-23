@@ -4,15 +4,15 @@ const texts={title:'Данные и рассылки',filmTitle:'Перед пр
 for(const [k,v] of Object.entries(texts))APP_TEXTS['legalcenter.'+k]={c:'Данные и рассылки',l:v,w:'Раздел данных',i:true,t:v};
 const label=k=>t('legalcenter.'+k),base='https://kuznetsovdenisalexandrovich.github.io/club-app/legal',endpoint='https://bot.youselllikeagod-magazine.ru/content/legal-choices';
 let legalChecking=false;
-let filmBackdrop=null,modal=null,state=null,busy=false,run=0,mode='settings',continueFilm=null,identity=null,sessionPromise=null,validUntil=0,visit='',declined=false,choice={data:false,ads:false};
+let filmBackdrop=null,modal=null,state=null,busy=false,run=0,mode='settings',continueFilm=null,identity=null,sessionPromise=null,visit='',declined=false,choice={data:false,ads:false};
 function legalInitialAuth(){if(isInsideVk())return {platform:'vk',launch:vkLaunchQuery()};const launch=window.Telegram?.WebApp?.initData||new URLSearchParams(tgLaunchData()).get('tgWebAppData')||'';return launch?{platform:'tg',launch}:null;}
 async function legalAuth(){const known=legalInitialAuth();if(known){identity=known;return known;}if(identity?.platform==='web')return identity;if(!sessionPromise)sessionPromise=(async()=>{let token='';try{token=localStorage.getItem('club_legal_web')||'';}catch(e){}const d=await apiRequest('https://bot.youselllikeagod-magazine.ru/content/legal-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})},15000);try{localStorage.setItem('club_legal_web',d.token);}catch(e){}identity={platform:'web',launch:d.token};return identity;})().finally(()=>sessionPromise=null);return sessionPromise;}
-async function legalRequest(body={}){
+async function legalRequest(body={},timeout=15000){
  const controller=new AbortController();let timer;
  // Bound the complete operation, including session/transport preparation.
  // Aborting fetch alone cannot release a wrapper stuck before its fetch call.
- const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new DOMException('Legal request timed out','AbortError'));},15000);});
- const request=(async()=>{const auth=await legalAuth();if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');return apiRequest(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...auth,...body})},15000);})();
+ const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new DOMException('Legal request timed out','AbortError'));},timeout);});
+ const request=(async()=>{const auth=await legalAuth();if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');return apiRequest(endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...auth,...body})},timeout);})();
  try{return await Promise.race([request,deadline]);}finally{clearTimeout(timer);}
 }
 // Public film confirmation is local. It never grants membership or bot mailing.
@@ -35,10 +35,23 @@ function filmLocalChoice(){
  return value?.version===filmConsentVersion&&value.accepted===true?value:null;
 }
 function filmStoreChoice(value,key=filmConsentKey()){
+ filmLookup=null;
  filmLocalMemory.set(key||'session',value);
  if(key)try{if(value)localStorage.setItem(key,JSON.stringify(value));else localStorage.removeItem(key);}catch(e){}
 }
+// Only a signed account can recover an existing choice without local storage.
+// Keep the result in this page, never enqueue it as a new acceptance.
+let filmLookup=null;
 function filmClearChoice(){filmStoreChoice(null);}
+function filmStatusForAccount(){
+ const key=filmConsentKey();
+ if(!key||key.endsWith(':web')||filmLocalChoice()||navigator.onLine===false||pendingSettingsSave)return null;
+ if(filmLookup?.key===key&&filmLookup.until>Date.now())return filmLookup;
+ const check={key,until:Date.now()+10000};
+ check.result=legalRequest({},1800).then(d=>d?.version===filmConsentVersion&&d.data===true&&d.data_declined===false,()=>false);
+ filmLookup=check;
+ return check;
+}
 async function filmSyncChoice(){
  const key=filmConsentKey(),receipt=filmLocalChoice();
  if(!key||!receipt?.pending||filmSyncing||filmSyncAttempts>=3||navigator.onLine===false)return;
@@ -111,8 +124,12 @@ function legalFeedback(text){
  status.tabIndex=-1;
  return status;
 }
-function legalSaved(d){state=d;window.clubFilmLegalToken=d.film_token||'';validUntil=(d.can_receive??(d.data&&d.ads))?Date.now()+30000:0;}
+function legalSaved(d){state=d;window.clubFilmLegalToken=d.film_token||'';}
 let pendingSettingsSave=null;
+// Overlap the bounded lookup with normal deep-link startup, never unrelated launches.
+if(typeof filmBrowseDeferred==='function'&&filmBrowseDeferred()&&!new URLSearchParams(location.search).has('view')){
+ filmStatusForAccount();
+}
 async function legalSaveChoice(p,on){
  if(busy||!state||pendingSettingsSave)return;
  const n=run;
@@ -173,10 +190,23 @@ function applySettings(d){
  legalSaved(d);
 }
 async function legalOpen(kind='settings',next=null){
+ if(kind==='settings')filmLookup=null;
  legalClose(false);const n=run;mode=kind;continueFilm=next;state=null;busy=false;declined=false;choice={data:false,ads:false};
  legalChecking=true;
  if(kind==='film'){
   if(typeof prepareClubFilm==='function')prepareClubFilm();
+  const check=filmStatusForAccount();
+  if(check){
+   const accepted=await check.result;
+   if(n!==run)return;
+   if(check.key!==filmConsentKey()||check!==filmLookup){legalClose(false);return;}
+   if(accepted){
+    filmLocalMemory.set(check.key,{version:filmConsentVersion,accepted:true,pending:false});
+    legalClose(false);
+    if(next)next();
+    return;
+   }
+  }
   visit=crypto.randomUUID().replaceAll('-','');
  }
  legalShowModal();
@@ -224,12 +254,12 @@ let promptChecks=0,promptChecking=false;
 const promptTimer=setInterval(async()=>{
  if(++promptChecks>120){clearInterval(promptTimer);return;}
  if(filmLocalChoice()){clearInterval(promptTimer);return;}
- if(promptChecking||document.hidden||typeof splashHidden==='undefined'||!splashHidden||!legalInitialAuth()||new URLSearchParams(location.search).has('view'))return;
+ if((typeof filmLookup!=='undefined'&&filmLookup?.until>Date.now())||promptChecking||document.hidden||typeof splashHidden==='undefined'||!splashHidden||!legalInitialAuth()||new URLSearchParams(location.search).has('view'))return;
  if(legalChecking||modal||document.querySelector('dialog[open]')||document.querySelector('video:not([paused])')&&[...document.querySelectorAll('video')].some(v=>!v.paused))return;
  promptChecking=true;const before=run;
  try{const d=await legalRequest({claim_prompt:true});clearInterval(promptTimer);if(d.show_prompt&&before===run&&!legalChecking&&!modal){if(d.lead_data_gate){if(!d.data&&!d.data_declined)await window.ensureClubDataConsent({},d);}else if(!(d.can_receive??(d.data&&d.ads)))await legalOpen();}}catch(e){}finally{promptChecking=false;}
 },500);
-window.openLegalCenter=()=>legalOpen();window.ensureClubFilmConsent=next=>{if(filmLocalChoice()){void filmSyncChoice();return true;}if(state&&(state.can_receive??(state.data&&state.ads))&&validUntil>Date.now())return true;if((legalChecking||modal)&&mode==='film')return false;legalOpen('film',next);return false;};
+window.openLegalCenter=()=>legalOpen();window.ensureClubFilmConsent=next=>{if(filmLocalChoice()){void filmSyncChoice();return true;}if((legalChecking||modal)&&mode==='film')return false;legalOpen('film',next);return false;};
 window.addEventListener('pagehide',()=>{let pending='';try{pending=sessionStorage.getItem('club_legal_pending')||'';}catch(e){}if(!pending||!identity)return;const body=JSON.stringify({...identity,event:'left',attempt:pending});try{navigator.sendBeacon(endpoint,new Blob([body],{type:'application/json'}));}catch(e){}});
 window.addEventListener('pageshow',()=>{let pending='';try{pending=sessionStorage.getItem('club_legal_pending')||'';}catch(e){}if(pending)legalEvent('returned',pending);});
 })();

@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),vm=requir
 const source=fs.readFileSync(__dirname+'/../legal-center.js','utf8');
 function setup(){
  const metrics={shown:0,requests:0};let resolve;
- const c={pendingSettingsSave:null,run:0,mode:'settings',modal:null,state:null,busy:false,declined:false,legalChecking:false,continueFilm:null,validUntil:0,Date,crypto:{randomUUID:()=> 'id'},prepareClubFilm(){},legalRender(){},legalShowModal(){metrics.shown++;c.modal={};},legalClose(){c.run++;c.legalChecking=false;c.continueFilm=null;c.modal=null;},legalRequest(){metrics.requests++;return new Promise(r=>resolve=r)},legalSaved(d){c.state=d;c.validUntil=Date.now()+30000},legalEvent(){},label:x=>x,filmLocalChoice:()=>null,filmSyncChoice(){},ClubAppRescue:{mark(){}}};c.window=c;
+ const c={filmStatusForAccount:()=>null,filmLookup:null,pendingSettingsSave:null,run:0,mode:'settings',modal:null,state:null,busy:false,declined:false,legalChecking:false,continueFilm:null,validUntil:0,Date,crypto:{randomUUID:()=> 'id'},prepareClubFilm(){},legalRender(){},legalShowModal(){metrics.shown++;c.modal={};},legalClose(){c.run++;c.legalChecking=false;c.continueFilm=null;c.modal=null;},legalRequest(){metrics.requests++;return new Promise(r=>resolve=r)},legalSaved(d){c.state=d;c.validUntil=Date.now()+30000},legalEvent(){},label:x=>x,filmLocalChoice:()=>null,filmSyncChoice(){},ClubAppRescue:{mark(){}}};c.window=c;
  vm.createContext(c);vm.runInContext(source.slice(source.indexOf('function applySettings('),source.indexOf('// Data-only gate.'))+source.slice(source.indexOf('window.openLegalCenter='),source.indexOf("window.addEventListener('pagehide'")),c);
  return {c,metrics,resolve:d=>resolve(d)};
 }
