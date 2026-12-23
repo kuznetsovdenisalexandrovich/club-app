@@ -85,6 +85,7 @@ test('report includes only confirmed, retained URLs after partial screenshot fai
   assert.match(r.note,/№2/);
   assert.equal(r.shots[1].preview,'local3');
   c.qaDropShot(0);
+  assert.match(r.note,/№2/);
   await c.qaSend();
   assert.deepEqual(sent[0].shots,['/media/image3']);
   assert(!JSON.stringify(sent).includes('local3'));
@@ -167,4 +168,21 @@ test('a superseded page cannot append to the next search or unlock its button',a
  await next;
  assert.deepEqual(list.children,['first','current']);
  assert(!more.disabled);
+});
+
+test('only a confirmed, numbered ticket clears the report and shows its number',async()=>{
+  for(const receipt of [{ok:true,id:0},{ok:true,id:-2},{ok:'false',id:1},{ok:true,id:'invalid'},{ok:true,id:123,notified:false}]){
+    const c=reports(async()=>receipt);
+    const notes=[];c.showToast=text=>notes.push(text);
+    c.qaReportForUser().text='Описание';
+    await c.qaSend();
+    if(receipt.id===123){
+      assert.equal(c.qaDraft(),'');
+      assert.match(notes[0],/№123/);
+    }else{
+      assert.equal(c.qaDraft(),'Описание');
+      assert.equal(notes.length,0);
+      assert.match(c.qaReportForUser().note,/не подтверждена/);
+    }
+  }
 });

@@ -24,9 +24,9 @@ test('correct browser touch adjustment only for a backdrop tap, never a control 
   let dismissals=0,hit;
   const overlay={click:()=>dismissals++};
   const panel={parentElement:overlay,addEventListener:(type,fn)=>handlers[type]=fn};
-  const start=html.indexOf("for(const panel of document.querySelectorAll('[data-compact-dialog]");
+  const start=html.indexOf("function bindCompactBackdrop(panel)");
   assert.ok(start>0);
-  vm.runInNewContext(html.slice(start,html.indexOf('  let queued=false;',start)),{
+  vm.runInNewContext(html.slice(start,html.indexOf("window.addEventListener('DOMContentLoaded'",start))+'bindCompactBackdrop(panel)',{panel,
     document:{querySelectorAll:()=>[panel],elementFromPoint:()=>hit}
   });
   const tap={pointerType:'touch',target:panel,detail:1};
