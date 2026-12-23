@@ -893,3 +893,13 @@ Fast network failure of the reserve readiness probe can use the same pinned
 alias as a timeout, after verifying readiness and the saved sequence barrier.
 Negative readiness, HTTP refusals and legacy visit writes are not replayed.
 Rendering alone still cannot satisfy the startup watchdog.
+
+## Сторис при медленном соединении
+
+Без продвижения воспроизведения переключаем источник через 8 секунд. Если браузер
+сообщает о поступлении данных, даём ещё 4 секунды один раз до следующего продвижения.
+Поздний таймер предыдущего замера игнорируем. При паузе или скрытии откладываем
+обработку ошибки до возобновления. Непросмотренную сторис не пропускаем.
+В отчёте story_failure различает основной и резервный адреса, ожидание старта,
+остановку, ошибку медиа и отказ play. HTTP 0 оставляем неизвестным статусом.
+Проверки находятся в tests/story_playback.cjs и tests/client_diagnostics.cjs.

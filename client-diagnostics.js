@@ -79,7 +79,7 @@
   });
  }
  function reportResource(info){
-  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(resourceMedia.has(info))detail+='; media_kind='+resourceMedia.get(info);if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(resourceMedia.has(info))detail+='; media_kind='+resourceMedia.get(info);if(info.story)detail+='; story='+info.story;if(info.storyFailure)detail+='; story_failure='+info.storyFailure;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -137,6 +137,10 @@
   var info=resourceInfo(video,false);
   if(!info||info.type!=='video')return;
   storyReported=true;
+  if(/^(primary|reserve)_(startup|stall|media|play)$/.test(video.clubStoryFailure||'')){
+   info.storyFailure=video.clubStoryFailure;
+   if(info.cause==='browser_unknown'&&/_(startup|stall)$/.test(info.storyFailure))info.cause='progress_timeout';
+  }
   info.story=/^[1-9][0-9]{0,9}$/.test(String(id))?String(id):'unknown';
   resources.push(info);reportResources();
  }

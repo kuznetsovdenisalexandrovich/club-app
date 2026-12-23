@@ -215,7 +215,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   });
  }
  function reportResource(info){
-  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(resourceMedia.has(info))detail+='; media_kind='+resourceMedia.get(info);if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(resourceMedia.has(info))detail+='; media_kind='+resourceMedia.get(info);if(info.story)detail+='; story='+info.story;if(info.storyFailure)detail+='; story_failure='+info.storyFailure;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -273,6 +273,10 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   var info=resourceInfo(video,false);
   if(!info||info.type!=='video')return;
   storyReported=true;
+  if(/^(primary|reserve)_(startup|stall|media|play)$/.test(video.clubStoryFailure||'')){
+   info.storyFailure=video.clubStoryFailure;
+   if(info.cause==='browser_unknown'&&/_(startup|stall)$/.test(info.storyFailure))info.cause='progress_timeout';
+  }
   info.story=/^[1-9][0-9]{0,9}$/.test(String(id))?String(id):'unknown';
   resources.push(info);reportResources();
  }
@@ -22810,7 +22814,7 @@ function storyStop(){
   if (!state) return;
   clearTimeout(state.timer);
   const video = state.video;
-  video.onwaiting = video.onplaying = video.ontimeupdate = video.onended = video.onerror = null;
+  video.onprogress = video.onwaiting = video.onplaying = video.ontimeupdate = video.onended = video.onerror = null;
   video.pause();
   video.removeAttribute('src');
   video.load();
@@ -22831,12 +22835,18 @@ function storyStart(s, src, position, primary){
   const state = {video, position, paused:false, failed:false};
   storyPlayback = state;
   const active = () => storyPlayback === state && !state.failed;
-  const fail = () => {
+  const fail = (reason) => {
     if (!active()) return;
     clearTimeout(state.timer);
+    if (state.paused || document.hidden){
+      state.pendingFailure = reason;
+      if (document.hidden && !state.paused) storyVisibility();
+      return;
+    }
     const alt = primary && storyAlternate(src);
-    if (alt && !state.paused){ storyStart(s, alt, state.position, false); return; }
+    if (alt){ storyStart(s, alt, state.position, false); return; }
     state.failed = true;
+    video.clubStoryFailure = (primary ? 'primary_' : 'reserve_') + reason;
     viewer.classList.remove('loading');
     video.pause();
     viewer.classList.remove('paused');
@@ -22844,21 +22854,35 @@ function storyStart(s, src, position, primary){
     retry.hidden = false;
     try { window.ClubClientDiagnostics?.storyFailed(video,s.id); } catch(ignore){}
   };
-  const watch = () => {
+  // A transfer can still be active before the first frame. Allow one
+  // extra interval per freeze, never extend indefinitely on progress events.
+  let receiving = false, extended = false;
+  video.onprogress = () => {
+    if (active() && !state.paused && !document.hidden) receiving = true;
+  };
+  const watch = (delay = 8000) => {
     clearTimeout(state.timer);
-    if (!state.paused) state.timer = setTimeout(() => {
-      if (!active() || state.paused) return;
+    if (state.paused) return;
+    const timer = setTimeout(() => {
+      if (!active() || state.paused || state.timer !== timer) return;
+      if (document.hidden){ storyVisibility(); return; }
       // A suspended WebView can deliver the timeout before timeupdate.
       if (video.currentTime > state.position){
         state.position = video.currentTime;
+        receiving = extended = false;
         watch();
-      } else fail();
-    }, 8000);
+      } else if (receiving && !extended){
+        extended = true;
+        watch(4000);
+      } else fail(state.position > 0 ? 'stall' : 'startup');
+    }, delay);
+    state.timer = timer;
   };
   state.play = () => {
     if (!active()) return;
     state.paused = false;
     viewer.classList.remove('paused');
+    if (state.pendingFailure){ fail(state.pendingFailure); return; }
     watch();
     const attempt = {};
     state.attempt = attempt;
@@ -22868,7 +22892,7 @@ function storyStart(s, src, position, primary){
         state.paused = true;
         clearTimeout(state.timer);
         viewer.classList.add('paused');
-      } else fail();
+      } else fail('play');
     });
   };
   viewer.classList.add('loading');
@@ -22883,13 +22907,14 @@ function storyStart(s, src, position, primary){
   video.ontimeupdate = () => {
     if (!active() || state.paused || video.currentTime === state.position) return;
     state.position = video.currentTime;
+    receiving = extended = false;
     watch();
     if (bar && video.duration) bar.style.width = Math.min(100, state.position / video.duration * 100) + '%';
   };
   video.onended = () => { if (active()){ storyDone(s); storyNext(); } };
-  video.onerror = fail;
+  video.onerror = () => fail('media');
   video.clubStoryPlayback = true;
-  if (!src){ fail(); return; }
+  if (!src){ fail('media'); return; }
   video.src = src;
   if (position) video.currentTime = position;
   if (document.hidden){ state.paused = true; state.background = true; }

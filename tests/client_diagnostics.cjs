@@ -148,3 +148,10 @@ test('video incident keeps the content category but never sends the meeting link
  assert.equal(reports.length,1);assert.match(reports[0][1],/media_kind=meeting/);
  assert(!/PRIVATE|SECRET|reserve.test/.test(JSON.stringify(reports)));
 });
+test('story watchdog names its stage and route without inventing an HTTP status',()=>{
+ const s=setup(),reports=[];s.w.URL=URL;s.w.location.href='https://example.test/';s.w.__reportError=(...args)=>reports.push(args);
+ s.w.ClubClientDiagnostics.storyFailed({tagName:'VIDEO',clubStoryPlayback:true,clubStoryFailure:'reserve_startup',src:'https://test.invalid/test.mp4?token=SECRET'},5);
+ assert.equal(reports.length,1);const text=reports[0][1];
+ assert.match(text,/story=5; story_failure=reserve_startup/);
+ assert.match(text,/cause=progress_timeout; http=0/);assert.doesNotMatch(text,/SECRET|test\.invalid/);
+});

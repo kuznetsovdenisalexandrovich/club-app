@@ -72,3 +72,47 @@ test('only exhausted playback reports a story failure, including when a mirror s
  sources[1].onplaying();assert.equal(alerts.length,0);
  expire();assert.deepEqual(alerts,[[sources[1],1]]);
 });
+test('a late timeout cannot interrupt a newer playback sample',()=>{
+  const {sources,timers}=fixture();
+  const stale=[...timers.values()][0], v=sources[0];
+  v.currentTime=2;v.ontimeupdate();stale();
+  assert.equal(sources.length,1);
+});
+test('a slow transfer gets one bounded grace interval per source',()=>{
+  const {sources,expire,nodes}=fixture();
+  for(let i=0;i<2;i++){
+    const v=sources[i];v.onprogress();expire();
+    assert.equal(sources.length,i+1);assert(nodes['story-retry'].hidden);
+    v.onprogress();expire();
+  }
+  assert(!nodes['story-retry'].hidden);
+});
+test('actual progress on a slow mirror keeps playing at the saved position',()=>{
+  const {sources,expire,marks,nodes}=fixture();
+  const v=sources[0];v.currentTime=11;v.ontimeupdate();expire();
+  const backup=sources[1];backup.onprogress();expire();
+  assert(!backup.paused);assert.equal(backup.currentTime,11);
+  backup.onplaying();backup.currentTime=12;backup.ontimeupdate();
+  assert.deepEqual(marks,['story_view']);assert(nodes['story-retry'].hidden);
+});
+test('a source error on pause waits for explicit resume and uses the reserve',()=>{
+  const {c,sources,marks,nodes}=fixture();
+  c.storyTogglePause();sources[0].onerror();
+  assert.equal(sources.length,1);assert(nodes['story-retry'].hidden);
+  c.storyTogglePause();assert.equal(sources[1].src,reserve+path);
+  assert.deepEqual(marks,[]);
+});
+test('hidden error and stale timeout wait for the viewer to return',()=>{
+  const {c,sources,timers,nodes}=fixture();
+  const late=[...timers.values()][0];c.document.hidden=true;late();
+  c.storyVisibility();sources[0].onerror();
+  assert.equal(sources.length,1);assert(nodes['story-retry'].hidden);
+  c.document.hidden=false;c.storyVisibility();
+  assert.equal(sources[1].src,reserve+path);
+});
+test('terminal story failure distinguishes timeout during playback without exposing URLs',()=>{
+  const {c,sources,expire}=fixture(),alerts=[];
+  c.window={ClubClientDiagnostics:{storyFailed:(v,id)=>alerts.push([id,v.clubStoryFailure])}};
+  sources[0].onerror();const v=sources[1];v.currentTime=5;v.ontimeupdate();expire();
+  assert.deepEqual(alerts,[[1,'reserve_stall']]);
+});
