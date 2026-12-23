@@ -66,7 +66,7 @@
  }
  // Keep pending work separate from the strict rescue payload. The digest
  // uses only origin + path. Never put a raw URL or query in a report.
- var resourceKeys=new WeakMap(),digestCoverFailures=new WeakSet();
+ var resourceKeys=new WeakMap(),resourceMedia=new WeakMap(),digestCoverFailures=new WeakSet();
  function reportResources(){
   if(typeof w.__reportError!=='function')return;
   resources.splice(0).forEach(function(info){
@@ -79,7 +79,7 @@
   });
  }
  function reportResource(info){
-  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(resourceMedia.has(info))detail+='; media_kind='+resourceMedia.get(info);if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -103,6 +103,14 @@
   }catch(e){}
   if(!raw&&!blocked)out.cause='empty_source';
   if(!blocked&&target.error&&Number.isInteger(target.error.code)&&target.error.code>=1&&target.error.code<=4){out.media_code=target.error.code;out.cause=['','media_aborted','media_network','media_decode','media_unsupported'][target.error.code];}
+  // Classify only known paths or containers, without logging any URL or key.
+  if(tag==='video'&&url){
+   var match=/^\/media\/(film|meeting|bonus)-hls\//.exec(url.pathname);
+   var kind=match?match[1]:(typeof target.closest==='function'&&target.closest('#meeting-recording'))?'meeting':
+    (typeof target.closest==='function'&&target.closest('#funnel-film-slot'))?'film':target.clubStoryPlayback===true?'story':
+    /\.mp4$/i.test(url.pathname)?'mp4':/\.m3u8$/i.test(url.pathname)?'hls':'other';
+   resourceMedia.set(out,kind);
+  }
   // Correlate private/dynamic assets without retaining URL, query or credentials.
   try{if(url&&/^https?:$/.test(url.protocol)&&w.crypto&&w.crypto.subtle&&w.TextEncoder){
    var digest=w.crypto.subtle.digest('SHA-256',new w.TextEncoder().encode(url.origin+url.pathname)).then(function(buf){out.key=Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}).catch(function(){});

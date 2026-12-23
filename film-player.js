@@ -513,9 +513,10 @@
           this.switchSource(false,true);return;
         }
         // One bounded decoder fallback per player, retaining the VOD position.
-        // Native Android can reject HLS after playback has already progressed.
+        // Native HLS may reject a playlist even after playback has progressed.
+        // Keep the original authorized URL and play intent. Never loop decoders.
         if(code===4&&this.engine==='native'&&this.sources[this.index]?.type==='hls'&&!this.forceHls&&
-           /Android/i.test(root.navigator?.userAgent||'')&&root.Hls?.isSupported()){
+           (/Android/i.test(root.navigator?.userAgent||'')||this.options.desktopDecoderRecovery)&&root.Hls?.isSupported()){
           this.forceHls=true;this.diagnostic('milestone',{reason:'native_to_hls'});
           this.switchSource(false,true);return;
         }

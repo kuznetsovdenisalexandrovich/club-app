@@ -42,20 +42,56 @@
   }
   root.clubMediaStorage=mediaHost;
   // Public film catalog has no account/session/replication dependency.
-  root.clubPublicFilmManifest=async function(url,signal){
+  // Supplied once at build time after verifying the separate Railway service.
+  // Empty = no third route. Never accept an endpoint from a deep link.
+  const filmOrigin='';
+  const independent=/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.up\.railway\.app$/.test(filmOrigin);
+  function railwayFilmURL(requested,resume){
+    const u=new URL('/media/film',filmOrigin);
+    const edition=requested.searchParams.get('edition'),key=requested.searchParams.get('video_key');
+    if(edition){
+      if(!/^[a-f0-9]{32}$/.test(edition))throw Error('Invalid public edition');
+      u.searchParams.set('edition',edition);
+    }else if(/^v[0-9]{1,30}$/.test(key||''))u.searchParams.set('video_key',key);
+    else if(/^[a-f0-9]{32}$/.test(resume||''))u.searchParams.set('edition',resume);
+    // Never forward the RF name lookup, attribution, launch data, or session.
+    return u.href;
+  }
+  function includeIndependent(data,fromRailway){
+    if(!independent)return data;
+    const source=data.sources.find(s=>s.type==='hls'&&/^https:\/\//.test(s.url||''));
+    const u=source&&new URL(source.url);
+    const id=u&&u.pathname.match(/^\/media\/film-hls\/([a-f0-9]{32})\/([a-f0-9]{16})\/[01]\/master\.m3u8$/);
+    if(!id||id[1]!==data.film){
+      if(fromRailway)throw Error('Invalid public catalog');
+      return data;
+    }
+    // Same edition and immutable release even when both RF players disappear.
+    const path=filmOrigin+'/media/film-hls/'+id[1]+'/'+id[2]+'/0/';
+    const mirror={label:'Railway',storage:'railway_storage',delivery:'proxy',type:'hls',
+      url:path+'master.m3u8',lowUrl:path+'360/index.m3u8'};
+    return {...data,sources:fromRailway?[mirror]:[...data.sources,mirror]};
+  }
+  root.clubPublicFilmManifest=async function(url,signal,resume){
     const requested=new URL(url);
     if(requested.pathname!=='/media/film')throw Error('Invalid film manifest');
     const controller=new AbortController(),abort=()=>controller.abort();
     if(signal?.aborted)throw new DOMException('Aborted','AbortError');
     signal?.addEventListener('abort',abort,{once:true});
     const timer=setTimeout(abort,12000);
-    let hedge;
+    let hedge,edgeTimer;
     const read=async origin=>{
-      const response=await probeFetch(origin+requested.pathname+requested.search,{signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
+      const edge=independent&&origin===filmOrigin;
+      const requestURL=edge?railwayFilmURL(requested,resume):origin+requested.pathname+requested.search;
+      const response=await probeFetch(requestURL,
+        {signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
       const data=await response.json();
       if(!response.ok)throw Object.assign(Error(String(data.detail||'Film catalog unavailable')),{status:response.status});
       if(!Array.isArray(data.sources)||!data.sources.length)throw Error('Empty film catalog');
-      return {ok:true,status:200,url:origin+requested.pathname,json:async()=>data};
+      const expected=edge&&new URL(requestURL).searchParams.get('edition');
+      if(expected&&expected!==data.film)throw Error('Edition mismatch');
+      const manifest=includeIndependent(data,edge);
+      return {ok:true,status:200,url:origin+requested.pathname,json:async()=>manifest};
     };
     try{
       const cancelled=new Promise((_,reject)=>{
@@ -70,8 +106,17 @@
         if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
         return read('https://reserve-api.youselllikeagod-magazine.ru');
       });
-      return await Promise.race([Promise.any([defaults,alternate]),cancelled]);
-    }finally{clearTimeout(timer);clearTimeout(hedge);abort();signal?.removeEventListener('abort',abort);}
+      const local=Promise.any([defaults,alternate]);
+      if(!independent)return await Promise.race([local,cancelled]);
+      const mirror=new Promise(resolve=>{
+        edgeTimer=setTimeout(resolve,3000);
+        local.catch(resolve);
+      }).then(()=>{
+        if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
+        return read(filmOrigin);
+      });
+      return await Promise.race([Promise.any([local,mirror]),cancelled]);
+    }finally{clearTimeout(timer);clearTimeout(hedge);clearTimeout(edgeTimer);abort();signal?.removeEventListener('abort',abort);}
   };
   root.clubPublicFilmFetch=function(url,signal){
     const u=new URL(url);

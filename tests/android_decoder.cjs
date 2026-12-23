@@ -49,3 +49,17 @@ vm.runInNewContext(fs.readFileSync(repo+'/film-player.js','utf8'),ctx);
  script=null;context.navigator.userAgent='iPhone';await context.filmEngineReady();assert.equal(script,null);
  console.log('OK optional Android decoder preload never delays native playback');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+{
+ const original=Element.prototype.canPlayType;Element.prototype.canPlayType=()=> 'probably';
+ ctx.navigator={userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'};
+ const trace=[],url='https://mirror.test/media/meeting-hls/id/master.m3u8?signature=fixture';
+ const p=new ctx.ClubFilmPlayer(new Element('div'),{desktopDecoderRecovery:true,sources:[{url,type:'hls'}],text:k=>k,onEvent:()=>{},onDiagnostic:e=>trace.push(e)});
+ p.play();p.video.duration=6500;p.video.readyState=4;p.video.currentTime=5520;p.video.fire('timeupdate');
+ p.video.error={code:4};p.video.fire('error');
+ assert.equal(p.engine,'hls');assert.equal(p.hls.url,url);assert.equal(p.position,5520);
+ p.video.currentTime=0;p.video.fire('loadedmetadata');assert.equal(p.video.currentTime,5520);
+ assert(!trace.some(e=>e.event==='recovered'));
+ p.video.error=null;p.video.currentTime=5521;p.video.fire('timeupdate');
+ assert(trace.some(e=>e.event==='recovered'));p.destroy();Element.prototype.canPlayType=original;delete ctx.navigator;
+ console.log('OK desktop media error 4 keeps the protected source and 5520s position');
+}

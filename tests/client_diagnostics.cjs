@@ -142,3 +142,9 @@ test('digest keeps first failure evidence and alerts once on mirror failure with
  assert.equal(reports.length,2);assert.match(reports[1][0],/обложка дайджеста №2/);
  assert.equal(reports[1][2],'resource_load');assert.ok(!JSON.stringify(reports).includes('SECRET'));
 });
+test('video incident keeps the content category but never sends the meeting link',()=>{
+ const s=setup(),reports=[];s.w.URL=URL;s.w.location.href='https://example.test/';s.w.__reportError=(...args)=>reports.push(args);
+ s.events.error({target:{tagName:'VIDEO',src:'https://reserve.test/media/meeting-hls/PRIVATE/master.m3u8?signature=SECRET',error:{code:4}}});
+ assert.equal(reports.length,1);assert.match(reports[0][1],/media_kind=meeting/);
+ assert(!/PRIVATE|SECRET|reserve.test/.test(JSON.stringify(reports)));
+});

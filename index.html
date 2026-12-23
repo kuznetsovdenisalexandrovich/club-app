@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v996 -->
+<!-- FILE_VERSION: index-v997 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v996';
+window.CLUB_BUILD_ID = 'app-v997';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -202,7 +202,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
  }
  // Keep pending work separate from the strict rescue payload. The digest
  // uses only origin + path. Never put a raw URL or query in a report.
- var resourceKeys=new WeakMap(),digestCoverFailures=new WeakSet();
+ var resourceKeys=new WeakMap(),resourceMedia=new WeakMap(),digestCoverFailures=new WeakSet();
  function reportResources(){
   if(typeof w.__reportError!=='function')return;
   resources.splice(0).forEach(function(info){
@@ -215,7 +215,7 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   });
  }
  function reportResource(info){
-  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
+  try{var detail='attempt='+(parent||'unbound')+'; type='+info.type+'; origin='+info.origin+'; cause='+info.cause+'; http='+info.http+'; online='+info.online+'; visible='+info.visible;if(resourceMedia.has(info))detail+='; media_kind='+resourceMedia.get(info);if(info.story)detail+='; story='+info.story;if(info.key)detail+='; resource_key='+info.key;w.__reportError(digestCoverFailures.has(info)?'Не загрузилась обложка дайджеста №2 с обоих адресов':info.story?'Не удалось воспроизвести сторис':'Не загрузился ресурс приложения: '+info.asset,detail,'resource_load');}catch(e){}
  }
  function resourceInfo(target, blocked){
   var tag=String(target&&target.tagName||'').toLowerCase();
@@ -239,6 +239,14 @@ else {root.createClubBotTransport=createClubBotTransport;const t=createClubBotTr
   }catch(e){}
   if(!raw&&!blocked)out.cause='empty_source';
   if(!blocked&&target.error&&Number.isInteger(target.error.code)&&target.error.code>=1&&target.error.code<=4){out.media_code=target.error.code;out.cause=['','media_aborted','media_network','media_decode','media_unsupported'][target.error.code];}
+  // Classify only known paths or containers, without logging any URL or key.
+  if(tag==='video'&&url){
+   var match=/^\/media\/(film|meeting|bonus)-hls\//.exec(url.pathname);
+   var kind=match?match[1]:(typeof target.closest==='function'&&target.closest('#meeting-recording'))?'meeting':
+    (typeof target.closest==='function'&&target.closest('#funnel-film-slot'))?'film':target.clubStoryPlayback===true?'story':
+    /\.mp4$/i.test(url.pathname)?'mp4':/\.m3u8$/i.test(url.pathname)?'hls':'other';
+   resourceMedia.set(out,kind);
+  }
   // Correlate private/dynamic assets without retaining URL, query or credentials.
   try{if(url&&/^https?:$/.test(url.protocol)&&w.crypto&&w.crypto.subtle&&w.TextEncoder){
    var digest=w.crypto.subtle.digest('SHA-256',new w.TextEncoder().encode(url.origin+url.pathname)).then(function(buf){out.key=Array.from(new Uint8Array(buf)).map(function(x){return x.toString(16).padStart(2,'0');}).join('');}).catch(function(){});
@@ -4904,6 +4912,17 @@ html[data-tg-native-back] #view-reviews .review-heading .icon-btn{display:none!i
 #view-access #access-buttons .access-btn{min-height:48px;padding:12px 16px;margin:0!important;font-size:15px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;scroll-margin-block:24px}
 #view-access #server-payment-status{display:grid;gap:14px;min-width:0;font-size:14px;line-height:1.5}
 #view-access #server-payment-status:empty{display:none}
+#view-access .card:has(#access-buttons>:is(.access-error,.film-payment-contact))>:is(div:first-child,.access-intro){display:none}
+#view-access #access-buttons:has(>.film-payment-contact) .empty{padding:0;text-align:left;color:var(--text);font-size:14px}
+#view-access>.payment-help-link,#view-access #access-buttons .payment-help-link{color:var(--club-link-ink,var(--warm));text-decoration-color:currentColor}
+#view-access #access-buttons:has(>.access-error) .access-btn:first-of-type:not(.payment-help-secondary){color:var(--text)}
+#view-access #access-buttons:has(>.access-error) .access-btn:first-of-type:focus-visible{outline-offset:2px}
+#view-access #access-buttons:has(>.access-error){gap:16px}
+#view-access.active #access-buttons .payment-help-link{color:var(--club-link-ink);text-decoration-color:currentColor}
+@media(max-height:700px){
+  #app-shell:has(> #view-access.active #access-buttons>.access-error)>header{display:none!important}
+  #view-access.active:has(#access-buttons>.access-error){padding-top:calc(var(--safe-top,0px) + 12px)}
+}
 #view-access .access-error{font-size:14px;line-height:1.5;color:var(--text)}
 :is(#view-access,#view-payment-help) .film-chip{position:static;width:fit-content;max-width:100%;margin:16px auto;padding:12px 16px;box-shadow:none;overflow-wrap:anywhere}
 :is(#view-access,#view-payment-help) .film-chip::before{display:none}
@@ -11431,7 +11450,7 @@ async function openMeetingRecording(id){
   if(gen!==meetingGeneration)return;
   body.replaceChildren();
   const nativeStartupRecovery=/Android/i.test(window.navigator?.userAgent||'');
-  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
+  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
  }catch(e){if(gen!==meetingGeneration)return;body.replaceChildren();const message=document.createElement('p');message.textContent='Запись пока не загрузилась. Попробуй ещё раз.';body.append(message);const b=document.createElement('button');b.className='lec-link-btn';b.textContent='Повторить';b.onclick=()=>openMeetingRecording(id);body.append(b);}
 }
 let meetingNoticeTimer;
@@ -14090,7 +14109,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
 
 <!-- Строка «вернуться к фильму» после закрытия PiP крестиком —
      [stated] Denis 23.08: «однозначно делаем» -->
-<div class="film-chip" id="film-chip" style="display:none" onclick="filmChipReturn()" data-text="film.chip">Вернуться к фильму</div>
+<button type="button" class="film-chip" id="film-chip" style="display:none" onclick="filmChipReturn()" data-text="film.chip">Вернуться к фильму</button>
 
 <div class="center-msg" id="web-login-screen" style="display:none">
   <button type="button" id="login-return-to-app" class="lec-link-btn" hidden onclick="returnFromDemoLogin()">← Вернуться в приложение</button>
@@ -18430,20 +18449,56 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
   }
   root.clubMediaStorage=mediaHost;
   // Public film catalog has no account/session/replication dependency.
-  root.clubPublicFilmManifest=async function(url,signal){
+  // Supplied once at build time after verifying the separate Railway service.
+  // Empty = no third route. Never accept an endpoint from a deep link.
+  const filmOrigin='';
+  const independent=/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.up\.railway\.app$/.test(filmOrigin);
+  function railwayFilmURL(requested,resume){
+    const u=new URL('/media/film',filmOrigin);
+    const edition=requested.searchParams.get('edition'),key=requested.searchParams.get('video_key');
+    if(edition){
+      if(!/^[a-f0-9]{32}$/.test(edition))throw Error('Invalid public edition');
+      u.searchParams.set('edition',edition);
+    }else if(/^v[0-9]{1,30}$/.test(key||''))u.searchParams.set('video_key',key);
+    else if(/^[a-f0-9]{32}$/.test(resume||''))u.searchParams.set('edition',resume);
+    // Never forward the RF name lookup, attribution, launch data, or session.
+    return u.href;
+  }
+  function includeIndependent(data,fromRailway){
+    if(!independent)return data;
+    const source=data.sources.find(s=>s.type==='hls'&&/^https:\/\//.test(s.url||''));
+    const u=source&&new URL(source.url);
+    const id=u&&u.pathname.match(/^\/media\/film-hls\/([a-f0-9]{32})\/([a-f0-9]{16})\/[01]\/master\.m3u8$/);
+    if(!id||id[1]!==data.film){
+      if(fromRailway)throw Error('Invalid public catalog');
+      return data;
+    }
+    // Same edition and immutable release even when both RF players disappear.
+    const path=filmOrigin+'/media/film-hls/'+id[1]+'/'+id[2]+'/0/';
+    const mirror={label:'Railway',storage:'railway_storage',delivery:'proxy',type:'hls',
+      url:path+'master.m3u8',lowUrl:path+'360/index.m3u8'};
+    return {...data,sources:fromRailway?[mirror]:[...data.sources,mirror]};
+  }
+  root.clubPublicFilmManifest=async function(url,signal,resume){
     const requested=new URL(url);
     if(requested.pathname!=='/media/film')throw Error('Invalid film manifest');
     const controller=new AbortController(),abort=()=>controller.abort();
     if(signal?.aborted)throw new DOMException('Aborted','AbortError');
     signal?.addEventListener('abort',abort,{once:true});
     const timer=setTimeout(abort,12000);
-    let hedge;
+    let hedge,edgeTimer;
     const read=async origin=>{
-      const response=await probeFetch(origin+requested.pathname+requested.search,{signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error'});
+      const edge=independent&&origin===filmOrigin;
+      const requestURL=edge?railwayFilmURL(requested,resume):origin+requested.pathname+requested.search;
+      const response=await probeFetch(requestURL,
+        {signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
       const data=await response.json();
       if(!response.ok)throw Object.assign(Error(String(data.detail||'Film catalog unavailable')),{status:response.status});
       if(!Array.isArray(data.sources)||!data.sources.length)throw Error('Empty film catalog');
-      return {ok:true,status:200,url:origin+requested.pathname,json:async()=>data};
+      const expected=edge&&new URL(requestURL).searchParams.get('edition');
+      if(expected&&expected!==data.film)throw Error('Edition mismatch');
+      const manifest=includeIndependent(data,edge);
+      return {ok:true,status:200,url:origin+requested.pathname,json:async()=>manifest};
     };
     try{
       const cancelled=new Promise((_,reject)=>{
@@ -18458,8 +18513,17 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
         if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
         return read('https://reserve-api.youselllikeagod-magazine.ru');
       });
-      return await Promise.race([Promise.any([defaults,alternate]),cancelled]);
-    }finally{clearTimeout(timer);clearTimeout(hedge);abort();signal?.removeEventListener('abort',abort);}
+      const local=Promise.any([defaults,alternate]);
+      if(!independent)return await Promise.race([local,cancelled]);
+      const mirror=new Promise(resolve=>{
+        edgeTimer=setTimeout(resolve,3000);
+        local.catch(resolve);
+      }).then(()=>{
+        if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
+        return read(filmOrigin);
+      });
+      return await Promise.race([Promise.any([local,mirror]),cancelled]);
+    }finally{clearTimeout(timer);clearTimeout(hedge);clearTimeout(edgeTimer);abort();signal?.removeEventListener('abort',abort);}
   };
   root.clubPublicFilmFetch=function(url,signal){
     const u=new URL(url);
@@ -19079,9 +19143,10 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
           this.switchSource(false,true);return;
         }
         // One bounded decoder fallback per player, retaining the VOD position.
-        // Native Android can reject HLS after playback has already progressed.
+        // Native HLS may reject a playlist even after playback has progressed.
+        // Keep the original authorized URL and play intent. Never loop decoders.
         if(code===4&&this.engine==='native'&&this.sources[this.index]?.type==='hls'&&!this.forceHls&&
-           /Android/i.test(root.navigator?.userAgent||'')&&root.Hls?.isSupported()){
+           (/Android/i.test(root.navigator?.userAgent||'')||this.options.desktopDecoderRecovery)&&root.Hls?.isSupported()){
           this.forceHls=true;this.diagnostic('milestone',{reason:'native_to_hls'});
           this.switchSource(false,true);return;
         }
@@ -22175,6 +22240,11 @@ function switchView(name, preserveGame) {
   const filmChip=document.getElementById('film-chip');
   if(filmChip){
     if(name==='access' || name==='payment-help'){
+      const film=document.getElementById('funnel-screen');
+      if(film?.classList.contains('pip-mode')&&film.style.display!=='none'){
+        flushPublicFilmPosition();
+        filmDockShut(null,true);
+      }
       if(!filmChip._home){
         filmChip._home=document.createComment('film return');
         filmChip.before(filmChip._home);
@@ -22427,7 +22497,7 @@ async function botAccessAskOnStart(){
     if (typeof isInsideVk === 'function' && isInsideVk()) return;
     /* Состояние с сервера уже могло прийти — тогда у разрешившего не мигнёт
        лишнее окно. Не пришло (сеть) — спрашиваем: это безопаснее молчания */
-    if (botCanWrite === null) { try { await loadBotAccess(); } catch(e){} }
+    if (botCanWrite === null && !window.publicFilmEntry?.()) { try { await loadBotAccess(); } catch(e){} }
     if (botCanWrite === true) return;
     tg.requestWriteAccess(function(granted){
       botAccessTell(!!granted);
@@ -22525,7 +22595,7 @@ function botAccessShowFallback(){
 async function botAccessRecheck(){
   const el = document.getElementById('botaccess-screen');
   if (!el || el.style.display === 'none') return false;
-  await loadBotAccess();
+  if (botCanWrite !== true) await loadBotAccess();
   if (botCanWrite !== true) return false;
   const next = botAccessNext; botAccessNext = null;
   botAccessClose();
@@ -24274,6 +24344,7 @@ async function loadProfileData() {
     // Access is server evidence, independent of optional profile rendering.
     isPaused=!!u.found&&!!u.paused;
     isMember=!!u.found&&!!u.is_member&&!isPaused;
+    if(typeof syncFilmMemberActions==='function')syncFilmMemberActions();
     try{AppDesigns.profile(u,designRevision)}catch(ignore){}
     window.ClubAccessDiagnostics?.record('profile',!u.found?'not_found':isPaused?'paused':isMember?'member':'nonmember',{observed_id:telegramId,found:u.found,member:!!u.is_member,paused:!!u.paused});
     pausedUntil=u.paused_until||'';
@@ -24448,7 +24519,7 @@ async function requestProfileBootstrap(url) {
       (owner!==null&&String(telegramId)!==owner);
     if(!transient || error.status || error.rfTrace?.some(f=>f.phase==='headers'&&f.http>=400) || blocked())throw error;
     if(error.relayFailed){
-      if(!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(error);
+      if(!window.publicFilmEntry?.()&&!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(error);
       throw error;
     }
     if(plain&&!document.hidden)await new Promise(resolve=>setTimeout(resolve,900));
@@ -24461,7 +24532,7 @@ async function requestProfileBootstrap(url) {
     try { return await apiRequest(url,{},attemptTimeoutMs); }
     catch(finalError) {
       try{finalError.profileAttempts=[error.rfTrace||[],finalError.rfTrace||[]];}catch(ignore){}
-      try{if(!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(finalError?.name==='Error'&&!finalError.status&&!finalError.code?new TypeError('Offline'):finalError)}catch(ignore){}
+      try{if(!window.publicFilmEntry?.()&&!document.querySelector?.('#promo-t1r-overlay.open[data-confirmed]'))window.ClubNonrf?.show(finalError?.name==='Error'&&!finalError.status&&!finalError.code?new TypeError('Offline'):finalError)}catch(ignore){}
       throw finalError;
     }
   }
@@ -32739,6 +32810,8 @@ function showMemberTourWelcome(){
   hi.querySelector('.access-btn').focus({preventScroll:true});
 }
 function onbMaybeOffer(){
+  if(typeof appStartParam==='function' && /^film(?:_|$)/.test(appStartParam()) &&
+     !window.clubFilmBrowseRequested)return;
   if(window.ClubIntroduction?.active())return;
   if (onbActive || tourDone) return;
   if (!isMember || !telegramId) return;
@@ -33969,6 +34042,7 @@ function unitFromUrl(){
   let code = '';
   if (param.indexOf('u_') === 0) code = param.slice(2);
   else if (param.indexOf('film_') === 0) code = param.slice(5);
+  else if (/^(?:ig|tt|yt|tg|vk|web|email)_film$/.test(param)) code = param;
   else {
     try { code = new URLSearchParams(location.search).get('u') || ''; } catch(e){}
   }
@@ -34804,6 +34878,16 @@ function contentFromUrl(){
    оболочка поднята, `showFunnelScreen()` её не прячет — фильм честно
    показывался, но ПОД приложением, за краем экрана. Denis видел просто
    главную. Тот же класс, что ловили 14.08 с кнопкой «Получить доступ». */
+// A public deep link owns the foreground even if the private profile is down.
+function syncFilmMemberActions(){
+  for(const button of document.querySelectorAll('#funnel-buy,#funnel-login,#funnel-after [onclick="funnelBuy()"]')){
+    button.style.display=isMember||isPaused?'none':'';
+  }
+}
+function publicFilmEntry(){
+  return /^(?:film(?:_|$)|(?:ig|tt|yt|tg|vk|web|email)_film$)/.test(appStartParam()) &&
+    !isMember && !isPaused;
+}
 function openFilmRoute(){
  if(window.ClubAppRescue)ClubAppRescue.target('film');
   /* ⚠️⚠️ РАЗВИЛКА ПО ЧЛЕНСТВУ, А НЕ ПО ВИДИМОСТИ ОБОЛОЧКИ. Первая версия
@@ -34974,6 +35058,8 @@ async function openNativeMaterial(code){
 }
 function leadMaterialFromUrl(){
  const code=appStartParam();
+ // The public film has its own consent flow. Only exact film aliases go there.
+ if(/^(?:ig|tt|yt|tg|vk|web|email)_film$/.test(code))return false;
  if(!/^(ig|tt|yt|tg|vk|web|email)_[a-z0-9_-]{1,60}$/.test(code))return false;
  openLeadMaterial(code);return true;
 }
@@ -35151,7 +35237,7 @@ function routeKeyFromParam(){
     }
   }
   // `film_<код>` — тот же маршрут, что голый `film`
-  const key = param.indexOf('film_') === 0 ? 'film' : param;
+  const key = param.indexOf('film_') === 0 || /^(?:ig|tt|yt|tg|vk|web|email)_film$/.test(param) ? 'film' : param;
   return DEEPLINKS[key] ? key : '';
 }
 
@@ -35172,7 +35258,7 @@ function routeFromUrl(){
   if(/^games_(ai|gods|quizzes)$/.test(param)){openGameCategory(param.slice(6));return true;}
   // `film_<код источника>` ведёт туда же, куда голый `film`: метку уже забрал
   // unitFromUrl, здесь остаётся только маршрут
-  let key = param.indexOf('film_') === 0 ? 'film' : param;
+  let key = param.indexOf('film_') === 0 || /^(?:ig|tt|yt|tg|vk|web|email)_film$/.test(param) ? 'film' : param;
   /* v426 (d64): `live_<код пригласившего>` — та же вечная ссылка на эфир, хвост
      уже забрал attachReferralFromStart */
   const жив = key.match(/^(live|efir|go|now|meet)_/);
@@ -35183,7 +35269,7 @@ function routeFromUrl(){
 
   const shell = document.getElementById('app-shell');
   const shellHidden = !shell || shell.style.display === 'none' || shell.style.display === '';
-  if (shellHidden && typeof enterDemoMode === 'function') enterDemoMode();
+  if (shellHidden && typeof enterDemoMode === 'function') enterDemoMode({deferContent:key==='film'});
 
   // Метку ставим всегда: даже переход на бесплатную часть — это точка входа,
   // и по ней потом видно, какая ссылка привела человека
@@ -35209,7 +35295,7 @@ function routeFromUrl(){
       await openIntroEntry(key,route.go);
       return;
     }
-    await waitProfile();
+    await waitProfile(key==='film'?1600:4000);
     // The guest may already have minimized the film while the launch route waited for profile.
     if (key === 'film' && !isMember){
       const screen = document.getElementById('funnel-screen');
@@ -42389,6 +42475,15 @@ function filmSendAction(action, data){
 
 /* Позиция пишется в хранилище (не в память): человек уходит из браузера, а
    вернувшись назавтра, должен продолжить с того же места */
+function flushPublicFilmPosition(){
+  if(filmDone||!filmNative||!filmResolvedEdition||filmNative.destroyed||filmNative.video?.ended)return;
+  const position=filmNative.resumePending?filmNative.position:filmNative.video?.currentTime;
+  if(Number.isFinite(position)&&position>0){
+    try{localStorage.setItem(filmPositionKey(),String(position));}catch(ignore){}
+  }
+}
+window.addEventListener('pagehide',flushPublicFilmPosition);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushPublicFilmPosition();});
 function filmSavePos(){
   const now = Date.now();
   if (now - filmPosSavedAt < 5000) return;   // событие `time` идёт часто
@@ -42707,6 +42802,7 @@ function bwBuy(){
   bwClose();
   if(typeof saleOffer!=='undefined'&&saleOffer){promoCode=saleOffer.code;promoOpen();return}
   track('bonus_window_buy');
+  if(document.getElementById('funnel-after')?.style.display==='flex')return funnelBuy();
   if (typeof enterDemoMode === 'function') enterDemoMode();
   openAccessPage();
 }
@@ -42794,6 +42890,7 @@ function showFunnelScreen(){
   });
   const box = document.getElementById('funnel-screen');
   if (box){ box.classList.remove('pip-mode'); box.style.display = 'flex'; }
+  syncFilmMemberActions();
   funnelVeil(true);
   if (typeof bwResume === 'function') bwResume();
   const chip = document.getElementById('film-chip');
@@ -42806,12 +42903,16 @@ function showFunnelScreen(){
    не смотрит, — а это первый экран, ему положено открываться мгновенно.
    Ифреймом, а не спаном с data-boomstream-*: их скрипт сканирует страницу при
    загрузке, наш блок появляется позже (те же грабли, что были с бонусами). */
+function filmDesktopDecoder(){
+  return !!window.MediaSource && /Macintosh/i.test(navigator.userAgent||'') &&
+    !(navigator.maxTouchPoints>1);
+}
 let filmEnginePromise=null;
 function filmEngineReady(force=false){
   if(window.Hls) return Promise.resolve();
   if(!force&&document.createElement('video').canPlayType('application/vnd.apple.mpegurl')){
     // Warm the alternate decoder without delaying healthy native playback.
-    if(/Android/i.test(navigator.userAgent||''))filmEngineReady(true).catch(function(){});
+    if(/Android/i.test(navigator.userAgent||'')||globalThis.filmDesktopDecoder?.())filmEngineReady(true).catch(function(){});
     return Promise.resolve();
   }
   if(!filmEnginePromise)filmEnginePromise=new Promise(function(resolve,reject){
@@ -42895,6 +42996,12 @@ function filmManifestQuery(contactName){
   const name=contactName===undefined?(tgContactFields().tg_first_name||''):String(contactName||'');
   return '?direct_capable=1'+permission+(name?'&name='+encodeURIComponent(name.slice(0,200)):'');
 }
+// Do not carry a personalized edition between different people on a shared device.
+function filmResumeKey(){
+  if(filmEdition()||filmNameKey())return '';
+  const account=telegramId?'tg:'+telegramId:isInsideVk()&&vkUserId()?'vk:'+vkUserId():'';
+  return account?'club_film_resume:'+account:'';
+}
 function filmPositionKey(){
   const id=filmResolvedEdition||filmEdition();
   return 'club_app_film_pos'+(id?'_'+id:'');
@@ -42952,7 +43059,7 @@ function filmNativeDispose(){
   if(filmLegacyDiagnostic){filmLegacyDiagnostic({event:'closed'});filmLegacyDiagnostic=null;}
   ++filmNativeGeneration;
   filmNativeLoading = false;
-  if (filmNative){ filmNative.destroy(); filmNative = null; }
+  if (filmNative){ flushPublicFilmPosition(); filmNative.destroy(); filmNative = null; }
 }
 
 function preferredFilmSources(sources){
@@ -42975,7 +43082,13 @@ function preferredFilmSources(sources){
 }
 
 async function fetchFilmManifest(url,options,onWaiting){
-  return window.clubPublicFilmManifest(url,options.signal);
+  let resume='';
+  try{
+    const key=filmResumeKey();
+    const id=key&&localStorage.getItem(key);
+    if(/^[a-f0-9]{32}$/.test(id)&&Number(localStorage.getItem('club_app_film_pos_'+id))>0)resume=id;
+  }catch(ignore){}
+  return window.clubPublicFilmManifest(url,options.signal,resume);
 }
 
 function filmPermissionWaiting(slot){
@@ -43013,12 +43126,17 @@ function startFunnelFilm(){
     .then(function(manifest){
       if (generation !== filmNativeGeneration){diagnostic({event:'closed'});return;}
       filmResolvedEdition=manifest.film||filmEdition();
+      try{
+        const key=filmResumeKey();
+        if(key&&/^[a-f0-9]{32}$/.test(filmResolvedEdition))localStorage.setItem(key,filmResolvedEdition);
+      }catch(ignore){}
       let saved = 0;
       try { saved = Number(localStorage.getItem(filmPositionKey())) || 0; } catch(e){}
       funnelPlayerReady = true; filmMountedAt = Date.now();
       filmNative = new ClubFilmPlayer(slot, {
         simpleRecovery:true,
         adaptiveRecovery:true,recoverOnReconnect:true,
+        desktopDecoderRecovery:filmDesktopDecoder(),
         nativeStartupRecovery:windowsStartupRecovery||/Android/i.test(navigator.userAgent||''),
         sources:preferredFilmSources(manifest.sources), position:filmSeekDone ? 0 : saved, expiresIn:manifest.expires_in,
         refreshSources:()=>refreshFilmSources(`${API_URL}/media/film?direct_capable=1&edition=${encodeURIComponent(manifest.film)}`),
@@ -43341,7 +43459,8 @@ function showFunnelAfter(){
   if (cur) cur.style.display = 'none';
   const box = document.getElementById('funnel-after');
   const legacy = function(){if (box) box.style.display = 'flex';funnelVeil(true);};
-  if(window.GuestExperiment && !isMember && telegramId){
+  if(window.GuestExperiment && !isMember && telegramId &&
+     !(window.publicFilmEntry?.() && !financeProfile && appSettings.guest_experiment_available===undefined)){
     GuestExperiment.afterFilm().then(function(taken){
       if(typeof bwOnFilmDone==='function')bwOnFilmDone(filmRipeOffered,taken);
       if(!taken&&!isMember)legacy();
@@ -43380,13 +43499,15 @@ function funnelRewatch(){
    потом открываем оплату. Заодно человек, вернувшись с оплаты, оказывается в
    приложении, а не на экране фильма, — и апп ловит платёж своим опросом. */
 function funnelBuy(){
+  if(isPaused){openPauseSheet();return;}
+  if(isMember){funnelLeave(false);switchView('portal');return;}
   // ⚠️ ЗАСЛОНКА ПЕРЕД ОПЛАТОЙ ВАЖНЕЕ ВСЕГО: ссылка на оплату приходит
   // СООБЩЕНИЕМ от бота, и без разрешения человек упрётся в вечное ожидание
   if (!ensureBotAccess(funnelBuy)) return;
   /* [stated] Denis 23.08: «пускай фильм идёт фоном и на странице оплаты,
      кому надо — нажмут паузу» — начатый фильм сворачивается в PiP */
   funnelLeave(true);
-  enterDemoMode();
+  enterDemoMode({deferContent:true});
   openAccessPage();
 }
 
@@ -43435,7 +43556,7 @@ function funnelLeave(keepFilm){
 function funnelAbout(){
   funnelLeave(true);        // фильм остаётся в PiP и на странице описания
   track('funnel_about');
-  enterDemoMode();          // поднимаем оболочку, иначе страница ляжет под воронкой
+  if(!isMember)enterDemoMode();          // поднимаем оболочку, иначе страница ляжет под воронкой
   openClubInfoPage();
 }
 
@@ -43474,16 +43595,16 @@ function filmDockExpand(){
 
 /* Крестик на PiP: фильм на паузу, мини-плеер спрятан, но плеер ЖИВ — строка
    «вернуться к фильму» возвращает его с той же позиции без перезагрузки */
-function filmDockShut(ev){
+function filmDockShut(ev,forPurchase=false){
   if (ev && ev.stopPropagation) ev.stopPropagation();
-  track('film_pip_close');
+  if(!forPurchase)track('film_pip_close');
   /* ⚠️⚠️ ЕСЛИ ПЛЕЕР С НАМИ НЕ РАЗГОВАРИВАЕТ — ПАУЗУ ЕМУ НЕ ПОСЛАТЬ (23.08.2026).
      Команды идут тем же каналом, что и его сообщения: не пришло ни одного —
      значит и `pause` не дойдёт. Спрятать окно в такой ситуации означает ровно
      то, что поймал Denis: «нажал на крестик, звук остался, видео пропало
      полностью». Поэтому глушим по-настоящему — выгружаем плеер. Возврат
      соберёт его заново (позицию всё равно нечем было запомнить). */
-  const deaf = (filmMsgCount === 0);
+  const deaf = !filmNative && (filmMsgCount === 0);
   const chip = document.getElementById('film-chip');
   if (deaf){
     filmHardStop();
@@ -44503,9 +44624,16 @@ async function openAccessPage(direct){
      В MAX round-trip ещё НЕ НАСТРОЕН — там кнопка бота пока верна */
   const hasVkIdent = typeof isInsideVk === 'function' && isInsideVk()
                      && !!(typeof vkUserId === 'function' && vkUserId());
+  if (window.publicFilmEntry?.() && (telegramId || hasVkIdent || savedSessionToken()) &&
+      (!financeProfile || financeProfile.id!==String(telegramId))) {
+    // Don't sell a second subscription on an unconfirmed profile. No automatic checkout.
+    el.innerHTML = filmAccessUnavailable();
+    return;
+  }
   if (!telegramId && !hasVkIdent) {
     el.innerHTML = '<div class="empty" style="line-height:1.5">Оплата проходит в боте — так платёж сразу свяжется с твоим аккаунтом.</div>'
-      + '<button class="lec-link-btn access-btn" style="width:100%;margin-top:10px" onclick="openUrl(botLinkForAccess())">Открыть бота</button>';
+      + '<button class="lec-link-btn access-btn" style="width:100%;margin-top:10px" onclick="openUrl(botLinkForAccess())">Открыть бота</button>'
+      + (window.publicFilmEntry?.()?paymentContactLink():'');
     return;
   }
 
@@ -44625,6 +44753,28 @@ function showPaymentLinkFailure(){
 async function copyPaymentTrouble(){
   try{await navigator.clipboard.writeText(PAYMENT_TROUBLE_TEXT);showToast('Текст скопирован');}
   catch(e){showToast('Скопируй текст сообщения над кнопкой');}
+}
+function paymentContactLink(){
+  return '<button type="button" class="payment-help-link film-payment-contact" onclick="openSupportDm(PAYMENT_TROUBLE_TEXT)">Не получается оплатить? Написать Денису</button>';
+}
+function filmAccessUnavailable(){
+  return '<div class="access-error" role="status">Не удалось проверить подписку. Напиши Денису, он поможет с оплатой.</div>'
+    + '<button class="lec-link-btn access-btn" style="width:100%;margin-top:12px" onclick="openSupportDm(PAYMENT_TROUBLE_TEXT)">Написать Денису</button>'
+    + (isInsideVk()?`<p style="line-height:1.5;user-select:text;margin:0">${escapeHtml(PAYMENT_TROUBLE_TEXT)}</p><button class="payment-help-link" onclick="copyPaymentTrouble()">Скопировать текст</button>`:'')
+    + '<button class="payment-help-link" onclick="retryFilmAccess(this)">Проверить ещё раз</button>';
+}
+async function retryFilmAccess(button){
+  if(button.disabled)return;
+  if(!telegramId){location.reload();return;}
+  const id=String(telegramId),serial=accessPageEpoch;
+  button.disabled=true;
+  try{
+    await loadProfile();
+    if(!button.isConnected||id!==String(telegramId)||serial!==accessPageEpoch||!button.closest('#view-access.active'))return;
+    if(isPaused){openPauseSheet();return;}
+    if(isMember){switchView('portal');return;}
+    openAccessPage();
+  }finally{button.disabled=false;}
 }
 function accessLinksErrorHtml(promo=false,plan="",configFailed=false){
   track('access_open', 'links_late');
@@ -46043,7 +46193,7 @@ async function startTgSessionFallback(){
     window.ClubAccessDiagnostics?.record('auth',e&&e.name==='AbortError'?'timeout':'network');
     /* сюда попадает обрыв сети и заблокированный запрос — самая частая
        причина разового сбоя на мобильном интернете */
-    try{window.ClubNonrf?.show(e)}catch(ignore){}
+    try{if(!window.publicFilmEntry?.())window.ClubNonrf?.show(e)}catch(ignore){}
     tgAuthWhy = 'запрос к серверу не дошёл: ' + (e && e.message ? e.message : e);
   } finally {clearTimeout(timer);}
   return false;
@@ -46148,7 +46298,7 @@ async function startVkSession(){
       return true;
     }
   } catch(e){
-    window.ClubAccessDiagnostics?.record('auth',e&&e.name==='AbortError'?'timeout':'network');try{window.ClubNonrf?.show(e)}catch(ignore){}} finally {clearTimeout(timer);}
+    window.ClubAccessDiagnostics?.record('auth',e&&e.name==='AbortError'?'timeout':'network');try{if(!window.publicFilmEntry?.())window.ClubNonrf?.show(e)}catch(ignore){}} finally {clearTimeout(timer);}
   return false;
 }
 
@@ -47129,7 +47279,10 @@ async function proceedToWebLogin(recoverySerial){
   } catch (e) {
     if(recoverySerial!==undefined&&recoverySerial!==accessRecoverySerial)return;
     window.ClubAccessDiagnostics?.record('auth','network');
-    if(!freshGuestDebug){openAccessRecovery('session',true);hideSplash();return;}
+    if(!freshGuestDebug){
+      if(recoverySerial===undefined&&!funnelSuppressed&&window.publicFilmEntry?.())return; // routeFromUrl owns the public screen
+      openAccessRecovery('session',true);hideSplash();return;
+    }
   }finally{clearTimeout(sessionDeadline);}
   // Only an anonymous 401 or an explicit debug guest reaches this branch.
   // Expired saved sessions keep the ordinary login and resume after sign-in.
