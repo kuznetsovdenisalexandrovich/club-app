@@ -44,7 +44,7 @@
   // Public film catalog has no account/session/replication dependency.
   // Supplied once at build time after verifying the separate Railway service.
   // Empty = no third route. Never accept an endpoint from a deep link.
-  const filmOrigin='';
+  const filmOrigin='https://club-public-film-production.up.railway.app';
   const independent=/^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.up\.railway\.app$/.test(filmOrigin);
   function railwayFilmURL(requested,resume){
     const u=new URL('/media/film',filmOrigin);
