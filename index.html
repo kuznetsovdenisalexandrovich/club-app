@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v998 -->
+<!-- FILE_VERSION: index-v999 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v998';
+window.CLUB_BUILD_ID = 'app-v999';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13559,6 +13559,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
       <div id="pi-rewards-list"><div class="loading">Загрузка...</div></div>
     </div>
 
+    <div class="design-store"></div>
     <div class="section-label">Уровни клуба</div>
     <div class="card">
       <div class="reward-hint" style="margin-bottom:10px" data-text="points.a5">Чем больше баллов заработано за всё время, тем выше уровень — и тем больше открывается наград.</div>
@@ -21466,7 +21467,7 @@ function applyThemeIcon(theme){
 function appSyncChrome(){
   const tg=window.Telegram?.WebApp;if(!tg)return;
   const dark=document.documentElement.dataset.theme==='dark';
-  const color=document.documentElement.dataset.design==='flow'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#141018':'#ece6f1'):document.documentElement.dataset.design==='layers'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222b21':'#e9dfc9'):(dark?'#222320':'#eee8df');
+  const color=document.documentElement.dataset.design==='terra'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222720':'#ece3d5'):document.documentElement.dataset.design==='flow'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#141018':'#ece6f1'):document.documentElement.dataset.design==='layers'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222b21':'#e9dfc9'):(dark?'#222320':'#eee8df');
   try{tg.setHeaderColor(color);tg.setBackgroundColor(color);tg.setBottomBarColor?.(color);}catch(e){}
 }
 function syncThemeSettings(){
@@ -21829,6 +21830,7 @@ function appBackLayer(){
   if(dialog?.matches?.('dialog.legal-settings')||
      (dialog?.matches?.('.legal-film-stage + dialog.legal-center')&&document.getElementById('app-shell')?.offsetWidth))
     return {el:dialog,dismiss:()=>dialog.dispatchEvent(new Event('cancel',{cancelable:true}))};
+  if(dialog?.id==='design-preview')return {el:dialog,dismiss:()=>AppDesigns.back()};
   if(dialog?.id==='mp-photo-viewer')return {el:dialog,dismiss:()=>dialog.close()};
   if(dialog?.id==='pa-sheet')return {el:dialog,dismiss:()=>dialog.close()};
   if(dialog?.id==='vp-details'||dialog?.id==='kq-lecture')return {el:dialog,dismiss:()=>dialog.close()};
@@ -22298,6 +22300,7 @@ function switchView(name, preserveGame) {
     if (el) el.textContent = points;
     loadPointsFeed();
     loadPointsRewards();
+    if(typeof AppDesigns!=='undefined')AppDesigns.open();
   }
   if (name === 'portal') renderOnbNotes();
   if (name === 'library' || name === 'games') markTabSeen(name);
@@ -25485,6 +25488,9 @@ async function openRewards(scrollTop = 0, selectedKey = null, focusGoal = false)
        <button class="vp-secondary" style="margin:14px 0" onclick="ClubPremium.open('goals',this)">Выбрать, на что копить</button>
        ${rewardsListHtml(data)}`
     : '<div class="pi-feed-retry"><div class="reward-hint">Награды пока не загрузились.</div><button type="button" class="lec-link-btn">Попробовать ещё раз</button></div>';
+  if(typeof AppDesigns!=='undefined'){
+    const store=document.createElement('div');store.className='design-store';body.append(store);AppDesigns.open()
+  }
   body.classList.add('fade-rise');
   body.scrollTop = scrollTop;
   if (!data){
@@ -25803,7 +25809,8 @@ async function submitDonation(){
       const last=document.getElementById('donate-refresh');
       const bottom=(last.hidden?status:last).getBoundingClientRect().bottom;
       const limit=Math.min(window.innerHeight,nav.height?nav.top:window.innerHeight)-34;
-      if(bottom>limit)window.scrollBy({top:bottom-limit,behavior:'instant'});
+      if(last.closest?.('#design-preview')){if(!last.hidden)last.scrollIntoView({block:'nearest'})}
+      else if(bottom>limit)window.scrollBy({top:bottom-limit,behavior:'instant'});
     }
   }
 }
@@ -25869,13 +25876,18 @@ async function refreshPurchasedPoints(){
     if(changed)++rewardsBalanceEpoch;
     showRewardBalance(data.points);
     status.textContent='На балансе: '+points.toLocaleString('ru-RU');
-    if(changed){pointsOrder=null;document.getElementById('donate-amount').value='';}
+    const designPayment=typeof AppDesigns!=='undefined'&&document.getElementById('design-preview')?.contains(button);
+    if(designPayment?AppDesigns.credited(data.points):changed){pointsOrder=null;document.getElementById('donate-amount').value='';}
     updatePointsPrice(true);
     ++pointsRewardRead;
     const list=document.getElementById('pi-rewards-list');
     list.rewardData=data;
     list.innerHTML=rewardsListHtml(data);
     loadPointsFeed();
+    if(typeof AppDesigns!=='undefined'){
+      if(designPayment){AppDesigns.refreshed(data.points)}
+      else if(document.querySelector('#view-points-info.active'))AppDesigns.open()
+    }
   }catch(e){if(revision===pointsPurchaseRevision)status.textContent='Не удалось обновить баланс. Попробуй ещё раз.';}
   finally{button.disabled=false;}
 }
@@ -26537,62 +26549,193 @@ const AppDesigns=(()=>{
    clearTimeout(timer);
    const expires=data?.until?Date.parse(data.until+'Z'):0;
    const permanent=data?.items?.some(i=>i.key===data.active&&(i.paid||i.gift||i.earned));
-   if(['layers','flow'].includes(data?.active)&&data.owner===id()&&isMember){
+   if(['layers','flow','terra'].includes(data?.active)&&data.owner===id()&&isMember){
      root.dataset.design=data.active;
      if(expires&&!permanent)timer=setTimeout(()=>{if(data.owner===id()){if(expires<=Date.now())delete root.dataset.design;designSend('sync')}},Math.min(2147480000,Math.max(2000,expires-Date.now()+500)));
    }else delete root.dataset.design;
    appSyncChrome();
  }
  function designProfile(u,rev){
-   if(owner!==id()||!isMember){owner=id();serial++;info=null;busy=false;box().hidden=true}
+   if(owner!==id()||!isMember){if(owner!==id()||info?.owner){guestSeq++;closePreview()}owner=id();serial++;info=null;busy=false;box().hidden=true}
    else if(busy||rev!==serial)return;
    designApply(isMember?u.appearance:null);
    if(isMember&&u.appearance?.pending)designSend('sync');
  }
- function designDraw(msg='',confirm=false){
-   const el=box();el.replaceChildren();el.hidden=!isMember||!id();
-   if(el.hidden)return;
-   const designAdd=(tag,label)=>{const a=document.createElement(tag);a.textContent=label;el.append(a);return a};
-   function designButton(label,fn,kind=''){
-     const b=designAdd('button',label);b.type='button';b.disabled=busy;b.onclick=fn;
-     if(kind)b.className=kind;
-     return b
-   }
-   const items=info?.items?.filter(i=>['layers','flow'].includes(i.key));
-   const fmt=n=>n.toLocaleString('ru-RU');
-   if(msg||!items?.length){designAdd('p',msg||'Загружаем стили…');if(!busy)designButton('Обновить',()=>designSend('sync'));return}
-   for(const item of items){
-     const key=item.key,title=key==='flow'?'Поток':'Слои',active=info.active===key;
-     if(confirm&&confirm!==key)continue;
-     const sample=designAdd('strong',title);
-     sample.className='design-sample';sample.dataset.sample=key;
-     if(confirm){
-       designAdd('p','За «'+title+'» спишется '+fmt(item.price)+' баллов. Останется '+fmt(info.points-item.price)+'. Оформление сохранится за тобой.');
-       const submit=designButton('Списать '+fmt(item.price)+' баллов',()=>designSend('buy',key,item.price),'design-main');
-       submit.disabled=true;setTimeout(()=>{if(submit.isConnected&&!busy)submit.disabled=false},450);
-       designButton('Отмена',()=>{designDraw();el.querySelector('[data-buy="'+key+'"]')?.focus()});
-       return;
+ const names={default:'Стандартная',layers:'Слои',flow:'Поток',terra:'Терра'};
+ const screens=['Главная','Что посмотреть','Профиль','Баллы'];
+ let preview=null, failure='', guestSeq=0;
+ const make=(tag,cls,label)=>{
+   const node=document.createElement(tag);node.className=cls;
+   if(label!==undefined)node.textContent=label;
+   if(tag==='button')node.type='button';
+   return node;
+ };
+ const findItem=k=>info?.items?.find(i=>i.key===k);
+ function designButton(cls,label){return make('button',cls,label)}
+ function designDraw(msg=''){
+   const settings=box();
+   settings.hidden=false;
+   for(const host of document.querySelectorAll('#member-designs,.design-store')){
+     if(host!==settings&&!host.closest('.open,.view.active'))continue;
+     if(busy&&info&&host.querySelector('.ds-row')){
+       host.querySelectorAll('button').forEach(button=>button.disabled=true);
+       continue;
      }
-     if(item.available){
-       const why=item.paid?'Куплено за баллы':item.earned?'Награда за уровень':item.gift?'Подарок клуба':'Доступно по подписке';
-       designAdd('p',(active?'Выбрано. ':'')+why);
-       designButton(active?'Вернуть стандартный стиль':'Применить «'+title+'»',()=>designSend('choose',active?'default':key),'design-main');
+     const list=make('div','ds-list');
+     host.replaceChildren(list);
+     if(host!==settings)list.append(make('strong','ds-title','Оформление приложения'));
+     if(msg||!info){
+       list.append(make('span','ds-note',msg||'Загружаем оформления…'));
+       if(!busy&&msg){const retry=designButton('ds-link','Обновить');retry.onclick=designOpen;list.append(retry)}
+       continue;
+     }
+     for(const [key,title] of Object.entries(names)){
+       const item=key==='default'?{available:true}:findItem(key);
+       if(!item)continue;
+       const active=info.active===key;
+       const row=designButton('ds-row');
+       row.dataset.skin=key;
+       row.disabled=busy||active;
+       row.setAttribute('aria-pressed',String(active));
+       row.append(make('i','ds-swatch'),make('span','ds-name',title));
+       if(active)row.append(make('i','ds-tick'));
+       else if(!item.available){
+         row.append(make('span','ds-price',rewardPointsLabel(item.price)),make('i','ds-arrow'));
+         row.setAttribute('aria-label','Посмотреть «'+title+'», '+rewardPointsLabel(item.price));
+       }else row.setAttribute('aria-label','Применить «'+title+'»');
+       row.onclick=()=>item.available?designSend('choose',key):openPreview(key,row);
+       list.append(row);
+     }
+   }
+ }
+ function closePreview(){
+   if(!preview)return;
+   const p=preview;
+   preview=null;
+   if(p.form){
+     p.anchor.replaceWith(p.form);
+     p.form.hidden=p.wasHidden;
+     if(!p.form.querySelector('input').disabled&&!pointsOrder)selectPointsAmount(p.original);
+   }
+   p.dialog.close();p.dialog.remove();
+   if(p.row.isConnected)p.row.focus({preventScroll:true});
+   else if(p.host?.isConnected)p.host.querySelector('.ds-row:not(:disabled)')?.focus({preventScroll:true});
+ }
+ function designBack(){
+   if(preview?.dialog.classList.contains('ds-zoom')){preview.zoom();return}
+   if(preview?.form){
+     const p=preview;
+     p.anchor.replaceWith(p.form);p.form.hidden=p.wasHidden;
+     if(!p.form.querySelector('input').disabled&&!pointsOrder)selectPointsAmount(p.original);
+     p.form=null;p.body.hidden=false;p.dialog.scrollTop=0;p.cta.focus({preventScroll:true});
+   }else closePreview();
+ }
+ function topUp(p,n){
+   const form=document.getElementById('donate-section');
+   if(form.querySelector('input').disabled)return;
+   p.beforeBalance=info.points;
+   p.anchor=document.createComment('points form');p.form=form;
+   p.wasHidden=form.hidden;p.original=document.getElementById('donate-amount').value;
+   form.before(p.anchor);p.body.hidden=true;p.dialog.append(form);form.hidden=false;
+   selectPointsAmount(Math.max(10,n));
+   p.dialog.scrollTop=0;
+   // The form already contains the deficit. Avoid opening a keyboard over the payment button.
+   document.getElementById('donate-btn').focus({preventScroll:true});
+ }
+ function openPreview(key,row){
+   if(preview||busy)return;
+   const dialog=make('dialog','ds-preview');
+   dialog.id='design-preview';dialog.setAttribute('aria-labelledby','ds-name');
+   const p=preview={key,row,host:row.closest('.design-store,#member-designs'),dialog,mode:root.dataset.theme==='dark'?'dark':'light',i:0};
+   const head=make('div','ds-head'),title=make('strong','',names[key]);title.id='ds-name';
+   const close=designButton('ds-close');close.setAttribute('aria-label','Закрыть');close.onclick=closePreview;
+   head.append(title,close);dialog.append(head);
+   const body=p.body=make('div','ds-body'),modes=make('div','ds-modes');
+   const gallery=make('div','ds-gallery'),caption=make('div','ds-caption');
+   caption.setAttribute('aria-live','polite');
+   const pic=make('img','ds-image'),missing=make('span','ds-note','Снимок не загрузился');
+   function slide(i){
+     p.i=(i+screens.length)%screens.length;
+     caption.textContent=screens[p.i]+' · '+(p.i+1)+' / 4';
+     pic.alt=names[key]+' — '+screens[p.i];
+     pic.hidden=false;missing.hidden=true;
+     pic.src='designs/v999/'+key+'-'+p.mode+'-'+p.i+'.jpg';
+     for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.mode===p.mode));
+   }
+   pic.onerror=()=>{pic.hidden=true;missing.hidden=false};
+   for(const [mode,label] of [['light','Светлая'],['dark','Тёмная']]){
+     const b=designButton('',label);b.dataset.mode=mode;b.onclick=()=>{p.mode=mode;slide(p.i)};modes.append(b);
+   }
+   const arrows=[-1,1].map(n=>{
+     const b=designButton('ds-step');b.setAttribute('aria-label',n<0?'Предыдущий экран':'Следующий экран');
+     b.onclick=()=>slide(p.i+n);return b;
+   });
+   const frame=designButton('ds-frame');
+   p.zoom=()=>{
+     const big=dialog.classList.toggle('ds-zoom');
+     frame.setAttribute('aria-label',big?'Уменьшить экран':'Увеличить экран');
+     dialog.scrollTop=0;
+   };
+   frame.onclick=p.zoom;frame.setAttribute('aria-label','Увеличить экран');frame.append(pic,missing);gallery.append(arrows[0],frame,arrows[1]);
+   let start;
+   gallery.ontouchstart=e=>{start=e.touches[0].clientX};
+   gallery.ontouchend=e=>{const delta=e.changedTouches[0].clientX-start;if(Math.abs(delta)>42)slide(p.i-Math.sign(delta))};
+   dialog.onkeydown=e=>{if(!p.form&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();slide(p.i+(e.key==='ArrowRight'?1:-1))}};
+   p.offer=make('div','ds-offer');body.append(modes,gallery,caption,p.offer);dialog.append(body);
+   const returned=()=>{
+     if(preview!==p||!p.form||document.hidden||pointsOrder?.peer!==telegramId||document.getElementById('donate-refresh').hidden)return;
+     clearTimeout(p.checkTimer);
+     p.checkTimer=setTimeout(()=>{if(preview===p&&p.form&&!document.hidden)refreshPurchasedPoints()},350)
+   };
+   window.addEventListener('focus',returned);
+   document.addEventListener('visibilitychange',returned);
+   dialog.onclose=()=>{
+     clearTimeout(p.checkTimer);
+     window.removeEventListener('focus',returned);
+     document.removeEventListener('visibilitychange',returned);
+   };
+   dialog.oncancel=e=>{e.preventDefault();designBack()};
+   dialog.onclick=e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closePreview()}};
+   document.body.append(dialog);slide(0);paintOffer();dialog.showModal();
+ }
+ function paintOffer(){
+   const p=preview;if(!p)return;
+   const item=findItem(p.key);
+   if(!item){closePreview();return}
+   const el=p.offer;el.replaceChildren();
+   const cta=p.cta=designButton('ds-cta');
+   if(failure){
+     el.append(make('span','ds-note',failure));cta.textContent='Обновить';cta.onclick=()=>designSend('sync');
+   }else if(item.available){
+     cta.textContent='Применить «'+names[p.key]+'»';cta.onclick=()=>designSend('choose',p.key);
+   }else{
+     const terms=make('div','ds-terms');
+     const vip=designButton('ds-link','В премиуме');vip.setAttribute('data-vp-info','');
+     terms.append(vip,document.createTextNode(item.level?' и с '+item.level+'-го уровня — бесплатно':' — бесплатно'));
+     el.append(terms);
+     const diff=item.price-info.points;
+     if(!isMember||!id()){
+       el.append(make('span','ds-note','Для участников клуба — '+rewardPointsLabel(item.price)));
+       cta.textContent='Вступить в клуб';cta.onclick=()=>{closePreview();closeAppSettingsPopup();closeRewards();openPaywall()};
+     }else if(diff>0){
+       el.append(make('span','ds-note','Не хватает '+rewardNumber(diff)+(diff%10===1&&diff%100!==11?' балла.':' баллов.')+' Ты можешь поддержать проект и докупить их.'));
+       cta.textContent='Докупить '+rewardPointsLabel(Math.max(10,diff));cta.onclick=()=>topUp(p,diff);
      }else{
-       designAdd('p','На счету '+fmt(info.points)+' баллов.'+(item.level?' Бесплатно с '+item.level+'-го уровня.':''));
-       if(info.points>=item.price){
-         const buy=designButton('Купить за '+fmt(item.price)+' баллов',()=>{designDraw('',key);
-           el.querySelector('button:last-child').focus({preventScroll:true});
-           el.scrollIntoView({block:'center',behavior:'instant'})},'design-main');
-         buy.dataset.buy=key;buy.setAttribute('aria-label','Купить «'+title+'» за '+fmt(item.price)+' баллов');
-       }else designAdd('p','Цена '+fmt(item.price)+' баллов. Не хватает '+fmt(item.price-info.points)+'.');
+       el.append(make('span','ds-note','На счету '+rewardNumber(info.points)+' · останется '+rewardPointsLabel(-diff)));
+       cta.textContent='Получить за '+rewardPointsLabel(item.price);
+       cta.disabled=true;setTimeout(()=>{if(cta.isConnected&&!busy)cta.disabled=false},450);
+       cta.onclick=()=>designSend('buy',item.key,item.price);
      }
    }
-   if(items.some(i=>!i.available))designButton('Все стили входят в премиум',null,'design-link').setAttribute('data-vp-info','');
+   el.append(cta);
  }
  async function designSend(action,key='default',price){
    if(!isMember||!id()||busy)return;
    const who=owner=id(), seq=++serial;
+   failure='';
    busy=true;
+   const pending=preview;
+   if(pending){pending.cta.disabled=true;pending.cta.textContent='Обновляем…'}
    designDraw(action==='sync'?'Обновляем…':'Сохраняем…');
    try{
      const result=await apiRequest(API_URL+'/app-designs/me',{method:'POST',headers:{...sessionHeaders(),'Content-Type':'application/json'},body:JSON.stringify({telegram_id:Number(who),action,key,price})});
@@ -26600,21 +26743,43 @@ const AppDesigns=(()=>{
      if(result.owner!==who||!Array.isArray(result.items))throw Error();
      info=result;busy=false;serial++;designApply(info);designDraw();
      if(action==='buy'){
-       points=info.points;
-       try{updateMenuPointsBadge();renderLevelCard()}catch(ignore){}
+       ++rewardsBalanceEpoch;
+       try{showRewardBalance(info.points)}catch(ignore){points=info.points}
+       if(document.getElementById('rewards-overlay').classList.contains('open'))openRewards(document.getElementById('rewards-body').scrollTop);
+       if(document.getElementById('view-points-info').classList.contains('active')){loadPointsRewards();loadPointsFeed()}
      }
+     if(pending&&pending===preview){
+       if(action!=='sync'&&info.active===key)closePreview();
+       else paintOffer()
+     }
+     if(action!=='sync'&&info.active===key)document.querySelectorAll('.ds-list [aria-pressed=true]').forEach(row=>{if(row.offsetWidth)row.scrollIntoView({block:'nearest'})});
    }catch(e){
      if(seq!==serial||who!==id())return;
      busy=false;
      if(action==='sync'&&root.dataset.design&&info?.until&&Date.parse(info.until+'Z')<=Date.now())designApply(null);
-     designDraw(e.status===409?e.message:action==='buy'?'Покупку не удалось подтвердить. Обнови данные перед повтором.':'Не удалось обновить оформление. Попробуй ещё раз.');
+     failure=e.status===409?'Условия изменились. Обнови данные.':action==='buy'?'Покупку не удалось подтвердить. Обнови данные перед повтором.':'Не удалось обновить оформление. Попробуй ещё раз.';
+     designDraw(failure);if(preview)paintOffer()
    }finally{if(seq===serial)busy=false}
  }
  function designOpen(){
-   if(!isMember||!id()){box().hidden=true;return}
-   if(!busy){info=null;designSend('sync')}
+   if(busy){designDraw('Обновляем…');return}
+   if(!isMember||!id()){
+     const request=++guestSeq;
+     info=null;designDraw();
+     apiRequest(API_URL+'/app-designs/catalog',{},10000).then(data=>{
+       if(request!==guestSeq||isMember&&id())return;
+       info={active:'default',items:data.items};designDraw()
+     }).catch(()=>{if(request===guestSeq&&!isMember)designDraw('Не удалось загрузить оформления.')});
+     return
+   }
+   if(preview&&info){designDraw();return}
+   info=null;designSend('sync')
  }
- return {open:designOpen,profile:designProfile,revision:()=>serial};
+ function refreshed(balance){
+   if(!preview?.form||balance<=preview.beforeBalance)return;
+   designBack();designSend('sync')
+ }
+ return {open:designOpen,profile:designProfile,revision:()=>serial,back:designBack,refreshed,credited:n=>!!preview?.form&&n>preview.beforeBalance};
 })();
 
 function openAppSettingsPopup(){
@@ -61684,14 +61849,6 @@ html[data-app-layer] #restore-access-button,html[data-games-category] #restore-a
 <style id="design-styles">
 #app-settings-popup{--design-link:#9c4017;--design-edge:#d36124}
 [data-theme=dark] #app-settings-popup{--design-link:#ffb477;--design-edge:#ffa265}
-#member-designs:not([hidden]){display:grid;gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line);overflow-wrap:anywhere}
-#member-designs p{margin:0;color:var(--text);font:400 13px/1.45 var(--font-body,system-ui)}
-#member-designs button{border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh-sm);background:var(--card-bg);color:var(--text);font:600 14px/1.4 var(--font-body,system-ui);min-height:44px;padding:11px 14px;cursor:pointer}
-#member-designs .design-main{border-color:var(--design-edge);box-shadow:var(--sh-sm),0 0 7px #df782223}
-#member-designs .design-link{border:0;background:none;box-shadow:none;color:var(--design-link);text-decoration:underline;text-underline-offset:3px}
-#member-designs button:focus-visible,#app-settings-popup .theme-option input:focus-visible+.theme-option-face{outline:2px solid var(--design-link);outline-offset:3px}
-#member-designs .design-sample{display:flex;align-items:center;gap:14px;font:650 16px/1.3 var(--font-body,system-ui)}
-.design-sample:before{content:'';flex:none;width:36px;height:34px;border-radius:10px;background:repeating-linear-gradient(90deg,#ffffff22 0 1px,#0002 1px 3px),#3b5136;box-shadow:7px 0 #ecab51,11px 0 #9c4a24,1px 3px 6px #0003;margin-right:11px}
 #app-settings-popup .theme-options{gap:12px}
 #app-settings-popup .theme-option input:checked+.theme-option-face{border-color:var(--design-edge);box-shadow:0 0 6px #df782240;background:transparent}
 #app-settings-popup .theme-option input:checked+.theme-option-face .theme-check{border-color:var(--design-edge)}
@@ -61730,8 +61887,6 @@ html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) #a
 html[data-design=layers]:not([data-gg]):not(:has(:where(#view-games).active)) .scroll-fade{background:linear-gradient(to bottom,transparent,var(--bg) 78%)}
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active)){--flow-gradient:linear-gradient(105deg,#ff00aa,#8400ff 49%,#009dea);--flow-ink:#131017;--flow-sub:#534c60;--flow-edge:#fffd;--flow-paper:#ffffff80;--flow-hot:#7e19ad;--flow-bg:radial-gradient(ellipse 75% 52% at 98% 4%,#f8bced,transparent),radial-gradient(ellipse 75% 50% at 0% 19%,#ced7ff,transparent),radial-gradient(ellipse 80% 58% at 100% 80%,#d1cdff,transparent),linear-gradient(150deg,#f6eded,#ece6f1 62%,#f7d8ed)}
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active))[data-theme=dark]{--flow-ink:#fff8ff;--flow-paper:#ffffff10;--flow-edge:#ffffff26;--flow-sub:#d6c9e6;--flow-hot:#efacff;--flow-bg:radial-gradient(ellipse at 93% 0,#592847,transparent 43%),radial-gradient(ellipse at 0 35%,#272453,transparent 52%),#141018}
-#member-designs .design-sample:not(:first-child){padding-top:16px;border-top:1px solid var(--line);margin-top:4px}
-#member-designs [data-sample=flow]:before{width:47px;margin:0;background:linear-gradient(115deg,#ff00aa,#8400ff 48%,#009dea);clip-path:polygon(5% 0,30% 0,50% 25%,70% 0,95% 0,95% 45%,50% 100%,5% 45%);box-shadow:none}
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active)){--bg:#ece6f1;--bg-b:#e1def9;--bg-c:#ffe3f5;--bg2:#f8f3ff;--card:#faf6ffdf;--card-bg:#faf6ff;--card2:#ebe4f6;--input-bg:#efeafa;--stat-bg:#e9ddf5;--border:var(--flow-edge);--line:#30124330;--text:var(--flow-ink);--text-dim:var(--flow-sub);--text-faint:var(--flow-sub);--warm:var(--flow-hot);--warm-deep:var(--flow-hot);--lav:var(--flow-hot);--lav-deep:var(--flow-hot);--lav-dim:#ad37db1f;--sh-sm:inset 0 1px 0 var(--border),0 4px 12px #36205618;--sh-r:var(--sh-sm);--shadow:var(--sh-sm);--rail:var(--flow-gradient)}
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active))[data-theme=dark]{--bg:#141018;--bg-b:#1a1733;--bg-c:#311828;--bg2:#231b30;--card:#241b30eb;--card-bg:#241b30;--card2:#372947;--input-bg:#2e233b;--stat-bg:#2b2039;--line:#dabfff36;--sh-sm:inset 0 1px 0 var(--border),0 4px 12px #08021244}
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active)) body{color:var(--text);background:var(--flow-bg) fixed}
@@ -61766,6 +61921,79 @@ html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active)) #app
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .level-bar-track{background:var(--card2);box-shadow:inset 0 2px 4px #18032c26}
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #onb-notes .onote{background:var(--flow-paper);border-color:var(--border)}
 html[data-design=flow]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #onb-notes .onote-ico{background:var(--lav-dim);color:var(--warm)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)){--bg:#ece3d5;--bg-b:#e6daca;--bg-c:#f3ebde;--bg2:#f3ebde;--card:var(--bg2);--card-bg:var(--bg2);--card2:#e1d6c6;--input-bg:var(--bg);--stat-bg:var(--card2);--border:#fff9;--line:#69533735;--text:#29211c;--text-dim:#69584a;--text-faint:var(--text-dim);--warm:#913d29;--warm-deep:var(--warm);--lav:var(--warm);--lav-deep:var(--warm);--lav-dim:#b84a3019;--sh-sm:inset 1px 1px 1px #fff9,inset -1px -1px 1px #24140030,0 2px 3px #31250b24,-2px 5px 10px #31250b18;--sh-r:var(--sh-sm);--shadow:var(--sh-sm);--terra-art:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20160%20160%22%3E%3Cdefs%3E%3Cfilter%20id%3D%22d%22%20x%3D%22-35%25%22%20y%3D%22-35%25%22%20width%3D%22180%25%22%20height%3D%22180%25%22%3E%3CfeDropShadow%20dx%3D%22-2%22%20dy%3D%224%22%20stdDeviation%3D%223%22%20flood-opacity%3D%22.5%22/%3E%3C/filter%3E%3Cfilter%20id%3D%22t%22%3E%3CfeTurbulence%20baseFrequency%3D%22.69%22%20numOctaves%3D%223%22/%3E%3CfeColorMatrix%20type%3D%22saturate%22%20values%3D%220%22/%3E%3C/filter%3E%3C/defs%3E%0A%3Cg%20filter%3D%22url%28%23d%29%22%3E%3Crect%20x%3D%224%22%20y%3D%223%22%20width%3D%2273%22%20height%3D%2273%22%20fill%3D%22%239c5e47%22/%3E%3Crect%20x%3D%2283%22%20y%3D%223%22%20width%3D%2273%22%20height%3D%2273%22%20fill%3D%22%23305046%22/%3E%3Crect%20x%3D%224%22%20y%3D%2282%22%20width%3D%2273%22%20height%3D%2273%22%20fill%3D%22%23d2c8ae%22/%3E%3Crect%20x%3D%2283%22%20y%3D%2282%22%20width%3D%2273%22%20height%3D%2273%22%20fill%3D%22%23ba853d%22/%3E%3C/g%3E%0A%3Cg%20filter%3D%22url%28%23d%29%22%3E%3Cpath%20d%3D%22M4%2013H77V71A76%2065%200%200%201%204%2013%22%20fill%3D%22%23b46f56%22/%3E%3Cpath%20d%3D%22M155%204v71h-57q0-61%2057-71%22%20fill%3D%22%2342665a%22/%3E%3Cpath%20fill%3D%22%23eeeadb%22%20d%3D%22M4%2082h24v30q0%2027%2049%2027v16H4%22/%3E%3Cpath%20fill%3D%22%23d99c4b%22%20d%3D%22M83%20155V82h73q-63%207-45%2073%22/%3E%3C/g%3E%0A%3Cg%20filter%3D%22url%28%23d%29%22%3E%3Cpath%20fill%3D%22%23c7876d%22%20d%3D%22M40%203h37v35a37%2035%200%200%201-37-35%22/%3E%3Cpath%20fill%3D%22%239aaa99%22%20d%3D%22M132%2028h24v47h-24z%22/%3E%3Ccircle%20cx%3D%2255%22%20cy%3D%22103%22%20r%3D%2215%22%20fill%3D%22%23e7e1d3%22/%3E%3Cpath%20fill%3D%22%23e1c4a4%22%20d%3D%22M110%20155a46%2042%200%200%201%2046-42v42%22/%3E%3C/g%3E%0A%3Cpath%20d%3D%22M4%203h73v73H4zM83%203h73v73H83zM4%2082h73v73H4zM83%2082h73v73H83z%22%20filter%3D%22url%28%23t%29%22%20opacity%3D%22.24%22%20style%3D%22mix-blend-mode%3Aoverlay%22/%3E%3C/svg%3E%0A")}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active))[data-theme=dark]{--bg:#222720;--bg-b:#1b211c;--bg-c:#34382b;--bg2:#35372e;--card2:#444639;--border:#ffffff25;--line:#cab99336;--text:#fbefdf;--text-dim:#d3c7b4;--warm:#f7b19a;--sh-sm:inset 1px 1px 1px #ffffff25,inset -1px -1px 1px #0004,0 3px 4px #0005,-2px 5px 10px #0003}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup{--design-link:var(--warm);--design-edge:var(--warm)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .mark{animation:none;background:var(--terra-art) center/cover;color:transparent;font-size:0;box-shadow:var(--sh-sm);border-radius:8px}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #view-portal .continue-panel{background:linear-gradient(90deg,#294c43 0%,#294c43 63%,transparent 84%),var(--terra-art) right center/auto 115% no-repeat,#294c43;color:#fff4e1;--text:#fff4e1;--text-dim:#fff0d4}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card :is(.continue-title,.continue-label){color:#fff4e1;text-shadow:0 1px 4px #173a30}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card::after,html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(#reward-level-badge,.theme-switch-thumb,#ai-helper-btn,.ai-btn){background:#984934;color:#fff9ea;box-shadow:var(--sh-sm);border-color:#f6cb9a}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .level-bar-track{background:var(--card2);box-shadow:inset 0 1px 3px #27190836}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .level-bar-fill{background:var(--warm)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-progress-bar{background:#ffcb83}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-dark{background:#222720}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-dark b{background:#444639}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-auto{background:linear-gradient(110deg,#ece3d5 50%,#222720 50%)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini-auto b{background:linear-gradient(110deg,#f3ebde 50%,#444639 50%)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-mini i{background:#b88a52}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) body{color:var(--text);background:linear-gradient(145deg,var(--bg-c),var(--bg) 50%,var(--bg-b)) fixed}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) body:before,html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) body:after,html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) .blob{opacity:0}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) body #app-settings-popup,html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) body #app-settings-popup :is(.appearance-card,.sm-block),html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.card,.lec-card,.tile,.stream-tile,.mp-profile-menu,.library-topics),html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) body #tabbar,html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) body :is(.sched-popup,.center-modal,.mp-sheet,.fp-sheet){background:var(--card-bg);color:var(--text);border-color:var(--border);box-shadow:var(--sh-sm)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.section-label,.tile-label,.lec-title,.stream-tile-title),html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .sm-block>.lec-link-btn{color:var(--text)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.portal-section-link,.payment-help-link),html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active{color:var(--warm);text-decoration-color:currentColor;text-shadow:none}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item:not(.active){color:var(--text-dim)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card{background:transparent;color:inherit}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-card,#refresh-btn,#theme-switch),html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #bonus-bar,html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) .mp-own .mp-head button,html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) .theme-option-face{background:var(--card-bg);border-color:var(--border);box-shadow:var(--sh-sm);color:var(--text)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-card-frac,.brand-sub){color:var(--text-dim)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) :is(.mp-own,.mp-sheet,.mp-profile-menu){--mp-panel:var(--bg2);--mp-control:var(--card-bg);--mp-border:var(--line);--mp-ink:var(--text);--mp-muted:var(--text-dim);--mp-accent:var(--warm)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-icon{filter:none}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-underline{box-shadow:none;background:currentColor}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .cal-day:not(.today):not(.active){color:var(--text-dim)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) .scroll-fade{background:linear-gradient(to bottom,transparent,var(--bg) 78%)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #onb-notes .onote{background:var(--flow-paper);border-color:var(--border)}
+html[data-design=terra]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #onb-notes .onote-ico{background:var(--lav-dim);color:var(--warm)}
+
+#member-designs:not([hidden]),.design-store:not(:empty){margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line);display:block}
+.ds-list{display:grid;gap:10px;overflow-wrap:anywhere;min-width:0}
+.ds-title{font:650 16px/1.3 var(--font-body,system-ui)}
+.ds-list button,.ds-preview button{cursor:pointer;border:none;background:none;box-shadow:none;padding:0;color:var(--text);font:600 14px/1.35 var(--font-body,system-ui)}
+.ds-list button:focus-visible,.ds-preview button:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+.ds-list button.ds-row{display:flex;align-items:center;width:100%;text-align:left;gap:12px;border-radius:14px;min-height:44px;padding:7px 10px;box-sizing:border-box;border:1px solid transparent;opacity:1}
+.ds-list button.ds-row[aria-pressed=true]{border-color:var(--warm);box-shadow:0 0 6px color-mix(in srgb,var(--warm) 22%,transparent);cursor:default}
+.ds-swatch{flex:none;width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,#eee7db 47%,#db7034 48% 59%,#33332c 60%);box-shadow:inset 1px 1px 1px #fff5,0 1px 3px #0002}
+[data-skin=layers] .ds-swatch{background:repeating-linear-gradient(90deg,transparent 0 2px,#ffffff40 2px 3px),linear-gradient(90deg,#364c35 60%,#dfac52 60% 83%,#a44822 83%)}
+[data-skin=flow] .ds-swatch{background:linear-gradient(135deg,#efcaf8 40%,#eb0a9d 41%,#830beb 57%,#179ff3 72%,#2d173c 73%)}
+[data-skin=terra] .ds-swatch{background:radial-gradient(circle at 0 0,#bb6044 0 42%,transparent 44%),radial-gradient(circle at 100% 100%,#e0ad5d 0 37%,transparent 39%),linear-gradient(90deg,#e4d7bf 50%,#44665d 50%)}
+.ds-name{flex:1;min-width:0}.ds-price{font-size:12px;color:var(--text-dim);text-align:right}
+.ds-tick,.ds-arrow,.ds-step:before{display:block;width:7px;height:7px;flex:none;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:3px}
+.ds-tick{transform:rotate(135deg);height:13px;width:7px;color:var(--warm);margin:0 5px 5px 0}
+.ds-preview{width:min(410px,100% - 24px);max-width:none;box-sizing:border-box;max-height:calc(100dvh - max(14px,var(--safe-top,0px)) - max(14px,var(--safe-bottom,0px)));margin:auto;top:max(14px,var(--safe-top,0px));bottom:max(14px,var(--safe-bottom,0px));padding:16px;border:1px solid var(--border);border-radius:24px;color:var(--text);background:var(--bg2,var(--bg));box-shadow:0 18px 56px #0005;overflow:auto;overscroll-behavior:contain}
+.ds-preview::backdrop{background:#1211168c;backdrop-filter:blur(4px)}
+.ds-head,.ds-modes,.ds-gallery{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.ds-head{margin-bottom:12px;font:650 21px/1.25 var(--font-body,system-ui)}
+.ds-body:not([hidden]),.ds-offer{display:grid;gap:12px;text-align:center}
+.ds-preview .ds-close,.ds-preview .ds-step{width:38px;height:38px;flex:none;display:grid;place-items:center;position:relative;border-radius:50%;box-shadow:var(--sh-sm);background:var(--card-bg)}
+.ds-close:before,.ds-close:after{content:'';position:absolute;width:15px;height:2px;background:currentColor;transform:rotate(45deg)}.ds-close:after{transform:rotate(-45deg)}
+.ds-step:before{content:''}.ds-step:first-child:before{transform:rotate(-135deg);margin:0 0 0 3px}
+.ds-preview .ds-modes button,.ds-preview .ds-cta{flex:1;min-height:38px;border:1px solid transparent;border-radius:12px;background:var(--card-bg);box-shadow:var(--sh-sm)}
+.ds-preview .ds-modes [aria-pressed=true],.ds-preview .ds-cta{border-color:var(--warm)}
+.ds-preview .ds-cta{min-height:46px;padding:10px}
+.ds-preview button:disabled{opacity:.65}
+.ds-caption,.ds-note,.ds-terms,.ds-preview .ds-link{font:500 13px/1.4 var(--font-body,system-ui);color:var(--text-dim)}
+.ds-preview .ds-link,.ds-list .ds-link{color:var(--club-link-ink,var(--warm));text-decoration:underline;text-underline-offset:3px}
+.ds-gallery{justify-content:center;gap:clamp(12px,4vw,25px);touch-action:pan-y}
+.ds-frame{min-width:0;max-width:100%;display:grid;place-items:center}
+.ds-image{display:block;max-width:100%;width:auto;max-height:clamp(154px,100dvh - var(--safe-top,0px) - var(--safe-bottom,0px) - 365px,425px);border-radius:16px;box-shadow:0 2px 10px #0003;aspect-ratio:390/844}
+.ds-image[hidden]{display:none}
+.ds-preview #donate-section{padding:0;margin:0;box-shadow:none;background:none;border:0}
+@media(max-width:365px){.ds-list button.ds-row{padding:6px;gap:10px;font-size:13px}.ds-price{font-size:11px}.ds-swatch{width:24px;height:24px}.ds-preview{padding:12px}.ds-body:not([hidden]),.ds-offer{gap:10px}}
+.ds-list .ds-tick{width:7px;height:13px;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.ds-preview .ds-frame{cursor:zoom-in}
+.ds-preview.ds-zoom{width:min(440px,100% - 16px);padding:10px}
+.ds-zoom .ds-modes,.ds-zoom .ds-offer,.ds-zoom .ds-step{display:none}
+.ds-zoom .ds-image{max-height:calc(100dvh - var(--safe-top,0px) - var(--safe-bottom,0px) - 154px)}
+.ds-zoom .ds-frame{cursor:zoom-out}
+.ds-preview #donate-section #donate-btn{border:1px solid var(--warm);border-radius:16px;background:var(--card-bg)}
 </style>
 </body>
 
