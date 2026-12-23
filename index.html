@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v991 -->
+<!-- FILE_VERSION: index-v992 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v991';
+window.CLUB_BUILD_ID = 'app-v992';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -7780,12 +7780,9 @@ dialog.native-film-expanded{position:fixed;inset:0;box-sizing:border-box;width:1
   .video-embed-player:not(.wide):has(>.native-film){width:100%}
   .video-embed-player:not(.wide)>.native-film{height:min(62vh,520px);height:min(62dvh,520px);aspect-ratio:auto}
 }
-/* Legacy fallback sits after the fixed-height iframe: reserve its own row so it cannot cover purchase actions. */
-#funnel-screen:not(.pip-mode) .film-dock:has(#funnel-film-slot > .native-film-bot:not([hidden])){padding-bottom:64px}
-/* The guest film keeps its portrait viewport. Recovery choices need their
-   own rows below it, even with multiple actions and a large text size. */
-#funnel-screen:not(.pip-mode):has(#funnel-film-slot>.native-film){
-  --film-top:max(0px,var(--safe-top,0px));
+/* Keep the whole dialog below Telegram, including loading and recovery. */
+#funnel-screen:not(.pip-mode){
+  --film-top:max(0px,var(--safe-top,0px),env(safe-area-inset-top,0px));
   --film-bottom:max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px));
   top:var(--film-top);bottom:var(--film-bottom);
   max-height:min(88vh,calc(100dvh - var(--film-top) - var(--film-bottom) - 24px));
@@ -7827,7 +7824,40 @@ dialog.native-film-expanded{position:fixed;inset:0;box-sizing:border-box;width:1
 @media(hover:hover) and (pointer:fine){
   #funnel-screen:not(.pip-mode) #funnel-film-slot:has(>.native-film-help>button:not([hidden]))>.native-film:not(.club-video-expanded):not(:fullscreen){width:100%}
 }
-#funnel-screen:not(.pip-mode):has(#funnel-film-slot>.native-film)>.funnel-share{margin-top:8px}
+#funnel-screen:not(.pip-mode)>.funnel-share{margin-top:8px}
+#funnel-screen:not(.pip-mode) :is(.native-film-retry,.funnel-share,.payment-help-link){
+  color:var(--club-link-ink);text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px;
+}
+/* Only the picture has a fixed ratio. The controls grow with their labels. */
+#funnel-screen:not(.pip-mode) #funnel-film-slot.film-legacy,
+#funnel-screen:not(.pip-mode) #funnel-film-slot:has(>.film-reload){
+  width:100%;height:auto;min-height:0;max-width:100%;aspect-ratio:auto;margin-bottom:0;
+}
+#funnel-film-slot .film-frame{width:100%;height:100%;position:relative}
+#funnel-screen:not(.pip-mode) .film-frame:not(:fullscreen):not(.club-video-expanded){
+  height:min(56vh,495px);height:clamp(min(42dvh,272px),calc(100dvh - var(--film-top) - var(--film-bottom) - 320px),min(56dvh,495px,calc((92vw - 34px)*16/9)));
+  width:auto;aspect-ratio:9/16;max-width:100%;margin-inline:auto;
+}
+#funnel-screen:not(.pip-mode) .film-frame>.native-film-fullscreen{right:8px}
+#funnel-screen:not(.pip-mode) .film-frame:is(:fullscreen,.club-video-expanded)>.native-film-fullscreen{
+  top:calc(var(--film-top) + 10px);right:calc(env(safe-area-inset-right,0px) + 10px);
+}
+#funnel-screen:not(.pip-mode) #funnel-film-slot.film-legacy>.film-reload,
+#funnel-screen:not(.pip-mode) #funnel-film-slot.film-legacy>.native-film-bot{
+  display:block;margin:16px 0 0;line-height:1.4;overflow-wrap:anywhere;white-space:normal;
+}
+#funnel-screen:not(.pip-mode) #funnel-film-slot.film-legacy>.native-film-bot[hidden],
+#funnel-screen.pip-mode #funnel-film-slot>.native-film-bot{display:none}
+#funnel-screen:not(.pip-mode) #funnel-film-slot.film-legacy>.native-film-bot{
+  background:var(--card2);border:1px solid var(--border);color:var(--text);box-shadow:var(--sh-sm);border-radius:14px;
+}
+#funnel-screen:not(.pip-mode) .funnel-close{height:40px;width:40px}
+#funnel-screen:not(.pip-mode) #funnel-title{overflow-wrap:anywhere;padding-inline:44px}
+html[data-tg-native-back] #funnel-screen:not(.pip-mode):has(#funnel-film-slot>.film-frame,#funnel-film-slot>.native-film)>.funnel-close{display:none}
+html[data-tg-native-back] #funnel-screen:not(.pip-mode):has(#funnel-film-slot>.film-frame,#funnel-film-slot>.native-film) #funnel-title{padding-inline:0}
+#funnel-screen:not(.pip-mode) #funnel-film-slot>.native-film-start{
+  position:static;transform:none;width:100%;margin:0;white-space:normal;
+}
 #funnel-screen.pip-mode .native-film-help{display:none}
 @media(max-height:760px){#funnel-screen:not(.pip-mode) .funnel-film,#funnel-screen:not(.pip-mode) .funnel-film-slot{height:min(52vh,calc(100dvh - 264px));min-height:150px}}
 
@@ -21518,11 +21548,12 @@ function appBackLayer(){
   const meeting=document.getElementById('meeting-recording');
   if(meeting)return {el:meeting,dismiss:meetingBack};
   const film=document.getElementById('funnel-screen');
-  const player=film?.offsetWidth&&!film.classList.contains('pip-mode')&&film.querySelector('#funnel-film-slot > .native-film');
+  const player=film?.offsetWidth&&!film.classList.contains('pip-mode')&&film.querySelector('#funnel-film-slot > .native-film, #funnel-film-slot > .film-frame');
   if(player&&(player.classList.contains('club-video-expanded')||document.fullscreenElement===player||
               (document.fullscreenElement&&player.contains(document.fullscreenElement)))){
     return {el:player,dismiss:()=>{
-      filmNative?.removeFullscreen?.close?.();
+      if(player.clubRemoveFullscreen)player.clubRemoveFullscreen.close();
+      else filmNative?.removeFullscreen?.close?.();
       player.querySelector('.native-film-fullscreen')?.focus({preventScroll:true});
     }};
   }
@@ -34928,6 +34959,11 @@ function routeFromUrl(){
       return;
     }
     await waitProfile();
+    // The guest may already have minimized the film while the launch route waited for profile.
+    if (key === 'film' && !isMember){
+      const screen = document.getElementById('funnel-screen');
+      if (screen && screen.classList && screen.classList.contains('pip-mode')) return;
+    }
     if (!route.guests && !isMember){ openPaywall(); return; }
     try { route.go(); } catch(e){}
   }, 80);
@@ -42708,6 +42744,7 @@ function startFunnelFilm(){
   const cover = document.getElementById('funnel-film');
   if (!slot || !cover || filmNative || filmNativeLoading) return;
   if (slot.querySelector('iframe')) return;
+  slot.classList.remove('film-legacy');
   cover.style.display = 'none'; slot.style.display = 'block';
   filmNativeLoading = true;
   const generation = ++filmNativeGeneration;
@@ -42792,8 +42829,14 @@ function startBoomstreamFilm(previousDiagnostic){
   // без него плеер не отдаёт часть событий и не уходит в полный экран
   filmLegacyDiagnostic=filmDiagnostics('film',()=>true);filmLegacySample=null;filmLegacyFrame=false;
   filmLegacyRecovery=typeof previousDiagnostic==='function'?previousDiagnostic:null;
-  slot.innerHTML = '<iframe src="' + BOOMSTREAM_ORIGIN + '/' + FUNNEL_FILM_CODE
-    + '" allow="autoplay; fullscreen" frameborder="0" scrolling="no"></iframe>';
+  const frame = document.createElement('div');
+  frame.className = 'film-frame club-video-surface';
+  const iframe = document.createElement('iframe');
+  iframe.title = t('funnel.title');
+  iframe.allow = 'autoplay; fullscreen';
+  iframe.src = BOOMSTREAM_ORIGIN + '/' + FUNNEL_FILM_CODE;
+  frame.appendChild(iframe);
+  slot.classList.add('film-legacy');
   /* Заглушка — тем же кадром, что и постер: он уже в кэше, ждать нечего */
   const boot = document.createElement('div');
   boot.className = 'film-boot';
@@ -42801,15 +42844,17 @@ function startBoomstreamFilm(previousDiagnostic){
   boot.style.backgroundImage = 'url("'+window.clubFilmPoster+'")';
   boot.innerHTML = '<div class="film-boot-txt" data-text="film.boot">' +
     ((typeof t === 'function' && t('film.boot')) || 'Включаем фильм…') + '</div>';
-  slot.appendChild(boot);
-  /* ⚠️ ПОТОЛОК НА СЛУЧАЙ МОЛЧАНИЯ. Плеер здоров, но событий может не быть
-     вовсе (другая версия, блокировка postMessage) — тогда заглушка висела бы
-     вечно поверх рабочего фильма. Через 12 секунд убираем в любом случае:
-     лучше чёрный прямоугольник, который человек ткнёт, чем наша картинка,
-     под которой уже идёт кино */
-  filmBootTimer = setTimeout(filmBootHide, 12000);
+  frame.appendChild(boot);
+  // Reveal controls on load even if the SDK stays silent. Only advancing
+  // timestamps in filmHandlePlayback can confirm recovered playback.
+  const reveal = () => { if (boot.isConnected) filmBootHide(); };
+  iframe.addEventListener('load', reveal, {once:true});
+  clearTimeout(filmBootTimer);
+  filmBootTimer = setTimeout(reveal, 3000);
   if(slot.clubRemoveFullscreen)slot.clubRemoveFullscreen();
-  slot.clubRemoveFullscreen=addClubVideoFullscreen(slot,()=>null);
+  slot.replaceChildren(frame);
+  frame.clubRemoveFullscreen=addClubVideoFullscreen(frame,()=>null);
+  slot.clubRemoveFullscreen=frame.clubRemoveFullscreen;
   addFilmReloadButton(slot);
   addVideoBotFallback(slot); // explicit escape if the legacy player also cannot play
   filmMountedAt = Date.now();
