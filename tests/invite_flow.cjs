@@ -23,7 +23,12 @@ test('offline post keeps selected lecture, edits and referral, not the general l
   const {c,copied,data}=fixture(async()=>{throw Error('offline')});
   vm.runInContext("const v=ivVariants[0];v.li=1;ivApplyLecture(v);v.text='Личный текст';v.cta='Читать'",c);
   await c.ivSendBot(0);
+  assert.deepEqual(copied,[]);
+  assert.match(vm.runInContext('v.sendNote',c), /не подтверждена/);
+  await c.ivCopyPost(0,{isConnected:true});
+  vm.runInContext('ivIdx=1',c);
   await c.ivSendBot(1);
+  await c.ivCopyPost(1,{isConnected:true});
   assert.deepEqual(copied,['Личный текст\n\nЧитать → '+data.variants[0].lectures[1].link,'Фильм\n\nНачать → '+data.variants[1].link]);
 });
 test('a late response cannot copy over the clipboard or affect the next invite', async()=>{
@@ -35,24 +40,30 @@ test('a late response cannot copy over the clipboard or affect the next invite',
   finish({ok:false,link:'stale'});await first;
   assert.equal(calls,1);assert.deepEqual(copied,[]);assert.deepEqual(toast,[]);
 });
-test('Telegram write permission leads to one retry, denial uses server URL', async()=>{
+test('Telegram write permission leads to one retry, denial leaves copying to user', async()=>{
   for (const allow of [true,false]){
     let count=0;
     const {c,copied,node}=fixture(async()=>++count===1?{reason:'bot_blocked',link:'selected'}:{ok:true});
     c.window.Telegram={WebApp:{requestWriteAccess:cb=>cb(allow)}};
     await c.ivSendBot(0);
     assert.equal(count,allow?2:1);assert.equal(node('iv-send-0').disabled,false);
-    assert.deepEqual(copied,allow?[]:['Смотри Первое\n\nСмотреть → selected']);
+    assert.deepEqual(copied,[]);
+    if(!allow)assert.match(node('iv-result-0').textContent,/Разреши/);
   }
 });
 test('denied clipboard keeps a selectable post and link in the existing editor',async()=>{
   const {c,node,data}=fixture(async()=>({ok:false}));
   c.ivCopy=async()=>false;
-  await c.ivSendBot(0);
+  await c.ivCopyPost(0,{isConnected:true});
   assert.equal(node('iv-ed')['data-copy'],true);
   assert.equal(node('iv-ed-area').readOnly,true);
   assert(node('iv-ed-area').value.endsWith(data.variants[0].lectures[0].link));
-  c.ivEdClose(true);c.ivEdit(0,'body');
+  await c.ivCopyArea();
+  assert.match(node('iv-ed-t').textContent,/меню выделения/);
+  c.ivCopy=async()=>true;
+  await c.ivCopyArea();
+  assert.equal(vm.runInContext('ivEdState',c),null);
+  c.ivEdit(0,'body');
   assert.equal(node('iv-ed-area').value,'Смотри Первое');
   assert.equal(node('iv-ed')['data-copy'],false);
   assert.equal(node('iv-ed-area').readOnly,false);
@@ -101,4 +112,28 @@ test('reopening the stand cannot submit a second invitation or change a pending 
   assert.equal(calls,1);
   finish({ok:true});await first;
   assert.equal(node('iv-send-0').disabled,false);
+});
+test('a guest tap claims once, ignores stale replies and never sends',async()=>{
+  for (const active of [true,false]){
+    let finish,count=0;
+    const {c,copied,data}=fixture(path=>{assert.equal(path,'/invite/claim');count++;return new Promise(resolve=>finish=resolve)},false);
+    const origin={isConnected:true},pending=c.ivCopyPost(0,origin);
+    await c.ivCopyPost(0,origin);
+    origin.isConnected=active;
+    finish({ok:true,link:data.link});await pending;
+    assert.equal(count,1);
+    assert.equal(copied.length,active?1:0);
+    if(active)assert(copied[0].endsWith(data.variants[0].lectures[0].link));
+  }
+});
+test('text-only receipt is distinguished from media and an unknown outcome is not retried',async()=>{
+  let n=0;
+  const {c,copied,toast,node}=fixture(async()=>++n===1?{reason:'unconfirmed'}:{ok:true,text_only:true});
+  await c.ivSendBot(0);
+  assert.equal(n,1);
+  assert.match(node('iv-result-0').textContent,/Проверь чат/);
+  await c.ivSendBot(0);
+  assert.match(toast[0],/без медиа/);
+  assert.equal(node('iv-result-0').textContent,'');
+  assert.deepEqual(copied,[]);
 });

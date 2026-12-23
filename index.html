@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v990 -->
+<!-- FILE_VERSION: index-v991 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v990';
+window.CLUB_BUILD_ID = 'app-v991';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -10504,6 +10504,16 @@ html[data-tg-native-back] #iv-stand .iv-back{display:none}
 
 .iv-trackwrap{position:relative;flex:1;display:flex;min-height:0;min-width:0}
 .iv-actions{flex:none;margin-top:14px}
+#iv-stand .iv-actions .iv-btn,#iv-ed #iv-ed-ok{
+  background:linear-gradient(120deg,#ff9c5e,#f5702d);color:#321b0d;box-shadow:inset 0 1px 1px #fff6,0 4px 12px #ed652d33;
+  touch-action:manipulation;cursor:pointer;min-height:48px}
+#iv-stand .iv-actions .iv-btn:active:not(:disabled),#iv-ed #iv-ed-ok:active{transform:translateY(1px);box-shadow:inset 0 2px 6px #93310033}
+#iv-stand .iv-actions .iv-btn:disabled{opacity:.83;cursor:progress}
+#iv-stand .iv-txt[type=button]{appearance:none;display:block;text-align:left;background:none;border:0;box-shadow:none;padding:0;cursor:copy;color:var(--text);font-family:inherit;min-height:40px;touch-action:manipulation}
+#iv-stand .iv-txt[type=button]:focus-visible,#iv-stand .iv-actions .iv-btn:focus-visible,#iv-ed #iv-ed-ok:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+#iv-stand .iv-result:not(:empty){margin:0 0 14px;text-align:center;font-size:14px;line-height:1.45;color:var(--text)}
+#iv-stand .iv-slide:has(.iv-result:not(:empty)) .iv-media:not(:has(.iv-pick)){min-height:60px;flex-basis:60px}
+#iv-ed[data-copy] #iv-ed-area{cursor:copy;user-select:text;-webkit-user-select:text}
 /* выбор занятия — поверх верхнего края картинки, чтобы карточка не росла */
 .iv-pick{position:absolute;left:10px;right:10px;top:10px;z-index:2;display:flex;align-items:center;gap:14px;padding:6px 6px 6px 12px;
   border-radius:12px;background:rgba(20,16,30,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fff;font-size:12.5px}
@@ -56478,7 +56488,7 @@ function openDigestFromHome(){
       <div class="iv-ed-t" id="iv-ed-t"></div>
       <button type="button" class="ui-close-control" aria-label="Закрыть" onclick="ivEdClose(false)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
-    <textarea id="iv-ed-area" aria-labelledby="iv-ed-t" rows="5"></textarea>
+    <textarea id="iv-ed-area" onclick="ivCopyArea()" aria-labelledby="iv-ed-t" rows="5"></textarea>
     <div class="iv-ed-row">
       <button class="iv-btn ghost" onclick="ivEdClose(false,true)" id="iv-ed-no"></button>
       <button class="iv-btn" onclick="ivEdClose(true)" id="iv-ed-ok"></button>
@@ -56508,7 +56518,8 @@ function ivSyncPosting(){
     if (!send || v.wall) return;
     const busy = ivPosting.has(v.key);
     send.disabled = busy;
-    send.textContent = t(busy ? 'invite2.sending' : 'invite2.send_bot');
+    send.textContent = busy ? t('invite2.sending') : v.sendNote ? 'Отправить ещё раз' : t('invite2.send_bot');
+    document.getElementById('iv-result-'+i).textContent = busy ? '' : v.sendNote || '';
     send.closest('.iv-slide')?.querySelectorAll('.iv-ico').forEach(button=>button.disabled=busy);
   });
 }
@@ -56517,7 +56528,7 @@ async function ivApi(path, body, timeout = 12000){
   return apiRequest(`${API_URL}${path}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(Object.assign(ivIdent(), body || {}))
-  }, path === '/invite/post' ? 30000 : timeout);
+  }, path === '/invite/post' ? 210000 : timeout);
 }
 function ivVars(str, vars){
   return String(str || '').replace(/\{([^{}]+)\}/g, function(m, k){
@@ -56526,6 +56537,12 @@ function ivVars(str, vars){
 }
 function ivToast(msg){
   const el = document.getElementById('iv-toast');
+  const media = document.querySelectorAll('#iv-track .iv-slide')[ivIdx]?.querySelector('.iv-media');
+  // Leave the sound toggle clear, including on narrow video previews.
+  const sound = media?.querySelector('.iv-snd');
+  el.style.width = sound ? Math.max(100,media.clientWidth - 68)+'px' : '';
+  el.style.left = sound ? 'calc(50% - 24px)' : '';
+  el.style.bottom = media ? Math.max(12,innerHeight - media.getBoundingClientRect().bottom + 10)+'px' : '';
   el.textContent = msg; el.classList.add('show');
   clearTimeout(ivToast._t); ivToast._t = setTimeout(() => el.classList.remove('show'), 2200);
 }
@@ -56624,18 +56641,32 @@ async function ivCopyLink(){
 /* Если браузер запретил запись, оставляем выделяемый текст до закрытия. */
 function ivManualCopy(text, origin){
   document.getElementById('iv-toast').classList.remove('show');
+  document.getElementById('iv-toast').classList.remove('show');
   ivEdState = { manual:true, origin };
   document.getElementById('iv-ed').toggleAttribute('data-copy',true);
-  document.getElementById('iv-ed-t').textContent = 'Скопируй выделенный текст';
+  document.getElementById('iv-ed-t').textContent = 'Нажми на текст, чтобы скопировать';
   document.getElementById('iv-ed-no').hidden = true;
   const area = document.getElementById('iv-ed-area');
   area.readOnly = true;
   area.rows = 6;
   area.value = text;
   document.getElementById('iv-ed').classList.add('open');
-  area.focus();
-  area.select();
+  area.focus({preventScroll:true});
   area.scrollTop = 0;
+}
+async function ivCopyArea(){
+  const edit = ivEdState;
+  if (!edit?.manual || edit.copying) return;
+  const area = document.getElementById('iv-ed-area');
+  edit.copying = true;
+  const ok = await ivCopy(area.value, () => ivEdState === edit);
+  if (ivEdState !== edit) return;
+  edit.copying = false;
+  if (ok){ ivEdClose(false); ivToast('Скопировано'); return; }
+  document.getElementById('iv-ed-t').textContent = 'Выбери «Скопировать» в меню выделения';
+  area.focus({preventScroll:true});
+  area.select();
+  area.setSelectionRange?.(0,area.value.length);
 }
 
 /* ── Стенд «Чем поделиться» ── */
@@ -56702,16 +56733,16 @@ function ivSlideHtml(v, i){
         + '</div>' : '')
     + '</div>'
     + '<div class="iv-ptext">'
-    +   '<div class="iv-row"><div class="iv-txt" id="iv-body-' + i + '"' + (eb ? ' contenteditable="true"' : '') + '>' + escapeHtml(ivBodyOf(v)) + '</div>'
+    +   '<div class="iv-row"><button type="button" class="iv-txt" id="iv-body-' + i + '" onclick="ivCopyPost(' + i + ',this)" title="Скопировать пост со ссылкой">' + escapeHtml(ivBodyOf(v)) + '</button>'
     +     '<div class="iv-icos">'
     +       ((eb || v.texts.length < 2) ? '' : '<button class="iv-ico" title="' + escapeHtml(t('invite2.refresh')) + '" onclick="ivNextText(' + i + ')">' + IV_ICON_REFRESH + '</button>')
     +       '<button class="iv-ico' + (eb ? ' on' : '') + '" title="' + escapeHtml(t(eb ? 'invite2.done' : 'invite2.edit')) + '" onclick="ivEdit(' + i + ',\'body\')">' + (eb ? IV_ICON_DONE : IV_ICON_EDIT) + '</button>'
     +     '</div></div>'
-    +   '<div class="iv-row"><div class="iv-txt cta" id="iv-cta-' + i + '"' + (ec ? ' contenteditable="true"' : '') + '>' + escapeHtml(v.cta) + '</div>'
+    +   '<div class="iv-row"><button type="button" class="iv-txt cta" id="iv-cta-' + i + '" onclick="ivCopyPost(' + i + ',this)" title="Скопировать пост со ссылкой">' + escapeHtml(v.cta) + '</button>'
     +     '<div class="iv-icos"><button class="iv-ico' + (ec ? ' on' : '') + '" title="' + escapeHtml(t(ec ? 'invite2.done' : 'invite2.edit')) + '" onclick="ivEdit(' + i + ',\'cta\')">' + (ec ? IV_ICON_DONE : IV_ICON_EDIT) + '</button></div>'
     +   '</div>'
     + '</div></div>'
-    + '<div class="iv-actions"><button class="iv-btn" id="iv-send-' + i + '" onclick="ivSendBot(' + i + ')">' + escapeHtml(t('invite2.send_bot')) + '</button></div>';
+    + '<div class="iv-actions"><div class="iv-result" role="status" id="iv-result-' + i + '"></div><button type="button" class="iv-btn" id="iv-send-' + i + '" onclick="ivSendBot(' + i + ')">' + escapeHtml(t('invite2.send_bot')) + '</button></div>';
 }
 function ivRenderSlide(i){
   const el = document.querySelectorAll('#iv-track .iv-slide')[i];
@@ -56760,6 +56791,7 @@ function ivOnScroll(){
   if (!ivVariants.length || !tr.clientWidth) return;
   const i = Math.max(0, Math.min(ivVariants.length - 1, Math.round(tr.scrollLeft / tr.clientWidth)));
   if (i !== ivIdx){
+    document.getElementById('iv-toast').classList.remove('show');
     ivSaveEdit(); ivIdx = i; ivSetTitle();
     // ушли с тизера — звук гасим, чтобы не играл из-за края экрана
     document.querySelectorAll('#iv-track video').forEach(function(v){ v.muted = true; });
@@ -56774,12 +56806,14 @@ function ivGo(d){
 function ivNextLecture(i){
   const v = ivVariants[i]; if (!v) return;
   if (ivPosting.has(v.key)) return;
+  v.sendNote = '';
   delete v.bodyDraft;
   v.li = (v.li + 1) % Math.max((v.raw.lectures || []).length, 1); ivApplyLecture(v); ivRenderSlide(i);
 }
 function ivNextText(i){
   const v = ivVariants[i]; if (!v || v.texts.length < 2) return;
   if (ivPosting.has(v.key)) return;
+  v.sendNote = '';
   delete v.bodyDraft;
   v.text = null; v.ti = (v.ti + 1) % v.texts.length;
   ivRenderSlide(i);
@@ -56796,6 +56830,7 @@ function ivSaveEdit(){
 }
 let ivEdState = null;
 function ivEdit(i, part){
+  document.getElementById('iv-toast').classList.remove('show');
   const v = ivVariants[i]; if (!v || ivPosting.has(v.key)) return;
   const edit = ivEdState = { i: i, part: part };
   document.getElementById('iv-ed').toggleAttribute('data-copy',false);
@@ -56823,6 +56858,7 @@ function ivEdClose(save, discard = false){
   else delete v[field];
   const val = (area.value || '').trim();
   if (save && val){
+    v.sendNote = ''; ivSyncPosting();
     if (st.part === 'body') v.text = val; else v.cta = val;
     document.getElementById('iv-'+st.part+'-'+st.i).textContent = val;
   }
@@ -56840,6 +56876,30 @@ function ivWallGo(i){
   if (v.wall.go === 'games') switchView('games');
   else if (typeof openQuiz === 'function') openQuiz(true);
 }
+async function ivCopyPost(i, origin){
+  const data = ivData, v = ivVariants[i];
+  if (!data || !v || v.wall || v.copying) return;
+  const current = () => ivData===data && ivVariants[i]===v && ivIdx===i && !ivEdState && origin.isConnected;
+  const link = v.lec?.link || v.raw.link;
+  const text = ivBodyOf(v) + '\n\n' + v.cta + ' → ' + link;
+  v.copying = true;
+  try {
+    if (!link) throw new Error('invite_link');
+    if (!data.claimed){
+      const claim = await ivApi('/invite/claim');
+      if (!current()) return;
+      if (!claim?.ok || !claim.link || claim.link!==data.link || (data.code && data.code!==claim.code))
+        throw new Error('invite_claim');
+      data.claimed = true;
+    }
+    const ok = await ivCopy(text,current);
+    if (!current()) return;
+    if (ok) ivToast('Пост со ссылкой скопирован');
+    else ivManualCopy(text,origin);
+  } catch(e){
+    if (current()) ivToast('Не удалось получить ссылку. Открой приглашение заново.');
+  } finally { v.copying = false; }
+}
 async function ivSendBot(i, retried){
   ivSaveEdit();
   const data = ivData, v = ivVariants[i];
@@ -56848,32 +56908,37 @@ async function ivSendBot(i, retried){
   let delegated = false;
   const current = () => ivData === data && ivVariants[i] === v && document.getElementById('iv-send-' + i) === btn;
   const post = { variant:v.key, text:ivBodyOf(v), cta:v.cta, slug:v.lec?.slug || '' };
-  const target = v.lec?.link || v.raw.link;
+  v.sendNote = '';
+  document.getElementById('iv-toast').classList.remove('show');
   ivPosting.add(v.key);
   ivSyncPosting();
   try {
     let d;
     try {
       d = await ivApi('/invite/post', post);
-      if (d?.ok || d?.link) data.claimed = true;
+      if (d?.ok || (d?.link && d.link === (v.lec?.link || v.raw.link))) data.claimed = true;
     } catch(e){ d = {ok:false, reason:'error'}; }
     if (!current()) return;
     try { track('invite2_send', v.key + (d?.ok ? '' : ':' + (d?.reason || ''))); } catch(e){}
-    if (d?.ok){ ivToast(t('invite2.sent')); return; }
+    if (d?.ok){
+      ivToast(d.text_only ? 'Бот получил текст и ссылку без медиа' : t('invite2.sent'));
+      return;
+    }
     const W = window.Telegram?.WebApp;
     if (d?.reason === 'bot_blocked' && !retried && W?.requestWriteAccess){
       const granted = await new Promise(resolve => {
-        try { W.requestWriteAccess(resolve); } catch(e){ resolve(false); }
+        const timer = setTimeout(()=>resolve(false),30000);
+        const done = value => { clearTimeout(timer); resolve(value === true); };
+        try { W.requestWriteAccess(done); } catch(e){ done(false); }
       });
       if (!current()) return;
       if (granted){ delegated = true; ivPosting.delete(v.key); btn.disabled = false; return ivSendBot(i, true); }
     }
-    // Не подменяем занятие, игру или фильм ссылкой на главную.
-    if (!data.claimed || !(d?.link || target)){
-      ivToast('Не удалось подготовить пост. Попробуй ещё раз.');
-      return;
-    }
-    await ivCopyPost(post, d?.link || target, current);
+    const blocked = d?.reason === 'bot_blocked';
+    v.sendNote = blocked ? 'Разреши боту писать тебе или нажми на текст, чтобы скопировать пост.' :
+      d?.reason === 'send_failed' || d?.reason === 'vk_block'
+        ? 'Пост не отправлен. Нажми на текст, чтобы скопировать его со ссылкой.'
+        : 'Отправка не подтверждена. Проверь чат с ботом перед повтором.';
   } finally {
     if (!delegated){
       ivPosting.delete(v.key);
@@ -56881,14 +56946,6 @@ async function ivSendBot(i, retried){
     }
   }
 }
-async function ivCopyPost(post, link, current){
-  const text = post.text + '\n\n' + post.cta + ' → ' + link;
-  const ok = await ivCopy(text);
-  if (!current()) return;
-  if (ok) ivToast(t('invite2.post_copied'));
-  else ivManualCopy(text);
-}
-
 /* Диплинк `invite` / `friend` — экран поднимается сам, поверх всего, как
    только приложение получило параметр запуска (SDK может доехать позже) */
 function ivAutoOpen(){
