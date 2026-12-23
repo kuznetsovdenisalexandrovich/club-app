@@ -2,8 +2,8 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const assert=require('node:assert/strict'),test=require('node:test');
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 test('Both brightness modes have four local previews for each premium design',()=>{
- for(const key of ['layers','flow','terra','mono'])for(const theme of ['light','dark'])for(let i=0;i<4;i++){
-   const jpg=fs.readFileSync(path.join(__dirname,'../designs',key==='mono'?'v1001':'v999',key+'-'+theme+'-'+i+'.jpg'));
+ for(const key of ['layers','flow','terra','mono','cassette'])for(const theme of ['light','dark'])for(let i=0;i<4;i++){
+   const jpg=fs.readFileSync(path.join(__dirname,'../designs',key==='cassette'?'v1002':key==='mono'?'v1001':'v999',key+'-'+theme+'-'+i+'.jpg'));
    assert.equal(jpg.readUInt16BE(0),0xffd8);
    assert.equal(jpg.readUInt16BE(jpg.length-2),0xffd9);
  }
