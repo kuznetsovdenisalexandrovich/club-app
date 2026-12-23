@@ -55,7 +55,7 @@ console.log('OK HLS auto/360, 4s reserve before 10s help, background suspension,
 // Exercise actual shared funnel handler, not a duplicate implementation.
 const html=fs.readFileSync(repo+'/index.html','utf8');
 const handler=html.slice(html.indexOf('function filmHandlePlayback('),html.indexOf('function filmRipeOffer('));
-const funnel={funnelPlayerReady:true,filmDone:false,filmMsgCount:0,filmFirstMsgMs:0,filmMountedAt:1,filmLastMethod:'',filmLastMsgAt:0,filmBootHide(){},funnelFilmStarted:false,setFunnelStage(){},track(){},startVideoHeartbeat(){},stopVideoHeartbeat(){},filmPlayStartedAt:null,filmTakeMediaSession(){},clearTimeout(){},funnelAfterTimer:null,FUNNEL_FILM_LENGTH_MS:1890000,filmPlayedAccum:0,setTimeout(){throw Error('Native playback must not use wall-clock completion');},showFunnelAfter(){this.completed=true;},msState(){},filmLastPos:0,filmDuration:0,filmMaybeResume(){},filmSavePos(){},filmRipe:false,FILM_RIPE_PCT:.9};
+const funnel={funnelPlayerReady:true,filmDone:false,filmMsgCount:0,filmFirstMsgMs:0,filmMountedAt:1,filmLastMethod:'',filmLastMsgAt:0,filmBootHide(){},funnelFilmStarted:false,setFunnelStage(){},track(){},videoWatchTimer:null,videoWatchWhich:'',flushPublicFilmPosition(){},guestRouteRender(){},startVideoHeartbeat(){funnel.videoWatchTimer=1;funnel.videoWatchWhich='funnel'},stopVideoHeartbeat(){funnel.videoWatchTimer=null},filmPlayStartedAt:null,filmTakeMediaSession(){},clearTimeout(){},funnelAfterTimer:null,FUNNEL_FILM_LENGTH_MS:1890000,filmPlayedAccum:0,setTimeout(){throw Error('Native playback must not use wall-clock completion');},showFunnelAfter(){this.completed=true;},msState(){},filmLastPos:0,filmDuration:0,filmMaybeResume(){},filmSavePos(){},filmRipe:false,FILM_RIPE_PCT:.9};
 vm.createContext(funnel);vm.runInContext(handler,funnel);
 vm.runInContext("filmHandlePlayback({method:'play'},true);filmHandlePlayback({method:'pause'},true)",funnel);
 assert(funnel.funnelFilmStarted);assert.equal(funnel.filmPlayStartedAt,null);assert(!funnel.completed);
@@ -400,3 +400,21 @@ require('node:test').test('Film retry preserves position, ignores late bot repli
  assert.equal(simple.notice.textContent,'');assert(simple.botFallback.hidden&&simple.retry.hidden);
  simple.destroy();
 });
+
+// A living mini player resumes in place. A destroyed player must load the saved time.
+const closeScope={filmNativeDispose(){closeScope.disposed=true},filmSeekDone:true,filmMsgCount:8,
+ filmPosSavedAt:123,videoWatchWhich:'funnel',videoWatchTimer:1,stopVideoHeartbeat(){closeScope.videoWatchTimer=null},
+ clearTimeout(){},funnelAfterTimer:0,filmBootTimer:0,filmPlayStartedAt:null,document:{getElementById(){return null}},
+ funnelVeil(){},msRelease(){}};
+vm.runInNewContext(html.slice(html.indexOf('function filmHardStop(){'),html.indexOf('function showFunnelScreen(){'))+';filmHardStop()',closeScope);
+assert(closeScope.disposed && !closeScope.filmSeekDone && !closeScope.videoWatchTimer);
+assert.equal(closeScope.filmMsgCount,0);
+const restore={filmSeekDone:false,filmPosSavedAt:0,filmLastPos:0.1,localStorage:{getItem(){return '85'},setItem(k,v){restore.saved=v}},
+ filmPositionKey:()=>'movie',filmReloadState:()=>null,filmSendAction(cmd){restore.command=cmd},track(){},guestRouteRender(){}};
+vm.runInNewContext(html.slice(html.indexOf('function filmSavePos(){'),html.indexOf('/* ⚠️ МЕДИА-ЭКСКЛЮЗИВНОСТЬ:',html.indexOf('function filmSavePos(){')))+';filmMaybeResume({time:0.1,duration:190});filmSavePos()',restore);
+assert.equal(restore.command,'seek');assert.equal(restore.saved,undefined);
+const hiddenFilm={style:{display:'none'},classList:{contains:()=>true}};
+const widgetScope={document:{getElementById:()=>hiddenFilm},track(){},funnelPlayerReady:true,filmDone:false,
+ filmChipReturn(){hiddenFilm.style.display='flex'},filmDockExpand(){throw Error('hidden player cannot expand in place')}};
+vm.runInNewContext(html.slice(html.indexOf('function filmWidgetOpen(){'),html.indexOf('function openVideoPopup('))+';filmWidgetOpen()',widgetScope);
+assert.equal(hiddenFilm.style.display,'flex');
