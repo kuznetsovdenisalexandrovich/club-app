@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1006 -->
+<!-- FILE_VERSION: index-v1007 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1006';
+window.CLUB_BUILD_ID = 'app-v1007';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4970,7 +4970,9 @@ html[data-tg-native-back] #view-reviews .review-heading .icon-btn{display:none!i
 #ai-popup #ai-ask-btn:disabled{opacity:.6}
 #ai-popup .ai-act,#ai-popup #ai-ask-btn{color:var(--text)}
 #ai-popup :is(.ai-act,.ai-chip,.ai-new-link){min-height:44px;min-width:44px;max-width:100%;overflow-wrap:anywhere}
-#ai-popup .ai-new-link{margin-left:auto;color:var(--ai-accent);font-weight:600;flex:0 1 auto}
+#ai-popup:focus{outline:none}
+#ai-popup button.ai-answer-card{width:100%;text-align:left;font-family:inherit;overflow-wrap:anywhere;cursor:pointer}
+#ai-popup .ai-new-link{margin-left:auto;color:var(--club-link-ink);text-decoration-color:currentColor;font-weight:600;flex:0 0 auto;max-width:40%}
 #ai-popup .sched-popup-title{min-width:0}
 #ai-popup .ai-input-row{margin-top:14px}
 #ai-popup .ai-support{border-color:var(--border);font-weight:500}
@@ -14611,8 +14613,8 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
   </div>
 </div>
 
-<div class="sched-popup-overlay" id="ai-popup-overlay" onclick="if(event.target===this) closeAiPopup()">
-  <div class="sched-popup" id="ai-popup" role="dialog" aria-modal="true" aria-labelledby="ai-title">
+<div class="sched-popup-overlay" id="ai-popup-overlay" data-compact-dialog onclick="if(event.target===this) closeAiPopup()">
+  <div class="sched-popup" id="ai-popup" tabindex="-1" onkeydown="scheduleDayKeys(event,closeAiPopup)" role="dialog" aria-modal="true" aria-labelledby="ai-title">
     <div class="sched-popup-handle"></div>
     <div class="sched-popup-header">
       <div class="sched-popup-title" id="ai-title" data-text="ai.title">Помощник клуба</div>
@@ -21969,7 +21971,7 @@ function syncCompactFocus(layer){
   }
   if(!next || previous===next || next.contains(document.activeElement))return;
   next._compactReturn=document.activeElement;
-  const panel=next.querySelector('.center-modal,#sched-popup,#giftpoints-popup,#home-add-popup,#app-settings-popup,.iv-ed-box');
+  const panel=next.querySelector('.center-modal,#sched-popup,#giftpoints-popup,#home-add-popup,#app-settings-popup,#ai-popup,.iv-ed-box');
   panel.scrollTop=0;
   panel.focus({preventScroll:true});
 }
@@ -22005,7 +22007,7 @@ function appSyncNavigation(){
 window.addEventListener('DOMContentLoaded',()=>{
   // Mobile browsers can retarget a backdrop tap to the nearby focusable
   // dialog. Only correct taps on the panel itself, never a child control.
-  for(const panel of document.querySelectorAll('[data-compact-dialog] > .center-modal[tabindex],#giftpoints-popup,#home-add-popup,#app-settings-popup,#iv-ed > .iv-ed-box')){
+  for(const panel of document.querySelectorAll('[data-compact-dialog] > .center-modal[tabindex],#giftpoints-popup,#home-add-popup,#app-settings-popup,#ai-popup,#iv-ed > .iv-ed-box')){
     const overlay=panel.parentElement;
     let edgeTap=false;
     panel.addEventListener('pointerdown',e=>{
@@ -42504,7 +42506,7 @@ function scheduleDayKeys(event,close=closeSchedPopup){
   }
   if(event.key!=='Tab')return;
   const panel=event.currentTarget;
-  const controls=[...panel.querySelectorAll('button:enabled,[role=button][tabindex="0"]')].filter(el=>el.offsetWidth);
+  const controls=[...panel.querySelectorAll('button:enabled,textarea:enabled,[role=button][tabindex="0"]')].filter(el=>el.offsetWidth);
   const boundary=event.shiftKey ? controls[0] : controls.at(-1);
   if(controls.length && (event.target===panel || event.target===boundary)){
     event.preventDefault();
@@ -45511,8 +45513,8 @@ async function aiOpenSummary(button){
 async function aiRenderExtra(d, session){
   let h = '';
   (d.articles || []).forEach(function(a){
-    h += '<div class="ai-answer-card" style="cursor:pointer;white-space:normal" onclick="nbOpenHelpArticle(' + jsArg(a.section_key) + ',' + jsArg(a.key) + ')"><b>' + escapeHtml(a.title) + '</b>'
-       + (a.snippet ? '<div class="nb-sub">' + escapeHtml(a.snippet) + '</div>' : '') + '</div>';
+    h += '<button type="button" class="ai-answer-card" style="cursor:pointer;white-space:normal" onclick="nbOpenHelpArticle(' + jsArg(a.section_key) + ',' + jsArg(a.key) + ',this)"><b>' + escapeHtml(a.title) + '</b>'
+       + (a.snippet ? '<span class="nb-sub" style="display:block">' + escapeHtml(a.snippet) + '</span>' : '') + '</button>';
   });
   if (d.summary_slug && d.summary_slug === d.lectures){
     h += '<div class="ai-acts"><button class="ai-act" data-slug="' + escapeHtml(d.summary_slug) + '" onclick="aiOpenSummary(this)">Открыть выжимку</button></div>';
@@ -45553,6 +45555,7 @@ const AI_ACTION_ROUTES = { digest:'digest', missed:'missed', library:'library', 
   subscription:'subscription', help:'guide' };
 async function aiDo(key){
   track('assistant_action', String(key || ''));
+  if (key === 'help') return nbOpenHelpArticle();
   closeAiPopup();
   if (key === 'personal_digest') { await openPersonalDigest(); return; }
   if (key === 'support') { openSupportPopup(); return; }
@@ -45638,8 +45641,8 @@ function renderAiRouted(cls){
     const arts = cls.articles || [];
     h += '<div class="ai-answer-intro">' + T(arts.length ? 'ask.app_intro' : 'ask.app_none', arts.length ? 'Вот что есть в справке:' : 'В справке такого пока нет') + '</div>';
     arts.forEach(function(a){
-      h += '<div class="ai-answer-card" style="cursor:pointer" onclick="nbOpenHelpArticle(' + jsArg(a.section_key) + ',' + jsArg(a.key) + ')"><b>' + esc2(a.title) + '</b>' +
-           (a.snippet ? '<div class="nb-sub">' + esc2(a.snippet) + '</div>' : '') + '</div>';
+      h += '<button type="button" class="ai-answer-card" style="cursor:pointer" onclick="nbOpenHelpArticle(' + jsArg(a.section_key) + ',' + jsArg(a.key) + ',this)"><b>' + esc2(a.title) + '</b>' +
+           (a.snippet ? '<span class="nb-sub" style="display:block">' + esc2(a.snippet) + '</span>' : '') + '</button>';
     });
     h += '<button class="lec-link-btn" style="width:100%;justify-content:center;margin-top:10px" onclick="nbOpenHelpArticle(\'\',\'\')">' + T('ask.app_open', 'Открыть справку') + '</button>';
     h += '<button class="lec-link-btn" style="width:100%;justify-content:center;margin-top:6px" onclick="nbMandSupport()">' + T('ask.app_support', 'Написать в поддержку') + '</button>';
@@ -45666,8 +45669,9 @@ async function nbAskDoor(key){
 }
 /* Статья справки из выдачи: открыть справку, дождаться её данных, перейти.
    Пустые ключи — просто главная справки */
-async function nbOpenHelpArticle(secKey, artKey){
-  closeAiPopup();
+async function nbOpenHelpArticle(secKey, artKey, trigger){
+  // Keep the live chat below Help so Back restores the same card and draft.
+  trigger?.focus({preventScroll:true});
   return openHelpDocs(secKey, artKey);
 }
 
@@ -48329,6 +48333,7 @@ const HD_MOON  = 'M20 14.5A8 8 0 119.5 4a6.5 6.5 0 1010.5 10.5z';
 // История только внутри открытой справки. Прямой вход из другого окна — корень.
 const hdHistory = [];
 let hdOrigin = null;
+let hdAssistant = null;
 function helpDocsNavigate(trigger, sec, art){
   const side = document.getElementById('hd-side');
   const fromSide = side.contains(trigger);
@@ -48389,7 +48394,14 @@ document.getElementById('hd-overlay').addEventListener('keydown', event => {
 });
 
 function openHelpDocs(secKey, artKey){
-  if (!document.getElementById('hd-overlay').classList.contains('open')) hdOrigin = document.activeElement;
+  if (!document.getElementById('hd-overlay').classList.contains('open')){
+    hdOrigin = document.activeElement;
+    hdAssistant = document.querySelector('#ai-popup-overlay.open');
+    if (hdAssistant){
+      aiChat.pendingSummary = null;
+      hdAssistant.inert = true;
+    }
+  }
   hdHistory.length = 0;
   hdOpenSecs.clear();
   document.getElementById('hd-side').replaceChildren();
@@ -48409,6 +48421,14 @@ function closeHelpDocs(restore=true){
   helpDocsToggleSide(false);
   document.getElementById('hd-overlay').classList.remove('open');
   hdHistory.length = 0;
+  if (hdAssistant){
+    hdAssistant.inert = false;
+    if (!restore || aiChat.owner !== telegramId){
+      hdOrigin = null;
+      if (hdAssistant.classList.contains('open')) closeAiPopup();
+    }
+    hdAssistant = null;
+  }
   if (!restore) howtoReturn=null;
   else if (!howtoBack('docs')) hdOrigin?.focus({preventScroll:true});
   hdOrigin = null;

@@ -257,3 +257,35 @@ test('missing summary retries in place and a late catalogue cannot reopen a clos
   await c.aiOpenSummary(button);
   assert.equal(opened,1);
 });
+
+test('Help covers the assistant until Back, but a new destination or owner dismisses it',async()=>{
+  for (const mode of ['back','route','other viewer']){
+    const events=[];
+    const card={focus:()=>{events.push('card');ctx.document.activeElement=card}};
+    const chat={inert:false,classList:{contains:()=>true}};
+    let open=false;
+    const overlay={classList:{add(){open=true},remove(){open=false},contains:()=>open}};
+    const ctx={
+      aiChat:{owner:1},telegramId:1,hdOpenSecs:new Set(),hdHistory:[],hdVisit:0,
+      document:{
+        getElementById:id=>id==='hd-overlay'?overlay:{replaceChildren(){},focus(){}},
+        querySelector:s=>s==='#ai-popup-overlay.open'?chat:{setAttribute(){}},querySelectorAll:()=>[]
+      },
+      closeClubVideoFullscreen(){},helpDocsLoad(){},helpDocsSetSideOpen(){},helpDocsSyncThemeIcon(){},helpDocsPauseVideos(){},helpDocsToggleSide(){},
+      howtoBack:()=>false,closeAiPopup:()=>events.push('close')
+    };
+    vm.runInNewContext([
+      part('async function nbOpenHelpArticle(', 'async function renderAiAnswerCards('),
+      part('let hdOrigin = null;', 'function helpDocsNavigate('),
+      part('function openHelpDocs(', 'function helpDocsSyncThemeIcon(')
+    ].join('\n'),ctx);
+    await ctx.nbOpenHelpArticle('start','welcome',card);
+    assert.ok(open && chat.inert);
+    assert.deepEqual(events,['card']);
+    if(mode==='other viewer')ctx.telegramId=2;
+    ctx.closeHelpDocs(mode!=='route');
+    assert.ok(!open && !chat.inert);
+    if(mode==='back')assert.deepEqual(events,['card','card']);
+    else assert.deepEqual(events,['card','close']);
+  }
+});
