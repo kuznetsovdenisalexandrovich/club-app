@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1011 -->
+<!-- FILE_VERSION: index-v1012 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1011';
+window.CLUB_BUILD_ID = 'app-v1012';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -18954,6 +18954,17 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
             this.forceHls=true;
             this.diagnostic('milestone',{reason:'native_to_hls'});
           }
+          // After two native routes starve mid-film, prefer the existing
+          // low pass to another cold master. Keep all three low routes.
+          if(this.options.simpleRecovery&&this.options.adaptiveRecovery!==false&&
+             this.started&&this.wantsPlay&&this.position>=1&&!this.seekLoading&&
+             this.engine==='native'&&this.quality==='auto'&&this.sources.length===3&&
+             this.failedSources.size===1&&!this.failedSources.has(this.index)&&
+             this.sources.every(s=>s.type==='hls'&&s.lowUrl)&&!this.hasBuffer()&&
+             /iPhone|iPad|iPod/i.test(root.navigator?.userAgent||'')){
+            this.diagnostic('milestone',{reason:'repeated_stall_low'});
+            this.switchSource(false,false,false,true);return;
+          }
           if(!this.recoverBufferedNativeStall())this.switchSource(false);
         };
         timer=setTimeout(check,delay);
@@ -19025,7 +19036,7 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
       this.timer=retry;
       return true;
     }
-    switchSource(manual,same=false,reconnecting=false){
+    switchSource(manual,same=false,reconnecting=false,preferLow=false){
       if(manual){this.resumeRoute=null;this.cancelReconnect?.();this.lostRoutes=null;}
       if(this.destroyed||this.refreshing)return;
       if(this.options.refreshSources&&Date.now()>=this.sourcesExpireAt&&Date.now()-this.lastRefresh>60000){this.refreshSources();return;}
@@ -19041,16 +19052,17 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
           if(!this.failedSources.has(candidate)){next=candidate;break;}
         }
       }
-      if(!same&&this.failedSources.size>=this.sources.length&&this.wantsPlay&&this.quality==='auto'){
+      if(!same&&(preferLow||this.failedSources.size>=this.sources.length)&&this.wantsPlay&&this.quality==='auto'){
         // One low-bandwidth pass per recovery; staying in 360 prevents loops.
         const lowCandidate=this.sources.findIndex(source=>source.lowUrl);
         if(lowCandidate>=0){
-          // Both native routes failed after real playback. Android's native
+          // Native routes failed during playback or a Mac resume. The native
           // loader can remain stuck without a media error; changing rendition
           // alone still uses that loader. Use the already-warmed MSE engine for
           // the existing bounded low pass, not an extra retry cycle.
-          if(this.started&&this.position>=1&&this.engine==='native'&&!this.forceHls&&
-             this.sources[this.index]?.type==='hls'&&/Android/i.test(root.navigator?.userAgent||'')&&root.Hls?.isSupported()){
+          if(this.position>=1&&this.engine==='native'&&!this.forceHls&&
+             this.sources[this.index]?.type==='hls'&&
+             (this.options.desktopDecoderRecovery||this.started&&/Android/i.test(root.navigator?.userAgent||''))&&root.Hls?.isSupported()){
             this.forceHls=true;this.nativeStarvationRecovery=true;
             this.diagnostic('milestone',{reason:'starved_native_to_hls'});
           }
@@ -54288,13 +54300,28 @@ function plFailed(track){
   if (plTab==='queue' && plEl('fp-overlay')?.classList.contains('open')) plRenderList();
   for(const id of ['mp-play','fp-play'])plEl(id).setAttribute('aria-label','Повторить загрузку аудио');
 }
-function plLoadCurrent(autoplay){
+function plMediaError(){
+  const track=plTrack;
+  if(!track||track.pending||track.failed||!plAudio.error||!plAudio.hasAttribute('src'))return;
+  // A fresh authorized URL once per selection. Never restart paused audio,
+  // carry a stale metadata listener over, or turn a preview into full access.
+  if(plAudio.error.code===2&&!track.networkRetry&&!plAudio.paused&&!plAudio.ended&&
+     track.lec===plQueue[plIndex]){
+    const seek=track.ready&&Number.isFinite(plAudio.currentTime)?plAudio.currentTime:track.seek;
+    if(track.started&&seek>0)plSavePosition(track.lec.slug,seek,track.lec);
+    plPendingSeek={slug:track.lec.slug,sec:seek};
+    plLoadCurrent(true,track);
+    return;
+  }
+  plFailed(track);
+}
+function plLoadCurrent(autoplay,retryOf=null){
   const lec=plQueue[plIndex];
   if(!lec || !plAudio)return;
   plResetTrack();
   const entry=window.ClubMaterialHistory?.get('audio',lec.slug);
   const saved=entry ? (entry.completed?0:entry.position) : plPositions()[lec.slug];
-  const selection={lec,controller:new AbortController(),pending:true,ready:false,failed:false,
+  const selection={lec,networkRetry:!!retryOf,started:!!retryOf?.started,controller:new AbortController(),pending:true,ready:false,failed:false,
     autoplay:autoplay!==false,seek:plPendingSeek?.slug===lec.slug?plPendingSeek.sec:saved};
   plTrack=selection;
   plPendingSeek=null;
@@ -54322,7 +54349,7 @@ function plLoadCurrent(autoplay){
     if(data.full===false){
       plPreview[lec.slug]=Number(data.preview_minutes)>0?Number(data.preview_minutes):true;
       plRenderPreviewNote();
-      try{track('audio_preview_start',lec.slug);}catch(e){}
+      try{if(!retryOf)track('audio_preview_start',lec.slug);}catch(e){}
     }
     const ready=()=>{
       if(selection!==plTrack || selection.failed)return;
@@ -54863,7 +54890,7 @@ function plInit(){
     else plSetPlayIcon(false);
   });
   plAudio.addEventListener('error', function(){
-    if(plAudio.error && plAudio.hasAttribute('src'))plFailed(plTrack);
+    plMediaError();
   });
   // Уходя со страницы, дописываем позицию: событие pause при закрытии вкладки
   // приходит не всегда

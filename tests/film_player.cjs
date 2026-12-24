@@ -143,6 +143,35 @@ lowRecovery.action('pause');const pausedSource=lowRecovery.index;advance(60000);
 lowRecovery.setQuality('auto');assert.equal(lowRecovery.quality,'auto');assert(!lowRecovery.wantsPlay,'Manual quality change preserves pause');lowRecovery.destroy();
 console.log('OK 360 advances before confirming recovery, avoids emergency, preserves manual pause and quality control');
 
+// Native iPhone, two stalled masters at 02:10. All mirrors remain in the low pass.
+{
+ const oldUA=ctx.navigator,can=Element.prototype.canPlayType,oldHls=ctx.Hls;
+ Element.prototype.canPlayType=()=> 'probably';
+ const make=(count,options)=>new ctx.ClubFilmPlayer(new Element('div'),{
+  sources:Array.from({length:count},(_,i)=>({url:'https://test.example/'+i+'/master',lowUrl:'https://test.example/'+i+'/360',type:'hls'})),
+  text:k=>k,onEvent:()=>{},...options});
+ ctx.navigator={userAgent:'Mozilla/5.0 (iPhone)'};
+ const p=make(3,{simpleRecovery:true}),v=p.video;
+ p.play();v.readyState=4;v.networkState=2;v.duration=1890;v.fire('playing');v.currentTime=130;v.fire('timeupdate');
+ v.readyState=2;v.fire('waiting');advance(4000);assert.equal(p.index,1);
+ v.fire('loadedmetadata');v.fire('seeking');advance(7560);v.fire('seeked');advance(440);
+ assert.equal(p.quality,'360');assert.equal(p.index,0);assert.equal(p.position,130);
+ for(let i=0;i<3;i++){assert.equal(v.src,'https://test.example/'+i+'/360');v.fire('loadedmetadata');assert.equal(v.currentTime,130);v.error={code:4};v.fire('error')}
+ assert(p.exhausted);p.destroy();
+ ctx.navigator={userAgent:'Macintosh'};
+ for(const mode of ['ready','delayed','unsupported']){
+  ctx.Hls=mode==='ready'?Hls:undefined;
+  const m=make(2,{position:5524,desktopDecoderRecovery:true,stallMs:1000}),video=m.video;
+  video.duration=6492;video.fire('loadedmetadata');m.play();
+  if(mode==='ready'){video.error={code:4};video.fire('error')}
+  else{advance(1000);video.fire('loadedmetadata');if(mode==='delayed')ctx.Hls=Hls;advance(1000)}
+  assert.equal(m.engine,mode==='unsupported'?'native':'hls');
+  if(mode!=='unsupported')assert.equal(m.hls.config.startPosition,5524);
+  video.fire('loadedmetadata');assert.equal(video.currentTime,5524);assert(m.wantsPlay);m.destroy();
+ }
+ ctx.navigator=oldUA;ctx.Hls=oldHls;Element.prototype.canPlayType=can;
+}
+
 (async()=>{
  let probes=0;ctx.clubProbeVideo=async(source,position,emit)=>{probes++;emit({event:'probe',reason:'sample_360'});};
  const bounded=new ctx.ClubFilmPlayer(new Element('div'),{sources:[{url:'https://a.test/master',lowUrl:'https://a.test/360',type:'hls'}],text:k=>k,onEvent:()=>{}});

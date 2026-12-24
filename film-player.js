@@ -295,6 +295,17 @@
             this.forceHls=true;
             this.diagnostic('milestone',{reason:'native_to_hls'});
           }
+          // After two native routes starve mid-film, prefer the existing
+          // low pass to another cold master. Keep all three low routes.
+          if(this.options.simpleRecovery&&this.options.adaptiveRecovery!==false&&
+             this.started&&this.wantsPlay&&this.position>=1&&!this.seekLoading&&
+             this.engine==='native'&&this.quality==='auto'&&this.sources.length===3&&
+             this.failedSources.size===1&&!this.failedSources.has(this.index)&&
+             this.sources.every(s=>s.type==='hls'&&s.lowUrl)&&!this.hasBuffer()&&
+             /iPhone|iPad|iPod/i.test(root.navigator?.userAgent||'')){
+            this.diagnostic('milestone',{reason:'repeated_stall_low'});
+            this.switchSource(false,false,false,true);return;
+          }
           if(!this.recoverBufferedNativeStall())this.switchSource(false);
         };
         timer=setTimeout(check,delay);
@@ -366,7 +377,7 @@
       this.timer=retry;
       return true;
     }
-    switchSource(manual,same=false,reconnecting=false){
+    switchSource(manual,same=false,reconnecting=false,preferLow=false){
       if(manual){this.resumeRoute=null;this.cancelReconnect?.();this.lostRoutes=null;}
       if(this.destroyed||this.refreshing)return;
       if(this.options.refreshSources&&Date.now()>=this.sourcesExpireAt&&Date.now()-this.lastRefresh>60000){this.refreshSources();return;}
@@ -382,16 +393,17 @@
           if(!this.failedSources.has(candidate)){next=candidate;break;}
         }
       }
-      if(!same&&this.failedSources.size>=this.sources.length&&this.wantsPlay&&this.quality==='auto'){
+      if(!same&&(preferLow||this.failedSources.size>=this.sources.length)&&this.wantsPlay&&this.quality==='auto'){
         // One low-bandwidth pass per recovery; staying in 360 prevents loops.
         const lowCandidate=this.sources.findIndex(source=>source.lowUrl);
         if(lowCandidate>=0){
-          // Both native routes failed after real playback. Android's native
+          // Native routes failed during playback or a Mac resume. The native
           // loader can remain stuck without a media error; changing rendition
           // alone still uses that loader. Use the already-warmed MSE engine for
           // the existing bounded low pass, not an extra retry cycle.
-          if(this.started&&this.position>=1&&this.engine==='native'&&!this.forceHls&&
-             this.sources[this.index]?.type==='hls'&&/Android/i.test(root.navigator?.userAgent||'')&&root.Hls?.isSupported()){
+          if(this.position>=1&&this.engine==='native'&&!this.forceHls&&
+             this.sources[this.index]?.type==='hls'&&
+             (this.options.desktopDecoderRecovery||this.started&&/Android/i.test(root.navigator?.userAgent||''))&&root.Hls?.isSupported()){
             this.forceHls=true;this.nativeStarvationRecovery=true;
             this.diagnostic('milestone',{reason:'starved_native_to_hls'});
           }

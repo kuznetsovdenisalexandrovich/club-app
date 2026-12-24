@@ -54,3 +54,20 @@ test('a late access gate after closing the player cannot open checkout',async()=
  c.plLoadCurrent(true);c.plResetTrack();pending[0].reject({status:402});
  await Promise.resolve();await Promise.resolve();assert(pending[0].signal.aborted);assert(!opened);assert(audio.paused);
 });
+
+test('network loss refreshes the selected audio once, retaining time and respecting pause or close',async()=>{
+ for(const mode of ['resume','pause','close','paused','decode']){
+  const {c,audio,pending,events}=player();
+  c.plLoadCurrent(true);pending[0]('first');await Promise.resolve();events[0]();
+  audio.currentTime=42;audio.error={code:mode==='decode'?3:2};audio.paused=mode==='paused';
+  c.plMediaError();
+  if(mode==='paused'||mode==='decode'){assert.equal(pending.length,1);continue}
+  assert.equal(pending.length,2);
+  if(mode==='pause')vm.runInContext('plTrack.autoplay=false',c);
+  if(mode==='close')c.plResetTrack();
+  pending[1]('renewed');await Promise.resolve();
+  if(mode==='close'){assert.equal(audio.src,'');continue}
+  events[1]();assert.equal(audio.currentTime,42);assert.equal(audio.paused,mode==='pause');
+  c.plMediaError();assert.equal(pending.length,2);assert(vm.runInContext('plTrack.failed',c));
+ }
+});
