@@ -56,6 +56,64 @@ for(const [userAgent,expected] of [['iPhone',false],['Android 14',true]]){
  assert(!trace.some(e=>e.event==='recovered'));
  v.error=null;v.fire('loadedmetadata');v.currentTime=142;v.fire('timeupdate');
  assert(trace.some(e=>e.event==='recovered'));ctx.closeMeetingRecording();
+ // Windows can signal playing at HAVE_METADATA while a restored seek never
+ // completes. The first watchdog should use the existing mirror with HLS.js.
+ ctx.ClubMaterialHistory={get:()=>({position:141}),media(){}};
+ const saved=async(manual=false)=>{
+  trace.length=0;
+  const p=await open(),v=p.video;
+  p.play();v.networkState=2;v.readyState=1;v.seeking=true;
+  v.fire('loadedmetadata');v.fire('playing');v.fire('seeking');v.fire('waiting');
+  if(manual){v.currentTime=180;v.fire('seeking');}
+  assert.equal(p.started,true);assert(!p.diagFrame);assert.equal(p.seekLoading,manual);
+  assert(!trace.some(e=>e.event==='recovered'));
+  const check=timeouts.get(p.timer);assert(check.ms<=8000);check.fn();
+  return p;
+ };
+ const resumed=await saved();
+ assert.equal(resumed.index,1);assert.equal(resumed.engine,'hls');
+ assert.equal(resumed.hls.config.startPosition,141);
+ assert.equal(resumed.hls.url,sources[1].url);
+ assert(!trace.some(e=>e.event==='recovered'));
+ resumed.video.fire('loadedmetadata');resumed.video.seeking=false;
+ resumed.video.readyState=3;resumed.video.currentTime=142;resumed.video.fire('timeupdate');
+ assert.equal(trace.filter(e=>e.event==='recovered').length,1);
+ ctx.closeMeetingRecording();
+ const scrub=await saved(true);
+ assert.equal(scrub.engine,'native');assert.equal(scrub.position,180);ctx.closeMeetingRecording();
+ const hls=ctx.Hls;
+ ctx.Hls={isSupported:()=>false};
+ const unsupported=await saved();assert.equal(unsupported.engine,'native');
+ assert(trace.some(e=>e.reason==='decoder_unsupported'));ctx.closeMeetingRecording();
+ delete ctx.Hls;
+ sources.forEach(s=>s.lowUrl=s.url+'?quality=low');
+ let requests=0;
+ ctx.filmEngineReady=async force=>{
+  if(!force)return;
+  if(++requests===1)throw Error('Video engine timeout');
+  await Promise.resolve();ctx.Hls=hls;
+ };
+ const late=await saved();
+ assert.equal(requests,2);assert.equal(late.engine,'native');
+ assert(trace.some(e=>e.reason==='decoder_timeout'));
+ late.video.fire('loadedmetadata');late.video.fire('seeking');late.video.fire('waiting');
+ late.video.error={code:4};late.video.fire('error');
+ assert.equal(late.engine,'hls');assert.equal(late.hls.config.startPosition,141);
+ assert.equal(requests,2);ctx.closeMeetingRecording();
+ delete ctx.Hls;
+ requests=0;
+ ctx.filmEngineReady=async force=>{if(force){requests++;throw Error('offline');}};
+ const failed=await saved();assert.equal(failed.engine,'native');
+ for(let i=0;i<3;i++){failed.video.error={code:4};failed.video.fire('error');}
+ assert.equal(requests,2);assert(failed.exhausted);
+ assert(!trace.some(e=>e.event==='recovered'));ctx.closeMeetingRecording();
+ delete ctx.MediaSource;
+ const noMse=await saved();assert.equal(noMse.engine,'native');
+ assert(trace.some(e=>e.reason==='decoder_no_mse'));assert.equal(requests,2);
+ ctx.closeMeetingRecording();ctx.MediaSource=class {};
+ delete ctx.ClubMaterialHistory;
+ sources.forEach(s=>delete s.lowUrl);
+ console.log('PASS Windows saved seek, misleading playing event, manual seek, unsupported MSE and bounded decoder warmup retry');
  delete ctx.Hls;
  ctx.filmEngineReady=async force=>{if(force)throw Error('offline')};
  const offline=await open();stall(offline);

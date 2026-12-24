@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1020 -->
+<!-- FILE_VERSION: index-v1021 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1020';
+window.CLUB_BUILD_ID = 'app-v1021';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11168,11 +11168,11 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
 #meeting-recording .native-film{display:block;position:relative;width:100%;height:auto;min-height:168px;max-height:65dvh;aspect-ratio:16/10;border-radius:12px;background:#000;overflow:hidden}
 #meeting-recording .native-film:fullscreen{max-height:none;aspect-ratio:auto}
 #meeting-recording .native-film video{position:absolute;inset:0;display:block;width:100%;height:100%;max-height:100%;object-fit:contain;margin:0;border-radius:inherit}
-#meeting-recording .native-film-start{width:auto;min-width:0;min-height:46px;max-width:calc(100% - 24px);padding:10px 16px;gap:10px;border-radius:12px;font:600 15px/1.3 system-ui;white-space:nowrap;box-shadow:0 4px 18px #0004}
+#meeting-recording .native-film-start{background:linear-gradient(120deg,#ff9c5e,#f5702d);color:#321b0d;border-color:transparent;width:auto;min-width:0;min-height:46px;max-width:calc(100% - 24px);padding:10px 16px;gap:10px;border-radius:12px;font:600 15px/1.3 system-ui;white-space:nowrap;box-shadow:0 4px 18px #0004}
 #meeting-recording .native-film-start::before{border-top-width:6px;border-bottom-width:6px;border-left-width:9px}
 #meeting-recording .native-film-help{min-height:46px;margin-top:4px;padding:0;flex-wrap:wrap}
 #meeting-recording .native-film-help-panel{position:static;width:100%;order:3;box-shadow:none;padding:8px 0;gap:16px;background:transparent}
-#meeting-recording .native-film-notice{z-index:1;max-height:30%;overflow:auto;font-size:13px;line-height:1.35}
+#meeting-recording .native-film-notice{right:calc(72px + env(safe-area-inset-right,0px));z-index:1;max-height:30%;overflow:auto;font-size:13px;line-height:1.35}
 #meeting-recording .native-film-fullscreen{flex:0 0 46px;width:46px;height:46px;margin-left:auto}
 @media(max-width:540px){#meeting-recording .meeting-replay-panel{padding:12px;border-radius:16px;gap:16px}#meeting-recording h2{font-size:17px}#meeting-recording .meeting-replay-header{gap:16px}}
 @media(max-height:500px){#meeting-recording .native-film{max-height:48dvh}#meeting-recording .meeting-replay-panel{padding:10px;gap:16px}}
@@ -11182,6 +11182,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
 #meeting-recording .native-film:not(:fullscreen):not(.club-video-expanded)>.native-film-fullscreen{right:6px;top:4px}
 #meeting-recording .club-video-expanded>.native-film-fullscreen{top:calc(var(--safe-top,0px) + 10px)}
 #meeting-recording .meeting-replay-body button:focus-visible{outline:2px solid var(--warm,#ff6548);outline-offset:2px}
+#meeting-recording .meeting-replay-body .native-film-start:focus-visible{outline-color:#fff}
 </style><script data-club-bundle="material-history.js">/* Resume metadata only. Existing content routes remain the access authority. */
 (function(root){
  'use strict';
@@ -11492,14 +11493,34 @@ async function openMeetingRecording(id){
   if(gen!==meetingGeneration)return;
   // Telegram Desktop can advertise native HLS and then stall or reject the
   // stream mid-playback. Prepare the alternate engine alongside the manifest.
-  const windowsRecovery=!!window.MediaSource && /Windows NT/i.test(window.navigator?.userAgent||'');
-  if(windowsRecovery && !window.Hls)filmEngineReady(true).catch(()=>{});
+  const windows=/Windows/i.test(window.navigator?.userAgent||'');
+  const windowsRecovery=windows && !!window.MediaSource;
+  let decoderState='decoder_loading',retried=false;
+  function warmDecoder(){
+   filmEngineReady(true).then(()=>{
+    decoderState=window.Hls?'decoder_ready':'decoder_missing';
+   },err=>{
+    decoderState=err?.message==='Video engine timeout'?'decoder_timeout':'decoder_load_failed';
+   });
+  }
+  if(windowsRecovery && !window.Hls)warmDecoder();
+  // Never wait on the library or restart media from an async callback. A
+  // failed warmup gets one more chance alongside an existing mirror attempt.
+  function meetingDecoderStatus(){
+   if(!windowsRecovery)return 'decoder_no_mse';
+   if(window.Hls)return window.Hls.isSupported()?'decoder_ready':'decoder_unsupported';
+   const state=decoderState;
+   if(!retried && state!=='decoder_loading' && gen===meetingGeneration){
+    retried=true;decoderState='decoder_loading';warmDecoder();
+   }
+   return state;
+  }
   const path=API_URL+'/media/meeting/'+id+'/replay?direct_capable=1';
   const media=await apiRequest(path);
   if(gen!==meetingGeneration)return;
   body.replaceChildren();
   const nativeStartupRecovery=windowsRecovery||/Android/i.test(window.navigator?.userAgent||'');
-  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:windowsRecovery||window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
+  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,meetingDecoderStatus:windows?meetingDecoderStatus:null,desktopDecoderRecovery:windowsRecovery||window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
     if(e.method==='play'){
       if(typeof plPause==='function')plPause();
       if(typeof filmPipPause==='function')filmPipPause();
@@ -18905,6 +18926,14 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
     lateWatchdog(due){if(Date.now()>due+2000&&this.lateReports++<4)this.diagnostic('milestone',{reason:'watchdog_late'});}
     failure(reason,extra={}){
       this.diagWaiting=true;this.diagnostic('error',{reason,...extra});
+      if(this.options.meetingDecoderStatus&&this.engine==='native'&&this.wantsPlay&&
+         this.sources[this.index]?.type==='hls'&&(reason==='progress_timeout'||extra.media===4)){
+        const state=this.options.meetingDecoderStatus();
+        if(state!==this.lastDecoderState){
+          this.lastDecoderState=state;
+          this.diagnostic('milestone',{reason:state});
+        }
+      }
       // Default for native video with a low rendition; explicit false opts out.
       // Keep startup, audio and HLS.js recovery on their existing paths.
       // Count renewed playback stalls, not consecutive failed replacements:
@@ -19083,7 +19112,13 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
           const savedResume=this.position>=1&&/Android/i.test(root.navigator?.userAgent||'')&&
             (this.resumePending||v.seeking)&&v.readyState<2&&!this.hasBuffer();
           const coldStart=!this.resumePending&&!this.position&&!v.seeking&&v.readyState===0;
-          if((this.options.nativeStartupRecovery&&coldStart||savedResume)&&this.engine==='native'&&!this.started&&!this.forceHls&&
+          // Desktop may emit playing at HAVE_METADATA before the saved seek
+          // completes. Only advancing media confirms that the resume succeeded.
+          const meetingResume=this.options.meetingDecoderStatus&&this.options.desktopDecoderRecovery&&
+            this.options.position>=1&&this.position>=1&&!this.diagFrame&&
+            (this.resumePending||v.seeking)&&v.readyState<2&&!this.hasBuffer();
+          if((meetingResume||!this.started&&(this.options.nativeStartupRecovery&&coldStart||savedResume))&&
+             this.engine==='native'&&!this.forceHls&&
              this.index===0&&this.sources.length>1&&this.sources[0].type==='hls'&&this.sources[1].type==='hls'&&
              this.quality==='auto'&&!this.seekLoading&&!v.paused&&v.networkState===2&&root.Hls?.isSupported()){
             this.forceHls=true;

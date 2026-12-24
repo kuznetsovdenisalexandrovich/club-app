@@ -99,14 +99,34 @@ async function openMeetingRecording(id){
   if(gen!==meetingGeneration)return;
   // Telegram Desktop can advertise native HLS and then stall or reject the
   // stream mid-playback. Prepare the alternate engine alongside the manifest.
-  const windowsRecovery=!!window.MediaSource && /Windows NT/i.test(window.navigator?.userAgent||'');
-  if(windowsRecovery && !window.Hls)filmEngineReady(true).catch(()=>{});
+  const windows=/Windows/i.test(window.navigator?.userAgent||'');
+  const windowsRecovery=windows && !!window.MediaSource;
+  let decoderState='decoder_loading',retried=false;
+  function warmDecoder(){
+   filmEngineReady(true).then(()=>{
+    decoderState=window.Hls?'decoder_ready':'decoder_missing';
+   },err=>{
+    decoderState=err?.message==='Video engine timeout'?'decoder_timeout':'decoder_load_failed';
+   });
+  }
+  if(windowsRecovery && !window.Hls)warmDecoder();
+  // Never wait on the library or restart media from an async callback. A
+  // failed warmup gets one more chance alongside an existing mirror attempt.
+  function meetingDecoderStatus(){
+   if(!windowsRecovery)return 'decoder_no_mse';
+   if(window.Hls)return window.Hls.isSupported()?'decoder_ready':'decoder_unsupported';
+   const state=decoderState;
+   if(!retried && state!=='decoder_loading' && gen===meetingGeneration){
+    retried=true;decoderState='decoder_loading';warmDecoder();
+   }
+   return state;
+  }
   const path=API_URL+'/media/meeting/'+id+'/replay?direct_capable=1';
   const media=await apiRequest(path);
   if(gen!==meetingGeneration)return;
   body.replaceChildren();
   const nativeStartupRecovery=windowsRecovery||/Android/i.test(window.navigator?.userAgent||'');
-  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:windowsRecovery||window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
+  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,meetingDecoderStatus:windows?meetingDecoderStatus:null,desktopDecoderRecovery:windowsRecovery||window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
     if(e.method==='play'){
       if(typeof plPause==='function')plPause();
       if(typeof filmPipPause==='function')filmPipPause();

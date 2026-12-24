@@ -111,6 +111,14 @@
     lateWatchdog(due){if(Date.now()>due+2000&&this.lateReports++<4)this.diagnostic('milestone',{reason:'watchdog_late'});}
     failure(reason,extra={}){
       this.diagWaiting=true;this.diagnostic('error',{reason,...extra});
+      if(this.options.meetingDecoderStatus&&this.engine==='native'&&this.wantsPlay&&
+         this.sources[this.index]?.type==='hls'&&(reason==='progress_timeout'||extra.media===4)){
+        const state=this.options.meetingDecoderStatus();
+        if(state!==this.lastDecoderState){
+          this.lastDecoderState=state;
+          this.diagnostic('milestone',{reason:state});
+        }
+      }
       // Default for native video with a low rendition; explicit false opts out.
       // Keep startup, audio and HLS.js recovery on their existing paths.
       // Count renewed playback stalls, not consecutive failed replacements:
@@ -289,7 +297,13 @@
           const savedResume=this.position>=1&&/Android/i.test(root.navigator?.userAgent||'')&&
             (this.resumePending||v.seeking)&&v.readyState<2&&!this.hasBuffer();
           const coldStart=!this.resumePending&&!this.position&&!v.seeking&&v.readyState===0;
-          if((this.options.nativeStartupRecovery&&coldStart||savedResume)&&this.engine==='native'&&!this.started&&!this.forceHls&&
+          // Desktop may emit playing at HAVE_METADATA before the saved seek
+          // completes. Only advancing media confirms that the resume succeeded.
+          const meetingResume=this.options.meetingDecoderStatus&&this.options.desktopDecoderRecovery&&
+            this.options.position>=1&&this.position>=1&&!this.diagFrame&&
+            (this.resumePending||v.seeking)&&v.readyState<2&&!this.hasBuffer();
+          if((meetingResume||!this.started&&(this.options.nativeStartupRecovery&&coldStart||savedResume))&&
+             this.engine==='native'&&!this.forceHls&&
              this.index===0&&this.sources.length>1&&this.sources[0].type==='hls'&&this.sources[1].type==='hls'&&
              this.quality==='auto'&&!this.seekLoading&&!v.paused&&v.networkState===2&&root.Hls?.isSupported()){
             this.forceHls=true;
