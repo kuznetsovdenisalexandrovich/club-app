@@ -152,7 +152,7 @@
     if(x.kind==='lecture'){
      if(!lectureRecordingAccess(l)){openLectureAsGuest(l);return true;}
      remember('lecture',x.id,l.title,{platform:x.platform});
-     if(x.platform==='vk'&&l.link_vk)openUrl(l.link_vk);else openLectureByPlatform(l);
+     openLectureByPlatform(l,x.platform);
     }else if(x.kind==='audio'){
      plPendingSeek={slug:l.slug,sec:x.completed?0:x.position};playOneLecture(l);
     }

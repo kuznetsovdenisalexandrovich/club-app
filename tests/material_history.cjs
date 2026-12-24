@@ -263,3 +263,16 @@ test('a previous profile scroll cannot write to the new profile or restore into 
  for(const fn of timers.slice())fn();
  assert.equal(h.available().length,0);
 });
+
+test('Continue resolves a fresh lecture through its saved platform and preserves recording restrictions',async()=>{
+ for(const access of [true,false]){
+  const {h,c}=env(),route=[];
+  c.apiRequest=async()=>({slug:'lesson',title:'Lesson',link_vk:'fresh-vk',link:'fresh-tg'});
+  c.lectureRecordingAccess=()=>access;
+  c.openLectureAsGuest=()=>route.push('guest');
+  c.openLectureByPlatform=(l,platform)=>route.push([l.link_vk,platform]);
+  h.remember('lecture','lesson','Lesson',{platform:'vk'});
+  await h.open();
+  assert.deepEqual(route,access?[['fresh-vk','vk']]:['guest']);
+ }
+});

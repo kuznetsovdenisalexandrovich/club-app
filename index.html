@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1026 -->
+<!-- FILE_VERSION: index-v1027 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1026';
+window.CLUB_BUILD_ID = 'app-v1027';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11337,7 +11337,7 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
     if(x.kind==='lecture'){
      if(!lectureRecordingAccess(l)){openLectureAsGuest(l);return true;}
      remember('lecture',x.id,l.title,{platform:x.platform});
-     if(x.platform==='vk'&&l.link_vk)openUrl(l.link_vk);else openLectureByPlatform(l);
+     openLectureByPlatform(l,x.platform);
     }else if(x.kind==='audio'){
      plPendingSeek={slug:l.slug,sec:x.completed?0:x.position};playOneLecture(l);
     }
@@ -42112,11 +42112,16 @@ function openLecture(index) {
    ссылка была главнее всегда: человек без Telegram получал `t.me/…`, хотя у
    занятия заполнена ссылка ВК. Без Telegram и с ВК-зеркалом — идём в ВК; иначе
    как прежде, через ворота канала */
-function openLectureByPlatform(l){
+function openLectureByPlatform(l,preferred){
   if (!l) return;
-  const безТг = (typeof hasRealTg === 'function') ? !hasRealTg() : false;
-  if (l.link_vk && безТг){ openUrl(l.link_vk); return; }
-  if (l.link) openTgVideo(l.link); else openUrl(l.link_vk);
+  const vk=(l.link_vk||'').trim(),tg=(l.link||'').trim();
+  if (vk && (preferred==='vk' || !tg || !hasRealTg())){
+    // Paused members retain previously opened recordings permitted by the server.
+    if (isPaused && !isMember && lectureRecordingAccess(l)) return openUrl(vk);
+    return openVkLink(vk);
+  }
+  if (tg) return openTgVideo(tg);
+  showToast('Ссылка на запись пока недоступна.','above-tabs');
 }
 
 

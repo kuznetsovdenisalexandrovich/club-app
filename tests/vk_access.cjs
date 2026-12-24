@@ -193,3 +193,33 @@ test('a later approval in VK keeps the selected chat as the next action',async()
  assert.equal(els['vk-join-action'].textContent,'Открыть чат ВК');
  await c.grantVkAccessAndJoin();assert.deepEqual(opened,['chat']);
 });
+
+function recordingRoutes(){
+ const route=[],c={isMember:true,isPaused:false,hasRealTg:()=>true,
+  openUrl:url=>route.push(['direct',url]),openVkLink:url=>route.push(['vk',url]),
+  openTgVideo:url=>route.push(['tg',url]),showToast:()=>route.push(['notice'])};
+ vm.createContext(c);
+ for(const name of ['lectureRecordingAccess','openLectureByPlatform']){
+  const start=html.indexOf('function '+name+'(');
+  vm.runInContext(html.slice(start,html.indexOf('\n}',start)+2),c);
+ }
+ return {route,c};
+}
+test('saved VK, VK-only and web without Telegram all use the standard VK access path',()=>{
+ const {route,c}=recordingRoutes(),entry={link:'tg-link',link_vk:'vk-link'};
+ c.openLectureByPlatform(entry,'vk');
+ c.openLectureByPlatform({...entry,link:' '},'tg');
+ c.openLectureByPlatform(entry,'tg');
+ c.openLectureByPlatform({...entry,link_vk:''},'vk');
+ c.hasRealTg=()=>false;
+ c.openLectureByPlatform(entry);
+ c.openLectureByPlatform({});
+ assert.deepEqual(route,[['vk','vk-link'],['vk','vk-link'],['tg','tg-link'],['tg','tg-link'],['vk','vk-link'],['notice']]);
+});
+test('a previously allowed recording remains accessible during pause without a new purchase',()=>{
+ const {route,c}=recordingRoutes();
+ c.isPaused=true;c.isMember=false;
+ c.openLectureByPlatform({link_vk:'archive',recording_access:true},'vk');
+ assert.deepEqual(route,[['direct','archive']]);
+ assert.equal(c.lectureRecordingAccess({recording_access:false}),false);
+});
