@@ -124,3 +124,51 @@ test('lost and rate-limited invites are not retried by the screen without anothe
   assert.equal(calls.length,4);
   assert.deepEqual(urls,[]);
 });
+
+test('archive and membership sheets keep a visible close control alongside native Back',()=>{
+  const focus=section('function syncCompactFocus(', 'function appSyncNavigation(');
+  const backdrop=section('function bindCompactBackdrop(', 'let queued=false;');
+  for(const [overlay,panel,close] of [
+    ['place-popup-overlay','place-popup','closePlacePopup'],
+    ['paywall-overlay','paywall-popup','closePaywall']
+  ]){
+    const sheet=section('id="'+overlay+'"','\n</div>');
+    assert(sheet.includes('data-compact-dialog'));
+    assert(sheet.includes('if(event.target===this) '+close+'()'));
+    assert(sheet.includes('id="'+panel+'" tabindex="-1" onkeydown='));
+    assert(sheet.includes('aria-label="Закрыть" onclick="'+close+'()"><svg'));
+    assert(focus.includes('#'+panel+','));
+    assert(backdrop.includes('#'+panel+','));
+  }
+});
+test('waiting for an invitation keeps focus inside the sheet and a retry is secondary',async()=>{
+  const {ctx,calls,btn,el,start,urls}=fixture();
+  await start();
+  assert(btn.classList.contains('place-primary'));
+  ctx.document.activeElement=btn;
+  const panel=el('place-popup');
+  panel.focus=options=>{assert.equal(options.preventScroll,true);ctx.document.activeElement=panel};
+  const task=btn.onclick();
+  assert.equal(ctx.document.activeElement,panel);
+  assert(btn.disabled);
+  calls.at(-1).resolve(response({},502));
+  await task;
+  assert.equal(btn.textContent,'place.retry');
+  assert(!btn.classList.contains('place-primary'));
+  assert.equal(calls.length,2);
+  assert.deepEqual(urls,[]);
+});
+test('keyboard scroll stays in a long description, Escape still closes without an invite',async()=>{
+  const {ctx,start,calls,el}=fixture();
+  await start();
+  let handled=0;
+  ctx.scheduleDayKeys=(event,close)=>{if(event.key==='Escape')close()};
+  const body={scrollHeight:480,clientHeight:100,scrollTop:0};
+  const press=key=>ctx.placePopupKeys({key,currentTarget:{querySelector:()=>body},preventDefault:()=>handled++});
+  press('PageDown');assert.equal(body.scrollTop,76);
+  press('ArrowUp');assert.equal(body.scrollTop,44);
+  press('Escape');
+  assert.equal(handled,2);
+  assert.equal(calls.length,1);
+  assert(!el('place-popup-overlay').classList.contains('open'));
+});
