@@ -3,7 +3,9 @@ const html=fs.readFileSync('index.html','utf8');
 function fn(name){const start=html.search(new RegExp('^(?:async )?function '+name+'\\(','m'));assert(start>=0);const next=html.slice(start+1).search(/\n(?:async )?function /);return html.slice(start,start+1+next);}
 function context(member,level,manual=false){
  const calls=[],els={};const c={isMember:member,rewardLevel:level,pdfManualUnlocked:manual,tourActive:false,appSettings:{insights_unlock_level:2,pdf_unlock_level:3},document:{getElementById:id=>els[id]||(els[id]={textContent:'',innerHTML:'',setAttribute(k,v){this[k]=v},querySelector:()=>({}),classList:{add:()=>calls.push(id)}})},alert:()=>calls.push('tour'),openPaywall:()=>calls.push('paywall'),cardList:()=>[{slug:'lesson',title:'Lesson',key_insights:[{insight:'Demo insight'}]}],pdFeatureOpened:()=>{},nbEvent:()=>{},SHARE_ICON:'share',jsArg:x=>JSON.stringify(x),escapeHtml:x=>x,t:x=>x,fetch:()=>{calls.push('fetch');return Promise.resolve({ok:true,json:async()=>({url:'signed'})});},API_URL:'https://fixture',telegramId:77,isInsideVk:()=>true,window:{},setTimeout:()=>{},openUrl:()=>calls.push('url')};
- vm.createContext(c);for(const name of ['insightsLevelIsLocked','pdfAccessAllowed','openInsightsLevelLockNotice','openInsightsModal','_renderPdfBtn','openPdfLockNotice','downloadPdf'])vm.runInContext(fn(name),c);
+ vm.createContext(c);
+ vm.runInContext(html.slice(html.indexOf('function openInsightsModal('),html.indexOf('function closeInsightsModal(')),c);
+ for(const name of ['insightsLevelIsLocked','pdfAccessAllowed','openInsightsLevelLockNotice','openPdfLockNotice','downloadPdf'])vm.runInContext(fn(name),c);
  return {c,calls,els};
 }
 test('insights direct opening shares card level/tour gates, guest demo retained',()=>{
@@ -109,4 +111,45 @@ test('summary video links use the same Telegram and VK entry checks as other clu
       assert.doesNotMatch(links,/openTgVideo|openVkLink/);
     }
   }
+});
+
+test('reopened summary follows one pending PDF and receives its result or retry',async()=>{
+ for(const outcome of ['tg','link','failure']){
+  const {c,els}=context(true,4);
+  let resolve,reject,count=0;
+  c.isInsideVk=()=>outcome==='link';c.hasRealTg=()=>true;
+  c.fetch=()=>new Promise((yes,no)=>{count++;resolve=yes;reject=no});
+  const first={dataset:{},textContent:'PDF',isConnected:true};
+  const task=c.downloadPdf('lesson',first);
+  first.isConnected=false;
+  const next={dataset:{},textContent:'PDF',isConnected:true};
+  els['insights-modal-pdf']={querySelector:()=>next};
+  c._renderPdfBtn('lesson');
+  assert.equal(next.disabled,true);
+  await c.downloadPdf('lesson',next);
+  assert.equal(count,1);
+  if(outcome==='failure')reject(Error('offline'));
+  else resolve({ok:true,json:async()=>outcome==='link'?{ok:true,url:'signed'}:{ok:true}});
+  await task;
+  assert.equal(next.textContent,({tg:'lib.pdf_sent_tg',link:'lib.pdf_open',failure:'lib.pdf_retry'})[outcome]);
+  assert.equal(next.disabled,outcome==='tg');
+  if(outcome==='failure'){
+   const retry=c.downloadPdf('lesson',next);assert.equal(count,2);
+   resolve({ok:true,json:async()=>({ok:true})});await retry;
+   assert.equal(next.textContent,'lib.pdf_sent_tg');
+  }
+ }
+});
+test('pending PDF does not bind to a different account or lesson',async()=>{
+ for(const change of ['account','lesson']){
+  const {c,els}=context(true,4);
+  const old={dataset:{},textContent:'PDF',isConnected:true};
+  const task=c.downloadPdf('lesson',old);old.isConnected=false;
+  const next={dataset:{},textContent:'PDF'};
+  els['insights-modal-pdf']={querySelector:()=>next};
+  if(change==='account')c.telegramId++;
+  c._renderPdfBtn(change==='lesson'?'other':'lesson');
+  await task;
+  assert.equal(next.textContent,'PDF');assert(!next.disabled);assert(!next.dataset.pdfUrl);
+ }
 });

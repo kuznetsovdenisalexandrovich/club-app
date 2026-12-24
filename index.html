@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1024 -->
+<!-- FILE_VERSION: index-v1025 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1024';
+window.CLUB_BUILD_ID = 'app-v1025';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12654,10 +12654,10 @@ body:has(#web-add-home-screen-screen[style*="display: flex"]) .scroll-fade{displ
 :is(#pdf-lock-modal,#insights-lock-modal) button:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
 #insights-modal-overlay{padding-inline:14px}
 #insights-modal{max-height:min(86dvh,100%);display:flex;flex-direction:column;padding:18px;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
-#insights-modal .center-modal-header{gap:16px;flex:none;margin-bottom:10px}
+#insights-modal .center-modal-header{gap:16px;flex:none;margin-bottom:16px}
 #insights-modal-title{min-width:0;line-height:1.35}
 #insights-modal .icon-btn{flex:none}
-#insights-scroll{min-height: min(160px,35dvh);overflow-y:auto;padding:6px 16px 16px;margin:-6px -16px -16px}
+#insights-scroll{min-height:min(100px,25dvh);overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:6px;padding:0 16px 16px;margin:0 -16px -16px}
 #insights-modal-links{display:flex;flex-wrap:wrap;gap:16px;margin-top:18px}
 #insights-modal-links:empty{display:none}
 .insights-actions{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:16px;margin-top:16px}
@@ -39846,6 +39846,18 @@ function openInsightsModal(index, src, entryLesson=null){
   return true;
 }
 
+// Reopening the summary recreates its button while the server may still be sending.
+const insightPdfRequests = new Map();
+function insightPdfKey(slug){
+  return JSON.stringify([telegramId,slug]);
+}
+function bindInsightPdf(task,btn){
+  task.button=btn;
+  btn.dataset.pdfLabel=task.label;
+  btn.textContent=t('lib.pdf_making') || 'Готовлю…';
+  btn.disabled=true;
+}
+
 function _renderPdfBtn(slug) {
   const pdfEl = document.getElementById('insights-modal-pdf');
   if (!pdfEl) return;
@@ -39859,6 +39871,8 @@ function _renderPdfBtn(slug) {
       : '<button class="lec-link-btn" style="width:100%;opacity:.85;cursor:pointer" onclick="openPaywall()">PDF-выжимки — участникам клуба</button>';
   } else {
     pdfEl.innerHTML = `<button class="lec-link-btn access-btn" style="width:100%" data-slug="${escapeHtml(slug)}" onclick="downloadPdf(this.dataset.slug, this)">Скачать выжимку</button>`;
+    const task=insightPdfRequests.get(insightPdfKey(slug));
+    if(task)bindInsightPdf(task,pdfEl.querySelector('button'));
   }
 }
 
@@ -39915,19 +39929,22 @@ async function downloadPdf(slug, btn){
     else openPdfLockNotice(appSettings.pdf_unlock_level || 3);
     return;
   }
+  const key=insightPdfKey(slug);
+  if (btn.disabled || insightPdfRequests.has(key)) return;
   if (btn.dataset.pdfUrl){ openUrl(btn.dataset.pdfUrl); return; }
-  if (btn.disabled) return;
   const owner=telegramId;
   const orig = btn.dataset.pdfLabel || (btn.dataset.pdfLabel = btn.textContent);
   const viaLink = (typeof isInsideVk === 'function' && isInsideVk()) || !hasRealTg();
-  btn.textContent = t('lib.pdf_making') || 'Готовлю…';
-  btn.disabled = true;
+  const task={label:orig};
+  bindInsightPdf(task,btn);
+  insightPdfRequests.set(key,task);
   try {
     // Используем fetch напрямую чтобы поймать статус-код
     const url = `${API_URL}/lectures/${encodeURIComponent(slug)}/pdf?telegram_id=${telegramId}` + (viaLink ? '&deliver=link' : '') + (window.__nurtureToken?'&nt='+encodeURIComponent(window.__nurtureToken):'');
     const signal = window.AbortSignal?.timeout?.(viaLink ? 15000 : 45000);
     const r = await fetch(url, {signal});
     const data = await r.json().catch(() => ({}));
+    btn=task.button;
     if (owner!==telegramId || btn.isConnected===false) {
       btn.textContent=orig;
       btn.disabled=false;
@@ -39959,8 +39976,11 @@ async function downloadPdf(slug, btn){
     btn.textContent = t('lib.pdf_sent_tg') || 'Отправлено в Telegram';
     setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 3000);
   } catch(e) {
-    btn.textContent = t('lib.pdf_retry') || 'Повторить запрос PDF';
+    btn=task.button;
+    btn.textContent = owner===telegramId ? (t('lib.pdf_retry') || 'Повторить запрос PDF') : orig;
     btn.disabled = false;
+  } finally {
+    insightPdfRequests.delete(key);
   }
 }
 
