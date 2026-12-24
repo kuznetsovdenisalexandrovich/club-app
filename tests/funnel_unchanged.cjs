@@ -11,3 +11,27 @@ test('post-film bonus opens only for a guest with time left outside quiet mode',
   vm.runInNewContext(code,ctx);await ctx.bwOnFilmDone(true,quiet);assert.equal(opens,expected);
  }
 });
+test('bonus caption is neutral while loading, on empty or failed lists and outside a limited window',async()=>{
+ const code=html.slice(html.indexOf('async function bwNameLoot('),html.indexOf('function bwStart('));
+ const label={textContent:'Успей забрать'};
+ const ctx={document:{getElementById:()=>label},bwPreview:false,saleOffer:null,saleBonusOnly:false,performance:{now:()=>1},saleDeadline:20};
+ vm.runInNewContext(code,ctx);
+ const neutral='Бонусы за вступление';
+ for(const [limited,rows] of [[false,[]],[false,[{title:'План'}]],[true,[]],[true,null],[true,[{title:'План'}]]]){
+  label.textContent='Успей забрать';ctx.saleBonusOnly=limited;
+  ctx.bwLoadList=async()=>{if(!rows)throw Error('offline');return rows};
+  const pending=ctx.bwNameLoot();assert.equal(label.textContent,neutral);await pending;
+  assert.equal(label.textContent,limited&&rows?.length?'Забери «План»':neutral);
+ }
+ const pending=ctx.bwNameLoot();ctx.saleOffer={};label.textContent='Акция';await pending;
+ assert.equal(label.textContent,'Акция');await ctx.bwNameLoot();assert.equal(label.textContent,'Акция');
+});
+test('late text settings preserve a visible offer and keep other labels editable',()=>{
+ const code=html.slice(html.indexOf('function applyAppTexts('),html.indexOf('async function loadAppTexts('));
+ let active=true;
+ const items=['bw.bar','bw.sub','bw.title'].map(key=>({getAttribute:()=>key,textContent:'current'}));
+ const ctx={t:()=> 'generic',document:{querySelectorAll:()=>items,getElementById:()=>({classList:{contains:()=>active}})}};
+ vm.runInNewContext(code,ctx);ctx.applyAppTexts();
+ assert.deepEqual(items.map(i=>i.textContent),['current','current','generic']);
+ active=false;ctx.applyAppTexts();assert(items.every(i=>i.textContent==='generic'));
+});

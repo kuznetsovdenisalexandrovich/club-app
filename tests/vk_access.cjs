@@ -4,7 +4,7 @@ const code=html.slice(html.indexOf('var vkGate=null;'),html.indexOf('async funct
 function setup(fetch,inside=false){
  const els={},opened=[],calls=[],visible=new Set();
  const element=id=>els[id]||=( {textContent:'',style:{},className:'',classList:{add(){visible.add(id)},remove(){visible.delete(id)}},setAttribute(){},appendChild(el){els[el.id]=el;}});
- const c={fetch,AbortSignal,API_URL:'https://api.test',telegramId:123,isMember:true,vkAccessGranted:false,vkAccessWatch:false,clubPass:'old',clubPassId:'123',crypto:{randomUUID:()=> 'stable-request'},sessionHeaders:()=>({'X-Session':'signed'}),isInsideVk:()=>inside,vkLaunchQuery:()=> 'signed-launch',vkBridge:{send:async(method,data)=>calls.push({method,data})},nbWallFake:()=>false,VK_GROUP_LINK:'group',document:{querySelectorAll:()=>[],querySelector:()=>null,addEventListener(){},removeEventListener(){},getElementById:id=>id==='vk-join-renew'?(els[id]||null):element(id),createElement:()=>({style:{},setAttribute(){}})},openUrl:url=>opened.push(url),openUrlResolved:url=>opened.push(url),openPaywall(){calls.push('paywall')},pollForVkAccess(){calls.push('poll')},waitProfile:async()=>{},clubPassEnsure:async()=>{},loadProfile:async()=>{},switchView(){},funnelLeave(){},window:{scrollY:0},openLectureLink:(...args)=>calls.push(args)};
+ const c={fetch,AbortSignal,API_URL:'https://api.test',telegramId:123,isMember:true,vkAccessGranted:false,vkAccessWatch:false,clubPass:'old',clubPassId:'123',crypto:{randomUUID:()=> 'stable-request'},sessionHeaders:()=>({'X-Session':'signed'}),isInsideVk:()=>inside,vkLaunchQuery:()=> 'signed-launch',vkBridge:{send:async(method,data)=>calls.push({method,data})},nbWallFake:()=>false,VK_GROUP_LINK:'group',VK_CHAT_LINK:'chat',VK_CHANNEL_LINK:'channel',document:{querySelectorAll:()=>[],querySelector:()=>null,addEventListener(){},removeEventListener(){},getElementById:id=>id==='vk-join-renew'?(els[id]||null):element(id),createElement:()=>({style:{},setAttribute(){}})},openUrl:url=>opened.push(url),openUrlResolved:url=>opened.push(url),openPaywall(){calls.push('paywall')},pollForVkAccess(){calls.push('poll')},waitProfile:async()=>{},clubPassEnsure:async()=>{},loadProfile:async()=>{},switchView(){},funnelLeave(){},window:{scrollY:0},openLectureLink:(...args)=>calls.push(args)};
  vm.createContext(c);vm.runInContext(code,c);return {c,els,opened,calls,visible};
 }
 test('failed or missing handshake URL never opens unlinked group',async()=>{
@@ -128,4 +128,68 @@ test('a failed check is distinct from a negative answer and allows retry',async(
  await c.openVkGateForUrl('chat');await c.alreadyHaveVkAccess();
  assert.match(els['vk-join-status'].textContent,/Не удалось проверить/);assert.deepEqual(opened,[]);
  await c.alreadyHaveVkAccess();assert.deepEqual(opened,['chat']);
+});
+
+function watchSetup(fetch,inside=false){
+ const result=setup(fetch,inside);
+ result.c.setTimeout=fn=>fn();
+ vm.runInContext(html.slice(html.indexOf('async function pollForVkAccess('),html.indexOf('/* ═══ ВОРОТА TELEGRAM')),result.c);
+ return result;
+}
+test('return from VK confirms membership without reopening VK or starting a second link',async()=>{
+ const {c,els,opened,visible}=watchSetup(async url=>url.endsWith('/start')?answer({url:'ticket'}):state(true));
+ await c.grantVkAccessAndJoin();
+ await c.pollForVkAccess(1,0);
+ assert(c.vkAccessGranted && !c.vkAccessWatch && visible.has('vk-access-overlay'));
+ assert(els['vk-join-verify'].hidden && els['vk-join-info'].hidden);
+ assert.equal(els['vk-join-action'].textContent,'Открыть группу ВК');
+ assert.deepEqual(opened,['ticket']);
+ await c.grantVkAccessAndJoin();
+ assert.deepEqual(opened,['ticket','group']);assert(!visible.has('vk-access-overlay'));
+ c.beginVkGate();assert(!els['vk-join-verify'].hidden && !els['vk-join-info'].hidden);
+});
+test('direct manual verification opens the group, preserving the original chat or lecture if present',async()=>{
+ for(const key of ['group','chat','channel','lesson']){
+  const {c,opened,calls}=watchSetup(async()=>state(true));
+  c.beginVkGate(key==='group'?{}:key==='lesson'?{index:0,src:'plan'}:{url:key});
+  await c.alreadyHaveVkAccess();
+  if(key==='lesson')assert.deepEqual(calls,[[0,'vk','plan']]);else assert.deepEqual(opened,[key]);
+ }
+});
+test('duplicate returns share the check, late results cannot confirm a different request or member',async()=>{
+ for(const action of ['close','replace','account','guest','manual']){
+  let done,n=0;
+  const {c,opened}=watchSetup(async url=>url.endsWith('/start')?answer({url:'ticket'}):++n===1?new Promise(r=>done=r):state(false));
+  await c.grantVkAccessAndJoin();const first=c.pollForVkAccess(1,0);await c.pollForVkAccess(1,0);assert.equal(n,1);
+  if(action==='close')c.closeVkAccessGate();
+  if(action==='replace'){c.beginVkGate({url:'channel'});await c.grantVkAccessAndJoin()}
+  if(action==='account')c.telegramId=777;
+  if(action==='guest')c.isMember=false;
+  if(action==='manual')await c.alreadyHaveVkAccess();
+  done(state(true));await first;
+  assert(!c.vkAccessGranted && !c.vkGate?.approved);
+  assert.equal(!!c.vkAccessWatch,action==='replace');
+  assert(!opened.includes('group'));
+ }
+});
+test('fresh confirmation only, bounded waits and a safe manual retry',async()=>{
+ for(const bad of [{ok:false,json:async()=>({found:true,in_group:true})},answer({in_group:true}),answer({found:true,in_group:'false'}),answer({found:true,error:'busy',in_group:true}),answer({found:true,in_group:true,is_member:false}),null]){
+  let first=true;
+  const {c,els,opened}=watchSetup(async(url,opt)=>{
+   if(url.endsWith('/start'))return answer({url:'ticket'});
+   assert(opt.signal);
+   if(first){first=false;if(!bad)throw Error('offline');return bad}
+   return state(true);
+  });
+  await c.grantVkAccessAndJoin();await c.pollForVkAccess(1,0);
+  assert(!c.vkAccessGranted && !els['vk-join-verify'].hidden);assert.deepEqual(opened,['ticket']);
+  await c.alreadyHaveVkAccess();assert.deepEqual(opened,['ticket','group']);
+ }
+});
+test('a later approval in VK keeps the selected chat as the next action',async()=>{
+ let n=0;
+ const {c,els,opened}=watchSetup(async()=>answer({linked:true,is_member:true,telegram_id:123,in_group:++n>=3}),true);
+ c.beginVkGate({url:'chat'});await c.grantVkAccessAndJoin();await new Promise(r=>setImmediate(r));
+ assert.equal(els['vk-join-action'].textContent,'Открыть чат ВК');
+ await c.grantVkAccessAndJoin();assert.deepEqual(opened,['chat']);
 });
