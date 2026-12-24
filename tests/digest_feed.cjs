@@ -204,3 +204,40 @@ test('cancelled or unconfirmed purchases do not count as success, retry is possi
   calls[2].resolve({status:'ok',points_left:100});await retry;
   assert.equal(c.points,200);assert(!events.includes('digest_theme_buy'));
 });
+
+test('feed opens a member lesson in place, keeping the trigger for return',async()=>{
+  const {c,pending,opened}=issueReader();
+  c.dgsMode='feed';c.innerHeight=640;
+  let focus;
+  const trigger={isConnected:true,focus:opts=>focus=opts.preventScroll,
+    getBoundingClientRect:()=>({top:120,bottom:164}),removeAttribute(){}};
+  const first=c.dgsOpenLecture('lesson',null,null,trigger);
+  pending.shift()();await first;
+  assert.equal(focus,true);assert.deepEqual(opened,['lesson']);
+  const next=c.dgsOpenLecture('lesson',null,null,trigger);
+  trigger.isConnected=false;
+  pending.shift()();await next;
+  assert.deepEqual(opened,['lesson']);
+});
+
+test('feed ignores delayed lesson after Back, account change or loss of membership',async()=>{
+  for(const leave of [c=>c.dgsRevision++,c=>c.telegramId++,c=>c.isMember=false]){
+    const {c,pending,opened}=issueReader();
+    c.dgsMode='feed';
+    const request=c.dgsOpenLecture('lesson');
+    leave(c);pending.shift()();await request;
+    assert.deepEqual(opened,[]);
+  }
+});
+
+test('unavailable reader lesson leaves the reader open without announcing a library redirect',async()=>{
+  const notices=[];
+  const c={ensureBotAccess:()=>true,ensureLibrary:async()=>{},lectureBySafeKey:()=>null,
+    API_URL:'',fetch:async()=>({ok:false}),showToast:s=>notices.push(s)};
+  vm.createContext(c);
+  const fn=section('async function openLectureByKey(', '  // The reader owns its in-place dialogs');
+  vm.runInContext(fn+'}',c);
+  await c.openLectureByKey('missing','digest',undefined,()=>true);
+  assert.match(notices[0],/Попробуй ещё раз/);
+  assert.doesNotMatch(notices[0],/библиотек/);
+});
