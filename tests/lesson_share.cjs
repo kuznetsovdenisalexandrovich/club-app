@@ -177,3 +177,37 @@ test('late stream tiles cannot override scrolling away from a direct lesson',asy
     assert.equal(jumps,action==='stay'?2:1,action);
   }
 });
+
+test('late share fallback is bound to the exact reader visit, account and top dialog',async()=>{
+  for(const change of ['next issue','PDF picker','another account','same issue']){
+    const {c,manual,notices}=fixture();
+    const reader={id:'dgs',classList:{flags:new Set(),contains(k){return this.flags.has(k)},add(k){this.flags.add(k)}}};
+    c.appBackLayer=()=>({el:reader});
+    c.dgsRevision=7;
+    c.document.activeElement={isConnected:true};
+    let reject,attempts=0;
+    c.document.execCommand=()=>{attempts++;return false};
+    c.navigator.clipboard.writeText=()=>new Promise((_,no)=>{reject=no});
+    const pending=c.shareSomething('Выпуск','https://club.test/?startapp=dg_first');
+    if(change==='next issue')c.dgsRevision++;
+    if(change==='another account')c.telegramId++;
+    if(change==='PDF picker')reader.classList.add('pdf-open');
+    reject(Error('denied'));
+    assert.equal(await pending,false);
+    const expected=change==='same issue'?1:0;
+    assert.equal(attempts,expected,change);
+    assert.equal(manual.length,expected,change);
+    assert.equal(notices.length,0);
+  }
+});
+test('late share success does not save a platform for another reader visit',async()=>{
+  const {c,storage}=fixture();
+  const reader={id:'dgs',classList:{contains:()=>false}};
+  c.appBackLayer=()=>({el:reader});c.dgsRevision=5;
+  let resolve;
+  c.navigator.share=()=>new Promise(done=>{resolve=done});
+  c.shareWithChoice('Выпуск','dg_first');
+  const sent=c.shareWherePick('tg');
+  c.dgsRevision++;resolve();await sent;
+  assert.equal(storage.size,0);
+});
