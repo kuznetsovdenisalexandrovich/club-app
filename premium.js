@@ -37,7 +37,7 @@ const note=plainNote.replace('премиум',infoLink('премиум'));
 function vpMount(){if(document.getElementById('view-premium'))return;const el=document.createElement('section');el.id='view-premium';el.className='view';document.getElementById('view-profile').parentNode.append(el);}
 function showError(text){const el=document.getElementById('vp-status');if(!el)return;
  el.textContent=text;
- if(text&&screen==='special'){
+ if(text&&['special','checkout','pending'].includes(screen)){
   const menu=document.getElementById('tabbar')?.getBoundingClientRect();
   const bottom=Math.min(innerHeight,menu?.top||innerHeight);
   const overlap=el.getBoundingClientRect().bottom+16-bottom;
@@ -49,17 +49,38 @@ function recordInterest(){
  interestPending=api('/interest','POST',{}).then(()=>{interestRecorded=true;}).catch(()=>{}).finally(()=>{interestPending=null;});
 }
 function premiumReturn(){
- if(screen==='special'||(screen==='pending'&&specialCode))return backButton;
- if(screen==='offer'&&!window.MemberProfiles?.hasPremiumOrigin?.())return backButton;
+ if(['special','checkout','pending'].includes(screen))return backButton;
+ if(['offer','info'].includes(screen)&&!window.MemberProfiles?.hasPremiumOrigin?.())return backButton;
  return window.MemberProfiles?.hasPremiumOrigin?.()?'<button type="button" class="mp-premium-back" data-vp="return-profile">Вернуться в профиль</button>':'';
 }
 const premiumOwner=()=>typeof telegramId==='undefined'?null:telegramId;
 const premiumVisible=()=>document.getElementById('view-premium')?.classList.contains('active');
 const backButton='<button type="button" class="inline-back" aria-label="Назад" data-vp="back"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
 let profileReturn=null,consultReturn=null,consultation=null;
+let checkoutOrigin=null;
+function changeTerms(selector){
+ // Keep the action under the user's finger. A different price needs fresh consent.
+ const top=document.querySelector(selector)?.getBoundingClientRect().top;
+ requestId=null;
+ vpRender();
+ const next=document.querySelector(selector);
+ if(!next||top==null)return;
+ window.scrollBy(0,next.getBoundingClientRect().top-top);
+ next.focus({preventScroll:true});
+}
 function vpScreenBack(){
  if(!premiumVisible())return false;
  if(screen==='goals')return leaveGoals();
+ if(checkoutOrigin?.owner===premiumOwner()&&(screen==='checkout'||screen==='pending')){
+  ++premiumRequest;
+  const pending=screen==='pending';
+  screen=pending?'checkout':checkoutOrigin.screen;
+  vpRender();
+  window.scrollTo(0,pending?checkoutOrigin.paymentTop:checkoutOrigin.top);
+  document.querySelector(pending?'#vp-consent':'#view-premium [data-vp="checkout"]')?.focus({preventScroll:true});
+  if(!pending)checkoutOrigin=null;
+  return true;
+ }
  if(screen==='consult'&&consultReturn?.owner===premiumOwner()){
   screen=consultReturn.screen;
   vpRender();
@@ -68,7 +89,7 @@ function vpScreenBack(){
   consultReturn=null;
   return true;
  }
- if(!(screen==='pending'&&specialCode)&&!['special','active','success','offer','consult','notifications'].includes(screen)||window.MemberProfiles?.hasPremiumOrigin?.())return false;
+ if(!['special','checkout','pending','active','success','offer','info','consult','notifications'].includes(screen)||window.MemberProfiles?.hasPremiumOrigin?.())return false;
  ++premiumRequest;
  if(profileReturn?.owner===premiumOwner()){
   switchView('profile');
@@ -221,6 +242,7 @@ function memberGroup(){
  return btn('Группа мастер-майндов','group');
 }
 async function vpOpen(next='offer',trigger,code=''){
+ checkoutOrigin=null;
  if(next==='special'){
   specialCode=code;plan='year';currency='rubles';requestId=null;order=null;
  }else specialCode='';
@@ -248,7 +270,7 @@ async function vpOpen(next='offer',trigger,code=''){
   document.getElementById('view-premium').innerHTML=premiumReturn()+(screen==='special'?unavailable(e?.status===410||/завершилась/.test(e?.message||'')):'<div class="card"><p>'+(screen==='info'?'Не удалось загрузить описание.':esc(e.message))+'</p>'+btn('Повторить','reload')+'</div>');
  }
 }
-function plans(){return '<div class="vp-plans">'+['year','forever'].map(p=>'<button class="'+(p===plan?'selected':'')+'" data-vp-plan="'+p+'"><small>'+(p==='year'?'На год':'Навсегда')+'</small><strong>'+fmt(state.config[p+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</strong><small>Один платёж</small></button>').join('')+'</div>';}
+function plans(){return '<div class="vp-plans">'+['year','forever'].map(p=>'<button class="'+(p===plan?'selected':'')+'" data-vp-plan="'+p+'" aria-pressed="'+(p===plan)+'"><small>'+(p==='year'?'На год':'Навсегда')+'</small><strong>'+fmt(state.config[p+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</strong><small>Один платёж</small></button>').join('')+'</div>';}
 function libraryBenefit(active){
  if(!active)return feature('Журнал и архив','Все выпуски журнала и архивные лекции доступны сразу, с любого уровня.');
  return '<div class="vp-feature vp-library"><button type="button" class="vp-info-link" data-vp="journal">Все выпуски журнала</button><button type="button" class="vp-info-link" data-vp="archive">Архивные лекции</button></div>';
@@ -365,16 +387,16 @@ function vpRender(){
  const c=state.config,p=state.profile;let h='';
  if(screen==='special')h=annualOffer();
  if(screen==='offer'||screen==='info')h='<section class="card vp-hero">'+badge+'<h1>Ближе к Денису.<br>Больше от клуба.</h1><p>'+(withoutConsult()?'Закрытые разборы и возможности для твоего бизнеса.':'Личная консультация, закрытые разборы и возможности для твоего бизнеса.')+'</p></section><div class="card" id="vp-benefits" tabindex="-1">'+benefits(c)+'</div><div class="card"><h2>Подарок за покупку</h2><p>+'+fmt(c.gift_points)+' баллов при оплате рублями.</p></div>'+note+(p.active||p.entitled?'':btn('Выбрать премиум','checkout'));
- if(screen==='checkout')h=badge+'<h1>Твой '+infoLink('премиум')+'</h1>'+plans()+'<div class="card"><small>Разовая покупка · без автопродления</small><div class="vp-price">'+fmt(c[plan+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</div><p>Личная консультация включена.</p><p>'+(currency==='rubles'?'Подарок: '+fmt(c.gift_points)+' баллов.':'Подарочные баллы за эту покупку не начисляются.')+'</p></div>'+note+'<label class="vp-check"><input id="vp-consent" type="checkbox"><span>Понимаю: '+infoLink('премиум')+' — отдельный апгрейд, подписка клуба оплачивается отдельно</span></label>'+btn(currency==='rubles'?'Перейти к оплате':'Купить за '+fmt(c[plan+'_points'])+' баллов','buy')+btn(currency==='rubles'?'Посмотреть вариант за баллы':'Оплатить рублями','currency',true);
+ if(screen==='checkout')h='<h1>Твой '+infoLink('премиум')+'</h1>'+plans()+'<div class="card"><small>Разовая покупка · без автопродления</small><div class="vp-price">'+fmt(c[plan+'_'+currency])+(currency==='rubles'?' ₽':' баллов')+'</div><p>Личная консультация включена.</p><p>'+(currency==='rubles'?'Подарок: '+fmt(c.gift_points)+' баллов.':'Подарочные баллы за эту покупку не начисляются.')+'</p></div>'+note+'<label class="vp-check"><input id="vp-consent" type="checkbox"><span>Понимаю: '+infoLink('премиум')+' — отдельный апгрейд, подписка клуба оплачивается отдельно</span></label>'+btn(currency==='rubles'?'Перейти к оплате · '+fmt(c[plan+'_rubles'])+' ₽':'Купить за '+fmt(c[plan+'_points'])+' баллов','buy')+btn(currency==='rubles'?'Показать цену в баллах':'Показать цену в рублях','currency',true);
  if(screen==='pending')h='<div class="card"><h1>Проверяем оплату</h1><p>'+infoLink('Премиум')+' появится после подтверждения платежа.</p><p>Если деньги уже списались, повторно платить не нужно.</p>'+btn('Проверить статус','check')+'</div>';
  if(screen==='success')h='<div class="card vp-hero"><div class="vp-member-head">'+backButton+badge+'</div><h1>Добро пожаловать<br>в '+infoLink('премиум')+'</h1><p>Начнём с твоего бизнеса.</p></div>'+btn('Записаться на консультацию','consult')+btn('Мой премиум','active',true);
  if(screen==='success'&&withoutConsult())h='<div class="card vp-hero"><div class="vp-member-head">'+backButton+badge+'</div><h1>Премиум на год активирован</h1></div>'+memberGroup()+btn('Мой премиум','active',true);
  if(screen==='active')h='<div class="card vp-hero"><div class="vp-member-head">'+backButton+badge+'</div><h1>'+(p.paused?'Твой '+infoLink('VIP')+' дождётся тебя':'Твой '+infoLink('премиум'))+'</h1><p>'+(p.paused?'На паузе. Вернись в клуб — срок продолжится с того же места.':p.forever?'Навсегда':p.until?'До '+new Date(p.until+'Z').toLocaleDateString('ru-RU'):'Активен')+'</p></div>'+ (p.paused?btn('Вернуться в клуб','base'):(withoutConsult()?memberGroup():btn('Личная консультация','consult')+btn('Группа мастер-майндов','group',true))+btn('Оформление профиля','appearance',true))+btn('Мои карты','cards',true)+'<div class="card" id="vp-benefits" tabindex="-1">'+benefits(c,p.active&&!p.paused)+'</div>'+note;
  if(screen==='consult')h=renderConsult();
- document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="vp-content'+(withoutConsult()?' vp-ny-owned':'')+'">'+h+'<p id="vp-status" role="status"></p></div>';if(document.getElementById('view-premium').classList.contains('active'))window.scrollTo(0,0);
- if(screen==='special'){
+ document.getElementById('view-premium').innerHTML=premiumReturn()+'<div class="vp-content'+(withoutConsult()?' vp-ny-owned':(['checkout','pending'].includes(screen)?' vp-standard':''))+'">'+h+'<p id="vp-status" role="status"></p></div>';if(document.getElementById('view-premium').classList.contains('active'))window.scrollTo(0,0);
+ if(screen==='special'||screen==='checkout'){
   const consent=document.getElementById('vp-consent');
-  consent.onchange=()=>{if(consent.checked)showError('');};
+  if(consent)consent.onchange=()=>{if(consent.checked)showError('');};
  }
  recordInterest();
 }
@@ -386,8 +408,10 @@ async function act(name){
  if(name==='return-profile')return MemberProfiles.premiumBack();if(busy)return;
  if(name==='mastermind'){mastermind=state.mastermind;mmShow(document.querySelector('#view-premium [data-vp=mastermind]'));return;}
  if(name==='regular')return vpOpen('offer');
- if(name==='reload')return vpOpen(screen,null,specialCode);if(['checkout','active','consult'].includes(name)){screen=name;vpRender();return;}
- if(name==='currency'){currency=currency==='rubles'?'points':'rubles';requestId=null;vpRender();return;}
+ if(name==='reload')return vpOpen(screen,null,specialCode);
+ if(name==='checkout')checkoutOrigin={owner:premiumOwner(),screen,top:window.scrollY,paymentTop:0};
+ if(['checkout','active','consult'].includes(name)){screen=name;vpRender();return;}
+ if(name==='currency'){currency=currency==='rubles'?'points':'rubles';changeTerms('#view-premium [data-vp="currency"]');return;}
  if(name==='appearance'){MemberProfiles.openEditor();return;}if(name==='cards'){switchView('cards');await loadCards();return;}if(name==='base'){switchView('access');return;}
  if(name==='journal')return openMagazine();
  if(name==='archive')return openPlacePopup('archive');
@@ -396,6 +420,11 @@ async function act(name){
  busy=true;try{
  if(name==='buy'){
   if(!document.getElementById('vp-consent')?.checked){showError('Подтверди условия отдельной покупки.');return;}
+  if(screen==='checkout'){
+   if(checkoutOrigin)checkoutOrigin.paymentTop=window.scrollY;
+   document.querySelectorAll('#view-premium .vp-standard button').forEach(el=>el.setAttribute('aria-disabled','true'));
+   document.getElementById('vp-consent').disabled=true;
+  }
   const special=screen==='special', token=specialCode, owner=premiumOwner(), req=premiumRequest;
   if(special&&(!token||!state.special))return;
   const storage=special?'club_vip_ny_request':'club_vip_request';
@@ -415,7 +444,14 @@ async function act(name){
   if(screen==='special'&&(e.status===410||/завершилась/.test(e.message||''))){
    document.getElementById('view-premium').innerHTML=premiumReturn()+unavailable(true);
   }else showError(e.message||'Не получилось. Попробуй ещё раз.');
- }finally{busy=false;}
+ }finally{
+  busy=false;
+  if(name==='buy'&&actionRequest===premiumRequest&&screen==='checkout'){
+   document.querySelectorAll('#view-premium .vp-standard [aria-disabled]').forEach(el=>el.removeAttribute('aria-disabled'));
+   const consent=document.getElementById('vp-consent');
+   if(consent)consent.disabled=false;
+  }
+ }
 }
 async function refreshGoal(){if(!isMember){document.getElementById('vp-goal-bar')?.remove();return;}if(goalPending)return goalPending;if(Date.now()-goalLoadedAt<30000){drawGoal();return;}const revision=goalRevision;goalPending=(async()=>{try{const fresh=await readGoals();if(revision!==goalRevision||goalSaving)return;goalState=fresh;goalLoadedAt=Date.now();drawGoal();}catch(e){}finally{goalPending=null;}})();return goalPending;}
 function drawGoal(){const host=document.getElementById('level-card');if(!host)return;let el=document.getElementById('vp-goal-bar');if(!el){el=document.createElement('button');el.id='vp-goal-bar';el.onclick=e=>{e.stopPropagation();vpOpen('goals',el);};host.append(el);}const g=goalState?.goal;el.hidden=!g||!!g.included_in_premium;if(el.hidden)return;const balance=typeof points==='number'?points:goalState.points;const left=Math.max(0,g.cost-balance);el.classList.toggle('vp-goal-reached',left===0);el.innerHTML='<span>'+esc(g.title)+' · '+(left?'осталось '+fmt(left)+' '+pointsWord(left):'Можно забрать')+'</span><i><b style="width:'+Math.min(100,100*balance/g.cost)+'%"></b></i>';}
@@ -429,7 +465,12 @@ document.addEventListener('click',async e=>{
   if(item&&!busy&&!goalSaving)openPointsForGoal(item,goalState.points);
   return;
  }
- const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){plan=b.dataset.vpPlan;requestId=null;vpRender();return;}if(b.dataset.vpGoal)return saveGoal(b);act(b.dataset.vp);});
+ const b=e.target.closest('[data-vp],[data-vp-plan],[data-vp-goal]');if(!b)return;if(b.dataset.vpPlan){
+  if(busy||screen!=='checkout'||plan===b.dataset.vpPlan)return;
+  plan=b.dataset.vpPlan;
+  changeTerms('#view-premium [data-vp-plan="'+plan+'"]');
+  return;
+ }if(b.dataset.vpGoal)return saveGoal(b);act(b.dataset.vp);});
 
 
 let mastermind=null,mmPending=null,mmLoaded=0,mmFocus=null;
