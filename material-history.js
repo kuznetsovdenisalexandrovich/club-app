@@ -180,16 +180,30 @@
  }
  function watchScroll(kind,id,title,element){
   if(!element)return;
-  const previous=get(kind,id),position=previous?.position||0;
-  if(element._resumeCleanup)element._resumeCleanup();
+  stopScroll(element);
+  // Finish any pending scroll before a nested reader becomes the latest material.
+  for(const savePosition of readers)savePosition();
+  const account=identity(),position=get(kind,id)?.position||0;
+  let delay=null,active=true,restored=false,last=position;
+  const current=()=>active&&identity()===account;
   remember(kind,id,title,{position});
-  requestAnimationFrame(()=>{element.scrollTop=position;});
-  let delay=null;
-  const capture=()=>{clearTimeout(delay);delay=null;remember(kind,id,title,{position:element.scrollTop,duration:Math.max(0,element.scrollHeight-element.clientHeight)});};
+  requestAnimationFrame(()=>{
+   if(!current())return;
+   element.scrollTop=position;
+   last=element.scrollTop;
+   restored=true;
+  });
+  const capture=()=>{
+   clearTimeout(delay);delay=null;
+   // Back and pagehide are not reading activity. Don't reorder an unchanged parent.
+   if(!current()||!restored||element.scrollTop===last)return;
+   last=element.scrollTop;
+   remember(kind,id,title,{position:last,duration:Math.max(0,element.scrollHeight-element.clientHeight)});
+  };
   const onScroll=()=>{clearTimeout(delay);delay=setTimeout(capture,500);};
   const target=element.ownerDocument?.scrollingElement===element?element.ownerDocument:element;
   target.addEventListener('scroll',onScroll,{passive:true});readers.add(capture);
-  element._resumeCleanup=()=>{capture();readers.delete(capture);target.removeEventListener('scroll',onScroll);delete element._resumeCleanup;};
+  element._resumeCleanup=()=>{capture();active=false;readers.delete(capture);target.removeEventListener('scroll',onScroll);delete element._resumeCleanup;};
  }
  function stopScroll(element){element?._resumeCleanup?.();}
  function attachAudio(node,lecture){

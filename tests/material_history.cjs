@@ -213,3 +213,53 @@ test('history resumes the exact summary in place, including archived material an
   assert.deepEqual(calls,state==='left'?[]:state==='empty'?['retry']:[[1,'history','sales_03']]);
  }
 });
+
+function readerElement(){
+ const listeners={};
+ return {scrollTop:0,scrollHeight:1800,clientHeight:400,
+  addEventListener:(k,fn)=>listeners[k]=fn,removeEventListener:k=>delete listeners[k],
+  scrollTo(top){this.scrollTop=top;listeners.scroll?.()}};
+}
+test('Back through an unchanged digest preserves the selected summary and both positions',()=>{
+ const {h,timers}=env(),parent=readerElement(),child=readerElement();
+ h.watchScroll('digest','monthly','Monthly',parent);
+ parent.scrollTo(620);
+ h.watchScroll('insights','lesson','Lesson',child);
+ child.scrollTo(230);
+ h.stopScroll(child);
+ const summary=h.get('insights','lesson');
+ h.stopScroll(parent);
+ assert.equal(h.get('digest','monthly').position,620);
+ assert.equal(summary.position,230);
+ assert.equal(h.available()[0],summary);
+ for(const fn of timers.slice())fn();
+ assert.equal(h.available()[0],summary);
+});
+test('reading the parent again, including a rewind to the top, updates Continue',()=>{
+ const {h}=env(),parent=readerElement(),child=readerElement();
+ h.remember('digest','monthly','Monthly',{position:620});
+ h.watchScroll('digest','monthly','Monthly',parent);
+ h.watchScroll('insights','lesson','Lesson',child);h.stopScroll(child);
+ parent.scrollTo(0);h.stopScroll(parent);
+ assert.equal(h.available()[0].kind,'digest');
+ assert.equal(h.available()[0].position,0);
+});
+test('a late restore cannot move the next reader or erase the saved position on immediate close',()=>{
+ const {h,c}=env(),node=readerElement(),frames=[];
+ c.requestAnimationFrame=fn=>frames.push(fn);
+ h.remember('insights','first','First',{position:420});
+ h.watchScroll('insights','first','First',node);
+ h.stopScroll(node);
+ h.watchScroll('insights','next','Next',node);
+ frames.shift()();
+ assert.equal(node.scrollTop,0);
+ assert.equal(h.get('insights','first').position,420);
+});
+test('a previous profile scroll cannot write to the new profile or restore into its screen',()=>{
+ const {h,c,timers}=env(),node=readerElement();
+ h.watchScroll('personal_digest','2026-12-01:2026-12-20','Private',node);
+ node.scrollTo(280);c.telegramId=88;
+ h.stopScroll(node);
+ for(const fn of timers.slice())fn();
+ assert.equal(h.available().length,0);
+});
