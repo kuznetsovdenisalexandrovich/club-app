@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1019 -->
+<!-- FILE_VERSION: index-v1020 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1019';
+window.CLUB_BUILD_ID = 'app-v1020';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12334,7 +12334,8 @@ html[data-tg-native-back] #view-premium .inline-back{display:none!important}
 /* Journal and support reuse the existing modal, with scoped flow spacing. */
 #mag-issue-overlay,#support-popup-overlay{box-sizing:border-box;padding:calc(max(12px,var(--safe-top,0px),env(safe-area-inset-top)) + 8px) 12px max(16px,env(safe-area-inset-bottom))}
 #mag-issue-modal,#support-popup{box-sizing:border-box;max-height:calc(100dvh - max(12px,var(--safe-top,0px),env(safe-area-inset-top)) - 8px - max(16px,env(safe-area-inset-bottom)));overflow-y:auto;overscroll-behavior:contain}
-#mag-issue-modal{display:flex;flex-direction:column;gap:16px}
+#mag-issue-overlay{padding-bottom:max(16px,env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px))}
+#mag-issue-modal{display:flex;flex-direction:column;gap:16px;max-height:100%;scroll-padding-block:16px}
 #mag-issue-modal>*{flex-shrink:0;margin:0!important}
 #mag-issue-modal .center-modal-header,#support-popup .center-modal-header{gap:16px}
 #mag-issue-modal .center-modal-title,#support-popup .center-modal-title{min-width:0;overflow-wrap:anywhere}
@@ -12345,9 +12346,16 @@ html[data-tg-native-back] #view-magazine .mag-back{display:none}
 #mag-issue-modal .mag-modal-desc{overflow-wrap:anywhere;max-height:none;font-size:14px;color:var(--text)}
 #mag-issue-modal .mag-modal-note{font-size:14px;color:var(--text)}
 #mag-issue-modal .mag-sub{font-size:13px;color:var(--text-dim)}
-#mag-issue-modal .lec-link-btn{color:var(--text)}
+/* Let the cover shrink before actions scroll out of a short viewport. */
+#mag-issue-modal .mag-modal-cover{flex:0 1 auto;align-self:center;width:auto;max-width:100%;min-height:88px;max-height:32vh;max-height:32dvh;object-fit:contain;background:none}
+#mag-issue-modal .mag-feedback:empty{display:none}
+#mag-issue-modal .mag-feedback{overflow-wrap:anywhere}
+#mag-issue-modal .lec-link-btn{color:var(--text);font:700 14px/20px var(--body);overflow-wrap:anywhere}
+#mag-issue-modal>.lec-link-btn{flex:none}
+#mag-issue-modal .lec-link-btn.access-btn{background:linear-gradient(120deg,#ff9c5e,#f5702d);color:#321b0d;border-color:transparent}
 #mag-issue-title:focus{outline:none}
-#mag-issue-modal button:focus-visible,#view-magazine .mag-back:focus-visible{outline:2px solid var(--warm);outline-offset:2px}
+#mag-issue-modal button:focus-visible,#view-magazine .mag-back:focus-visible{outline:2px solid var(--club-link-ink);outline-offset:2px}
+#view-magazine .mag-back{text-decoration:underline;text-underline-offset:3px}
 .mag-cover-badges{position:absolute;inset:8px 8px auto;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;z-index:2}
 .mag-cover-badges .mag-new,.mag-cover-badges .mag-fresh{position:static;max-width:100%;overflow-wrap:anywhere}
 .mag-issue-actions{display:flex;align-items:stretch;gap:16px}
@@ -49241,12 +49249,14 @@ function openMagazineIssue(key,trigger){
       <div class="center-modal-title" id="mag-issue-title" tabindex="-1">${escapeHtml(it.title || it.issue_key)}</div>
       <button type="button" class="ui-close-control" aria-label="Закрыть выпуск" onclick="closeMagazineIssue()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
-    ${it.cover_url ? `<img class="mag-modal-cover" src="${escapeHtml(it.cover_url)}" alt="">` : ''}
+    ${it.cover_url ? `<img class="mag-modal-cover" src="${escapeHtml(it.cover_url)}" alt="" onload="streamCoverLoaded(this)" onerror="clubCoverFailed(this,true)">` : ''}
     ${it.published_at ? `<div class="mag-sub" style="margin-bottom:10px">Вышел ${escapeHtml(it.published_at)}</div>` : ''}
     <div class="mag-modal-desc">${escapeHtml(it.description || '')}</div>
     ${note}
+    <div id="mag-read-feedback" class="mag-modal-note mag-feedback" role="status"></div>
     ${action}
-    <button class="lec-link-btn" style="width:100%;margin-top:8px" data-mag-save ${magazineSaving.has(key)?'disabled':''} onclick="toggleMagazineSaved(${jsArg(key)})">${magazineSaving.has(key)?'Сохраняю…':savedLabel}</button>`;
+    <div id="mag-save-feedback" class="mag-modal-note mag-feedback" role="status"></div>
+    <button class="lec-link-btn" style="width:100%;margin-top:8px" aria-live="polite" data-mag-save ${magazineSaving.has(key)?'disabled':''} onclick="toggleMagazineSaved(${jsArg(key)})">${magazineSaving.has(key)?'Сохраняю…':savedLabel}</button>`;
 
   modal.scrollTop=0;
   const overlay=document.getElementById('mag-issue-overlay');
@@ -49282,9 +49292,24 @@ function closeMagazineIssue(){
   });
 }
 
+// A floating toast obscures the retry button. Keep each error next to its action.
+function magazineFeedback(key,action,message=''){
+  if(magazineOpenKey && magazineOpenKey!==key)return;
+  const note=magazineOpenKey && document.getElementById('mag-'+action+'-feedback');
+  if(!note){if(message)showToast(message,'journal');return;}
+  note.textContent=message;
+  if(message){
+    const modal=document.getElementById('mag-issue-modal');
+    // Keep both the message and the actions visible without moving the shelf.
+    const delta=note.getBoundingClientRect().top-modal.getBoundingClientRect().top;
+    if(delta<16 || delta+note.offsetHeight+92>modal.clientHeight)modal.scrollTop+=delta-16;
+  }
+}
+
 async function toggleMagazineSaved(key){
   const it=magazineIssueByKey(key);if(!it||magazineSaving.has(key))return;
-  if(!telegramId){showToast('Отложить можно после входа');return;}
+  if(!telegramId){magazineFeedback(key,'save','Отложить можно после входа');return;}
+  magazineFeedback(key,'save');
   const owner=savedAccount(),wasSaved=!!it.saved;
   const slug='magazine:'+key,button=document.querySelector('#mag-issue-modal [data-mag-save]');
   magazineSaving.add(key);if(button){button.disabled=true;button.textContent='Сохраняю…';}
@@ -49298,8 +49323,8 @@ async function toggleMagazineSaved(key){
     savedRead?.changes.set(slug,!wasSaved);
     if(magazineLoadFlight?.owner===owner)magazineLoadFlight.changes.set(key,!wasSaved);
     if(savedListOpen)renderSavedList();
-    showToast(wasSaved?'Убрал из отложенного':'Отложил на попозже');
-  }catch(e){if(owner===String(telegramId||''))showToast('Не получилось сохранить. Попробуй ещё раз.');}
+    if(!magazineOpenKey)showToast(wasSaved?'Убрал из отложенного':'Отложил на попозже','journal');
+  }catch(e){if(owner===String(telegramId||''))magazineFeedback(key,'save',wasSaved?'Не получилось убрать выпуск. Попробуй ещё раз.':'Не получилось сохранить. Попробуй ещё раз.');}
   finally{
     magazineSaving.delete(key);
     if(owner===String(telegramId||'')&&magazineOpenKey===key){const activeButton=document.querySelector('#mag-issue-modal [data-mag-save]');if(activeButton){activeButton.disabled=false;activeButton.textContent=it.saved?'Убрать из отложенного':'Отложить на попозже';}}
@@ -49363,6 +49388,7 @@ async function readMagazineIssue(key, variant){
   if (!it || !it.unlocked) return;
   if (!telegramId){ showToast('Открыть выпуск можно после входа'); return; }
 
+  magazineFeedback(key,'read');
   magazineReadBusy=true;
   const readButtons=[...document.querySelectorAll('#mag-issue-modal .mag-issue-actions button')];readButtons.forEach(b=>b.disabled=true);
   const activeButton=readButtons[variant==='pc'?1:0];
@@ -49371,7 +49397,7 @@ async function readMagazineIssue(key, variant){
   try {
     await openMagazinePage(key, variant, stillReading, true);
   } catch (e) {
-    if(stillReading())showToast('Выпуск пока не открылся. Попробуй ещё раз.','journal');
+    if(stillReading())magazineFeedback(key,'read','Выпуск пока не открылся. Попробуй ещё раз.');
   } finally {
     if(readGeneration===magazineIssueGeneration){
       magazineReadBusy=false;
@@ -49449,7 +49475,14 @@ async function openMagazinePage(key, variant, current, fromShelf){
   window.ClubMaterialHistory?.remember('magazine',key,title,{platform:variant});
   if(variant==='mobile'){
     rememberMagazineRead({issue_key:key,title});
-    if(it){it.is_new=false;renderMagazineShelf();}
+    if(it?.is_new){
+      // Keep the focused tile connected while closeMagazineIssue restores its position.
+      it.is_new=false;
+      const shelf=document.getElementById('mag-shelf');
+      const tile=shelf && magazineTrigger(shelf,key);
+      tile?.classList.remove('is-new');
+      tile?.querySelector('.mag-new')?.remove();
+    }
   }
 }
 

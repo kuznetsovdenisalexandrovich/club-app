@@ -23,3 +23,17 @@ test('club image changes origin once, signed links, unrelated hosts and private 
   assert.equal(f.c.alternateClubCover(new URL(url)),'');
  }
 });
+test('issue dialog drops the broken cover after a single public fallback, keeps the restored one',()=>{
+ const render=html.slice(html.indexOf('function openMagazineIssue('),html.indexOf('function closeMagazineIssue('));
+ assert.match(render,/class="mag-modal-cover"[^>]+onload="streamCoverLoaded\(this\)" onerror="clubCoverFailed\(this,true\)"/);
+ for(const restored of [true,false]){
+  const f=fixture(),n=f.node('https://selectel-api.youselllikeagod-magazine.ru/media/journal/issue.jpg');
+  n.remove=()=>{n.isConnected=false};
+  f.c.clubCoverFailed(n,true);f.tick();
+  assert.equal(n.src,'https://reserve-api.youselllikeagod-magazine.ru/media/journal/issue.jpg');
+  assert.equal(n.isConnected,true);
+  if(restored)f.c.streamCoverLoaded(n);else f.c.clubCoverFailed(n,true);
+  assert.equal(n.isConnected,restored);
+  assert.equal(f.timers.size,0);
+ }
+});
