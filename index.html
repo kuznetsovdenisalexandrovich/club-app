@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1021 -->
+<!-- FILE_VERSION: index-v1022 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1021';
+window.CLUB_BUILD_ID = 'app-v1022';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -18090,6 +18090,7 @@ html[data-tg-native-back] .member-tour-head .icon-btn{display:none!important}
   <button class="dgs-share-btn" id="dgs-share-btn" style="display:none" onclick="dgsShare()" aria-label="Поделиться номером">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
   </button>
+  <div class="dgs-pdf-backdrop" aria-hidden="true" onclick="dgsPdfClose()" onwheel="if(!event.ctrlKey)event.preventDefault()"></div>
   <div class="dgs-pdf-sheet" id="dgs-pdf-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="Номер файлом" style="display:none"></div>
 </div>
 
@@ -56868,11 +56869,29 @@ function dgsPdfBtn(show){
   if(!show)dgsPdfClose(false);
 }
 let dgsPdfRevision=0;
+// A request belongs to an account and issue, even while the dialog is closed.
+// Buying a theme affects the account across all issues.
+const dgsPdfSends=new Map(),dgsPdfBuys=new Map();
+function dgsPdfSendKey(){return JSON.stringify([telegramId,dgsSlug]);}
+function dgsPdfCurrent(task){
+  return task.owner===telegramId && task.slug===dgsSlug && task.state===dgsPdfState;
+}
+function dgsPdfBusy(busy,text){
+  const sheet=document.getElementById('dgs-pdf-sheet');
+  if(busy)sheet.focus({preventScroll:true});
+  for(const control of document.querySelectorAll('#dgs-pdf-sheet .dgs-pdf-body button, #dgs-pdf-go'))control.disabled=busy;
+  const action=sheet.querySelector('.dgs-pdf-go');
+  if(action)action.textContent=text;
+}
+function dgsPdfBackground(inert){
+  for(const node of document.querySelectorAll('#dgs-pages,#dgs-share-btn,#dgs-pdf-btn'))node.inert=inert;
+}
 function dgsPdfClose(restore=true){
   dgsPdfRevision++;dgsPdfState=null;
   const sheet=document.getElementById('dgs-pdf-sheet');
   sheet.style.display='none';sheet.replaceChildren();
   document.getElementById('dgs').classList.remove('pdf-open');
+  dgsPdfBackground(false);
   if(restore)document.getElementById('dgs-pdf-btn').focus({preventScroll:true});
 }
 function dgsPdfContent(html){
@@ -56891,7 +56910,20 @@ async function dgsPdfOpen(){
   document.getElementById('dgs').classList.add('pdf-open');
   dgsPdfContent('<div role="status">Загружаю оформление…</div>');
   sheet.focus({preventScroll:true});
+  dgsPdfBackground(true);
+  const buy=dgsPdfBuys.get(owner);
+  const pending=dgsPdfSends.get(dgsPdfSendKey())||buy;
+  if(pending && pending.slug===dgsSlug){
+    dgsPdfState=pending.state;
+    dgsPdfRender();
+    dgsPdfBusy(true,pending.label);
+    return;
+  }
   try{
+    if(buy){
+      await buy.request.catch(()=>{});
+      if(!active())return;
+    }
     const state=await apiRequest(API_URL+'/digest/themes?slug='+encodeURIComponent(dgsSlug)+(owner?'&telegram_id='+owner:''));
     if(!active())return;
     if(!Array.isArray(state?.themes)||!state.themes.length)throw Error('Missing themes');
@@ -56923,7 +56955,7 @@ function dgsPdfRender(){
     +'<button class="dgs-pdf-go" id="dgs-pdf-go" onclick="dgsPdfSend(this)">'+escapeHtml(t('digest.pdf_send'))+'</button>');
 }
 async function dgsPdfChoose(key){
-  if(!dgsPdfState||dgsPdfState.chosen===key)return;
+  if(!dgsPdfState||dgsPdfState.chosen===key||dgsPdfBuys.has(telegramId)||dgsPdfSends.has(dgsPdfSendKey()))return;
   const sheet=document.getElementById('dgs-pdf-sheet'),body=sheet.querySelector('.dgs-pdf-body');
   const scroll=body.scrollTop;
   dgsPdfState.chosen=key;
@@ -56937,50 +56969,65 @@ async function dgsPdfChoose(key){
   } catch(e){}
 }
 async function dgsPdfBuy(key, price){
-  const revision=dgsPdfRevision,owner=telegramId;
-  if (!confirm(tf('digest.pdf_buy_confirm', { 'баллы': price }))) return;
-  try {
-    const r = await fetch(API_URL + '/digest/themes/buy', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telegram_id: telegramId, theme: key, slug: dgsSlug }) });
-    const d = await r.json().catch(function(){ return {}; });
-    if(revision!==dgsPdfRevision||owner!==telegramId)return;
-    if (!r.ok||d.status!=='ok'){ alert(d.detail || t('digest.fail')); return; }
-    if (typeof d.points_left === 'number'){ points = d.points_left; }
-    track('digest_theme_buy', key);
-    await dgsPdfOpen();
-  } catch(e){ if(revision===dgsPdfRevision)alert(t('digest.fail')); }
+  const owner=telegramId,slug=dgsSlug;
+  if(!dgsPdfState||dgsPdfBuys.has(owner)||dgsPdfSends.has(dgsPdfSendKey()))return;
+  if(!confirm(tf('digest.pdf_buy_confirm', { 'баллы': price })))return;
+  const task={owner,slug,state:dgsPdfState,label:'Открываю тему…'};
+  const previous=document.querySelector('#dgs-pdf-go');
+  const caption=previous?.dataset.pdfUrl?previous.textContent:t('digest.pdf_send');
+  dgsPdfBuys.set(owner,task);
+  dgsPdfBusy(true,task.label);
+  try{
+    task.request=apiRequest(API_URL+'/digest/themes/buy',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({telegram_id:owner,theme:key,slug})},60000);
+    const d=await task.request;
+    if(d?.status!=='ok')throw Error('Unconfirmed purchase');
+    if(owner!==telegramId)return;
+    if(typeof d.points_left==='number')points=d.points_left;
+    track('digest_theme_buy',key);
+  }catch(e){
+    if(dgsPdfCurrent(task)){
+      dgsPdfBusy(false,previous?.isConnected?caption:t('digest.pdf_send'));
+      alert(e.status===400?e.message:'Покупка не подтверждена. Проверь доступ к теме и баланс.');
+    }
+    return;
+  }finally{dgsPdfBuys.delete(owner);}
+  if(dgsPdfCurrent(task))await dgsPdfOpen();
 }
 async function dgsPdfSend(btn){
-  if (btn.dataset.pdfUrl){ openUrl(btn.dataset.pdfUrl); return; }
-  const тема = (dgsPdfState && dgsPdfState.chosen) || '';
-  const viaLink = (typeof isInsideVk === 'function' && isInsideVk()) || !hasRealTg();
-  const было = btn.textContent;
-  btn.textContent = t('lib.pdf_making') || 'Готовлю…';
-  document.getElementById('dgs-pdf-sheet').focus({preventScroll:true});
-  btn.disabled = true;
-  const controls=Array.from(document.querySelectorAll('#dgs-pdf-sheet .dgs-pdf-body button:not(.dgs-pdf-go)'));
-  controls.forEach(b=>b.disabled=true);
-  try {
-    const d = await apiRequest(API_URL + '/digest/issue/' + encodeURIComponent(dgsSlug) + '/pdf-send?telegram_id='
-      + encodeURIComponent(telegramId || 0) + '&theme=' + encodeURIComponent(тема) + (viaLink ? '&deliver=link' : ''),{},60000);
-    if(!btn.isConnected)return;
-    if(d?.ok!==true||!(d.deliver==='link'&&/^https:\/\//i.test(d.url)||d.deliver==='tg'&&!viaLink&&!d.url))throw Error('unconfirmed');
-    track('digest_pdf_send', тема);
-    if (d.url){
-      btn.dataset.pdfUrl = d.url;
-      btn.textContent = t('digest.pdf_open');
-      btn.disabled = false;
-      return;
-    }
-    btn.textContent = t('digest.pdf_sent');
-    setTimeout(function(){ btn.textContent = было; btn.disabled = false; }, 3000);
-  } catch(e){
-    if(!btn.isConnected)return;
-    btn.textContent=viaLink?'Ссылка пока не готова':'Проверь чат с ботом';
-    setTimeout(function(){ btn.textContent = было; btn.disabled = false; }, 3500);
-  }finally{
-    controls.forEach(b=>b.disabled=false);
+  const key=dgsPdfSendKey();
+  if(btn.disabled||dgsPdfSends.has(key)||dgsPdfBuys.has(telegramId))return;
+  if(btn.dataset.pdfUrl){openUrl(btn.dataset.pdfUrl);return;}
+  const task={owner:telegramId,slug:dgsSlug,state:dgsPdfState,label:t('lib.pdf_making')||'Готовлю…'};
+  const theme=task.state?.chosen||'';
+  const viaLink=(typeof isInsideVk==='function'&&isInsideVk())||!hasRealTg();
+  const caption=btn.textContent;
+  dgsPdfSends.set(key,task);
+  dgsPdfBusy(true,task.label);
+  let result;
+  try{
+    result=await apiRequest(API_URL+'/digest/issue/'+encodeURIComponent(task.slug)+'/pdf-send?telegram_id='
+      +encodeURIComponent(task.owner||0)+'&theme='+encodeURIComponent(theme)+(viaLink?'&deliver=link':''),{},60000);
+  }catch(e){result=null;}
+  finally{dgsPdfSends.delete(key);}
+  if(!dgsPdfCurrent(task))return;
+  // A reopened dialog has a new button. Never attach a link to another issue.
+  const action=btn.isConnected?btn:document.querySelector('#dgs-pdf-go');
+  if(!action)return;
+  dgsPdfBusy(false,caption);
+  const link=result?.deliver==='link'&&/^https:\/\//i.test(result.url);
+  const ok=result?.ok===true&&(link||result.deliver==='tg'&&!viaLink&&!result.url);
+  if(ok)track('digest_pdf_send',theme);
+  if(ok&&link){
+    action.dataset.pdfUrl=result.url;
+    action.textContent=t('digest.pdf_open');
+    action.disabled=false;
+    if(document.activeElement===document.getElementById('dgs-pdf-sheet'))action.focus({preventScroll:true});
+    return;
   }
+  action.disabled=true;
+  action.textContent=ok?t('digest.pdf_sent'):viaLink?'Ссылка пока не готова':'Проверь чат с ботом';
+  setTimeout(()=>{if(action.isConnected&&!dgsPdfBuys.has(task.owner)){action.textContent=caption;action.disabled=false;}},ok?3000:3500);
 }
 
 function dgsLoading(текст){
@@ -58790,7 +58837,10 @@ html[data-kq-screen="intro"] #gg-root #kq-panel h2{font-size:21px;line-height:1.
 #dgs .dgs-pdf-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-shrink:0}
 #dgs .dgs-pdf-h{margin:0;overflow-wrap:anywhere}
 #dgs .dgs-pdf-x{position:static;margin:0;color:var(--text);opacity:1;width:36px;flex:none}
-#dgs.native-back .dgs-pdf-x{display:none!important}
+#dgs .dgs-pdf-backdrop{display:none}
+#dgs.pdf-open>.dgs-pdf-backdrop{display:block;position:fixed;inset:0;z-index:5;touch-action:pinch-zoom;background:rgba(0,0,0,.42)}
+#dgs .dgs-pdf-head .dgs-pdf-x{display:inline-grid!important;flex:0 0 44px!important;width:44px!important;max-width:44px!important;height:44px!important;max-height:44px!important}
+#dgs .dgs-pdf-sheet :is(.dgs-pdf-go,.dgs-pdf-x):focus-visible{outline:2px solid var(--club-link-ink);outline-offset:2px}
 #dgs .dgs-pdf-body{display:flex;flex-direction:column;gap:16px;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 #dgs .dgs-pdf-body>*{flex:none;margin:0;overflow-wrap:anywhere}
 #dgs .dgs-pdf-sub,#dgs .dgs-pdf-n{font-size:14px;opacity:1;color:var(--text-dim);line-height:1.45}
@@ -58800,7 +58850,9 @@ html[data-kq-screen="intro"] #gg-root #kq-panel h2{font-size:21px;line-height:1.
 #dgs .dgs-pdf-buy{font-size:14px;min-height:44px}
 #dgs .dgs-pdf-dot{border-color:var(--warm);box-sizing:border-box}
 #dgs .dgs-pdf-row.on .dgs-pdf-dot{background:var(--warm);box-shadow:inset 0 0 0 3px var(--bg2)}
-#dgs .dgs-pdf-go{border:1px solid var(--warm);box-shadow:0 2px 9px rgba(245,105,46,.2);background:var(--card-bg);color:var(--text);font-size:15px}
+#dgs .dgs-pdf-go{border:1px solid transparent;box-shadow:0 2px 9px rgba(245,105,46,.2);background:linear-gradient(120deg,#ff9c5e,#f5702d);color:#321b0d;font:700 15px/20px var(--body);white-space:normal;overflow-wrap:anywhere}
+#dgs .dgs-pdf-go:disabled{background:var(--card-bg);color:var(--text);box-shadow:none;cursor:default}
+#dgs .dgs-pdf-buy{font-family:var(--body);line-height:20px;overflow-wrap:anywhere}
 #dgs :is(.dgs-pdf-body,.dgs-shelf) :is(button,a):focus-visible{outline:2px solid #db581f;outline-offset:-2px}
 #dgs.pdf-open>.dgs-close:not(.dgs-pdf-btn){display:none}
 #dgs .dgs-pdf-sheet>.dgs-pdf-go{flex:none;margin:0}
@@ -58852,7 +58904,7 @@ html[data-digest-open] #insights-scroll{position:relative}
 #dgs.issue-mode:not(.native-back) .dgs-cover-layer{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 32px)}
 #dgs.issue-mode::before{content:"";position:fixed;inset:0 0 auto;height:calc(var(--safe-top,0px) + 54px);background:var(--dgs-paper);border-bottom:1px solid var(--dgs-rule);z-index:3;pointer-events:none}
 #dgs.issue-mode>.dgs-close,#dgs.issue-mode>.dgs-share-btn,#dgs.issue-mode>.dgs-count{z-index:4}
-#dgs.issue-mode>.dgs-pdf-sheet{z-index:5}
+#dgs.issue-mode>.dgs-pdf-sheet{z-index:6}
 </style><style>
 html[data-lite][data-theme="dark"]{--bg2:#0b0c1b}
 html[data-tg-native-back] .app-native-close-handle{display:none!important}

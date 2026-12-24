@@ -148,3 +148,59 @@ test('A replaced insight row cannot scroll the next dialog',async()=>{
   pending.shift()();await card;
   assert.deepEqual(opened,[[0,'digest'],'lesson']);
 });
+
+async function pdfReader(){
+  const fixture=reader(),{c,calls}=fixture;
+  Object.assign(c,{confirm:()=>true,tf:key=>key,points:200,alert:()=>{}});
+  vm.runInContext("dgsMode='issue';dgsSlug='dec';dgsOpenLayer()",c);
+  const init=c.dgsPdfOpen();
+  calls[0].resolve({themes:[{key:'classic',state:'issue'},{key:'ink',state:'buy',points:100}],chosen:'classic'});
+  await init;
+  return fixture;
+}
+function pdfButton(){return {dataset:{},isConnected:true,textContent:'send'};}
+test('reopening the same PDF reuses pending delivery and updates the replacement button',async()=>{
+  const {c,calls,events}=await pdfReader();
+  const first=pdfButton(),next=pdfButton();
+  const delivery=c.dgsPdfSend(first);
+  c.dgsBack();first.isConnected=false;
+  c.document.querySelector=s=>s==='#dgs-pdf-go'?next:null;
+  await c.dgsPdfOpen();await c.dgsPdfSend(next);
+  assert.equal(calls.length,2);
+  calls[1].resolve({ok:true,deliver:'tg'});await delivery;
+  assert.equal(next.textContent,'digest.pdf_sent');
+  assert.equal(events.filter(x=>x==='digest_pdf_send').length,1);
+});
+test('a late PDF link cannot replace another issue or account',async()=>{
+  for(const change of ["dgsSlug='jan'","telegramId=456"]){
+    const {c,calls}=await pdfReader();
+    c.hasRealTg=()=>false;
+    const first=pdfButton(),next=pdfButton(),delivery=c.dgsPdfSend(first);
+    c.dgsBack();first.isConnected=false;
+    c.document.querySelector=s=>s==='#dgs-pdf-go'?next:null;
+    vm.runInContext(change,c);
+    const open=c.dgsPdfOpen();
+    calls[2].resolve({themes:[{key:'classic',state:'issue'}]});await open;
+    calls[1].resolve({ok:true,deliver:'link',url:'https://example.test/dec'});await delivery;
+    assert.equal(next.dataset.pdfUrl,undefined);assert.equal(next.textContent,'send');
+  }
+});
+test('a theme purchase stays single through double tap and reopen, without reopening after Back',async()=>{
+  const {c,calls,get}=await pdfReader();
+  const purchase=c.dgsPdfBuy('ink',100);
+  await c.dgsPdfBuy('ink',100);c.dgsBack();await c.dgsPdfOpen();
+  await c.dgsPdfBuy('ink',100);await c.dgsPdfSend(pdfButton());c.dgsBack();
+  assert.equal(calls.length,2);assert.equal(calls[1].url,'/digest/themes/buy');
+  calls[1].resolve({status:'ok',points_left:100});await purchase;
+  assert.equal(c.points,100);assert.equal(get('dgs-pdf-sheet').style.display,'none');
+});
+test('cancelled or unconfirmed purchases do not count as success, retry is possible',async()=>{
+  const {c,calls,events}=await pdfReader();
+  c.confirm=()=>false;await c.dgsPdfBuy('ink',100);assert.equal(calls.length,1);
+  c.confirm=()=>true;
+  const first=c.dgsPdfBuy('ink',100);calls[1].resolve({points_left:0});await first;
+  assert.equal(c.points,200);assert(!events.includes('digest_theme_buy'));
+  const retry=c.dgsPdfBuy('ink',100);c.telegramId=456;
+  calls[2].resolve({status:'ok',points_left:100});await retry;
+  assert.equal(c.points,200);assert(!events.includes('digest_theme_buy'));
+});
