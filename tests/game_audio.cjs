@@ -91,3 +91,31 @@ test('ticks only use real, readable chapter positions; the list keeps close chap
  assert.equal(ctx.plMarksOf({slug:'known'})[0].text,'Цена');
  assert.equal(ctx.plMarksOf({slug:'known',personalFragments:true,key_insights:[{timecode:'0:00',insight:'Фрагмент'}]})[0].text,'Фрагмент');
 });
+
+test('numeric zero is a chapter, missing timestamps are not',()=>{
+ const {ctx}=setup();
+ const times=Array.from(ctx.plMarksOf({timecodes:[null,'',undefined,0,'0:00',15,1800].map((time,i)=>({time,label:String(i)}))}),m=>[m.t,m.text]);
+ assert.deepEqual(times,[[0,'3'],[15,'5']]);
+});
+
+test('delayed metadata keeps the selected chapter and drops out-of-range buttons without rebuilding',()=>{
+ const {ctx}=setup();
+ const rows=[0,63,180].map(t=>{
+  const attrs=new Map();
+  return {isConnected:true,dataset:{t:String(t)},classList:{contains:()=>true,toggle:(key,on)=>on},
+   querySelector:()=>({textContent:String(t)}),setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k),
+   hasAttribute:k=>attrs.has(k),removeAttribute:k=>attrs.delete(k),remove(){this.isConnected=false}};
+ });
+ const wrap={children:rows,set innerHTML(_){assert.fail('should retain the original buttons')}};
+ ctx.document={activeElement:rows[1],querySelectorAll:()=>rows.filter(r=>r.isConnected)};
+ ctx.plQueue=[{timecodes:[0,63,180].map(time=>({time,label:String(time)}))}];
+ ctx.plTab='marks';ctx.plIndex=0;ctx.plAudio={currentTime:0,duration:NaN,paused:false};
+ ctx.plTrack={pending:true,ready:false};
+ vm.runInNewContext(part('function plJumpToMark(','/* ── Попап «посмотреть видео»'),ctx);
+ ctx.plJumpToMark(63);
+ assert.equal(rows[1].getAttribute('aria-current'),'time');assert.equal(ctx.plAudio.currentTime,0);
+ ctx.plAudio.duration=120;ctx.plRenderMarks(wrap);
+ assert.equal(rows[1].isConnected,true);assert.equal(rows[2].isConnected,false);
+ ctx.plTrack.ready=true;ctx.plJumpToMark(0);
+ assert.equal(rows[0].getAttribute('aria-current'),'time');assert.equal(rows[1].hasAttribute('aria-current'),false);
+});
