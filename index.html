@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1015 -->
+<!-- FILE_VERSION: index-v1016 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1015';
+window.CLUB_BUILD_ID = 'app-v1016';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11490,12 +11490,16 @@ async function openMeetingRecording(id){
   if(data.state!=='recording'){body.textContent=data.state==='expired'?'Срок хранения временной записи истёк. Здесь появятся готовые занятия после публикации.':'Запись появится здесь после встречи и обработки видео.';return;}
   await filmEngineReady();
   if(gen!==meetingGeneration)return;
+  // Telegram Desktop can advertise native HLS and then stall or reject the
+  // stream mid-playback. Prepare the alternate engine alongside the manifest.
+  const windowsRecovery=!!window.MediaSource && /Windows NT/i.test(window.navigator?.userAgent||'');
+  if(windowsRecovery && !window.Hls)filmEngineReady(true).catch(()=>{});
   const path=API_URL+'/media/meeting/'+id+'/replay?direct_capable=1';
   const media=await apiRequest(path);
   if(gen!==meetingGeneration)return;
   body.replaceChildren();
-  const nativeStartupRecovery=/Android/i.test(window.navigator?.userAgent||'');
-  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
+  const nativeStartupRecovery=windowsRecovery||/Android/i.test(window.navigator?.userAgent||'');
+  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:windowsRecovery||window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
     if(e.method==='play'){
       if(typeof plPause==='function')plPause();
       if(typeof filmPipPause==='function')filmPipPause();

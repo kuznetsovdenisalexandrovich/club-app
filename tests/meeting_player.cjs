@@ -20,6 +20,51 @@ for(const [userAgent,expected] of [['iPhone',false],['Android 14',true]]){
  assert.strictEqual(player.options.nativeStartupRecovery,expected,userAgent);
  ctx.closeMeetingRecording();
 }
+// Some Windows WebViews claim native HLS but never decode a frame, or fail
+// with MEDIA_ERR_SRC_NOT_SUPPORTED after playback has already progressed.
+{
+ const orig={filmEngineReady:ctx.filmEngineReady,apiRequest:ctx.apiRequest,filmDiagnostics:ctx.filmDiagnostics,setTimeout:ctx.setTimeout,clearTimeout:ctx.clearTimeout};
+ const warm=[],trace=[],timeouts=new Map();
+ let counter=0;
+ ctx.setTimeout=(fn,ms)=>{timeouts.set(++counter,{fn,ms});return counter;};
+ ctx.clearTimeout=id=>timeouts.delete(id);
+ ctx.navigator={userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'};
+ ctx.MediaSource=class {};
+ ctx.filmEngineReady=force=>{if(force){warm.push(true);return new Promise(()=>{});}return Promise.resolve();};
+ ctx.filmDiagnostics=()=>e=>trace.push(e);
+ const sources=['primary','reserve'].map(name=>({type:'hls',url:'https://'+name+'.test/recording.m3u8'}));
+ ctx.apiRequest=async url=>url.includes('/meetings/')?{state:'recording',title:'Practice'}:{sources,expires_in:14400};
+ const open=async()=>{await ctx.openMeetingRecording(31);return vm.runInContext('meetingPlayer',ctx);};
+ const stall=p=>{Object.assign(p.video,{networkState:2,readyState:0});p.play();const timer=timeouts.get(p.timer);assert(timer.ms<=4000);timer.fn();};
+ const cold=await open();
+ assert.equal(warm.length,1,'Windows meeting must prepare its alternative without blocking the native player');
+ assert.equal(cold.engine,'native');
+ ctx.Hls=class {
+  static Events={ERROR:'error',MANIFEST_PARSED:'manifest'};
+  static isSupported(){return true;}
+  constructor(opts){this.config=opts;}on(){}loadSource(url){this.url=url;}attachMedia(){}destroy(){}
+ };
+ stall(cold);assert.equal(cold.index,1);assert.equal(cold.engine,'hls');assert.equal(cold.hls.url,sources[1].url);
+ assert(!trace.some(e=>e.event==='recovered'));ctx.closeMeetingRecording();
+ trace.length=0;
+ const running=await open(),v=running.video;
+ running.play();v.fire('playing');v.currentTime=140.75;v.fire('timeupdate');
+ v.error={code:4};v.fire('error');
+ assert.equal(running.engine,'hls');assert.equal(running.hls.config.startPosition,140.75);
+ assert.equal(running.hls.url,sources[0].url);assert.equal(running.video,v);assert(running.wantsPlay);
+ assert.equal(trace.filter(e=>e.reason==='native_to_hls').length,1);
+ assert(!trace.some(e=>e.event==='recovered'));
+ v.error=null;v.fire('loadedmetadata');v.currentTime=142;v.fire('timeupdate');
+ assert(trace.some(e=>e.event==='recovered'));ctx.closeMeetingRecording();
+ delete ctx.Hls;
+ ctx.filmEngineReady=async force=>{if(force)throw Error('offline')};
+ const offline=await open();stall(offline);
+ assert.equal(offline.index,1);assert.equal(offline.engine,'native');
+ ctx.closeMeetingRecording();delete ctx.MediaSource;
+ const old=await open();assert(!old.options.nativeStartupRecovery);ctx.closeMeetingRecording();
+ Object.assign(ctx,orig);ctx.navigator={userAgent:'Android 14'};
+ console.log('PASS Windows meeting startup, code 4, saved position and fallback without hls.js');
+}
 let pauses=0,filmPauses=0;
 ctx.plPause=()=>pauses++;
 ctx.filmPipPause=()=>filmPauses++;
