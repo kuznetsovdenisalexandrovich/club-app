@@ -1,5 +1,8 @@
 /* Private Telemost replay. The permanent target is meeting_<calendar event ID>. */
 let meetingPlayer=null, meetingGeneration=0, meetingPreviousFocus=null, meetingPreviousOverflow=null;
+function pauseMeetingPlayback(){
+ if(meetingPlayer?.wantsPlay)meetingPlayer.action('pause');
+}
 function meetingBack(){
  const surface=meetingPlayer?.wrapper;
  if(surface&&(surface.classList.contains('club-video-expanded')||document.fullscreenElement===surface||surface.contains(document.fullscreenElement))){
@@ -99,7 +102,12 @@ async function openMeetingRecording(id){
   if(gen!==meetingGeneration)return;
   body.replaceChildren();
   const nativeStartupRecovery=/Android/i.test(window.navigator?.userAgent||'');
-  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
+  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
+    if(e.method==='play'){
+      if(typeof plPause==='function')plPause();
+      if(typeof filmPipPause==='function')filmPipPause();
+    }
+    window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
  }catch(e){if(gen!==meetingGeneration)return;body.replaceChildren();const message=document.createElement('p');message.textContent='Запись пока не загрузилась. Попробуй ещё раз.';body.append(message);const b=document.createElement('button');b.className='lec-link-btn';b.textContent='Повторить';b.onclick=()=>openMeetingRecording(id);body.append(b);}
 }
 let meetingNoticeTimer;

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1012 -->
+<!-- FILE_VERSION: index-v1013 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1012';
+window.CLUB_BUILD_ID = 'app-v1013';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -11360,6 +11360,9 @@ html .coll-strip .coll-card{box-shadow:none;aspect-ratio:3/4}
 </script>
 <script data-club-bundle="meeting-recordings.js">/* Private Telemost replay. The permanent target is meeting_<calendar event ID>. */
 let meetingPlayer=null, meetingGeneration=0, meetingPreviousFocus=null, meetingPreviousOverflow=null;
+function pauseMeetingPlayback(){
+ if(meetingPlayer?.wantsPlay)meetingPlayer.action('pause');
+}
 function meetingBack(){
  const surface=meetingPlayer?.wrapper;
  if(surface&&(surface.classList.contains('club-video-expanded')||document.fullscreenElement===surface||surface.contains(document.fullscreenElement))){
@@ -11459,7 +11462,12 @@ async function openMeetingRecording(id){
   if(gen!==meetingGeneration)return;
   body.replaceChildren();
   const nativeStartupRecovery=/Android/i.test(window.navigator?.userAgent||'');
-  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
+  meetingPlayer=new ClubFilmPlayer(body,{nativeStartupRecovery,desktopDecoderRecovery:window.filmDesktopDecoder?.(),position:window.ClubMaterialHistory?.get('meeting',String(id))?.position||0,sources:media.sources,text:key=>key==='film.start'?'Смотреть запись':key==='funnel.title'?'Запись занятия':t(key),expiresIn:media.expires_in,refreshSources:()=>refreshFilmSources(path),onEvent:e=>{
+    if(e.method==='play'){
+      if(typeof plPause==='function')plPause();
+      if(typeof filmPipPause==='function')filmPipPause();
+    }
+    window.ClubMaterialHistory?.media('meeting',String(id),data.title,e);},onDiagnostic:filmDiagnostics('meeting')});
  }catch(e){if(gen!==meetingGeneration)return;body.replaceChildren();const message=document.createElement('p');message.textContent='Запись пока не загрузилась. Попробуй ещё раз.';body.append(message);const b=document.createElement('button');b.className='lec-link-btn';b.textContent='Повторить';b.onclick=()=>openMeetingRecording(id);body.append(b);}
 }
 let meetingNoticeTimer;
@@ -15929,7 +15937,7 @@ html:not([data-gg],[data-audio-dock]) #mini-player #mp-title:focus-visible{outli
 @media(max-height:560px){.fp-cover{width:min(14dvh,80px);margin:4px auto 8px}.fp-title{font-size:16px}.fp-progress{margin-top:8px}.fp-controls-row{margin:8px 0 12px}}
 body:has(#view-access.active) #mini-player,body:has(#view-club-info.active) #mini-player{display:none!important}
 
-.fp-tabs{display:flex;gap:14px;margin:2px 0 12px}
+.fp-tabs{display:flex;gap:14px;margin:2px 0 14px}
 .fp-tab{
   flex:1;min-width:0;overflow-wrap:anywhere;font-family:inherit;text-align:center;padding:9px 10px;border-radius:14px;
   background:var(--card2);border:1px solid var(--border);
@@ -15938,12 +15946,20 @@ body:has(#view-access.active) #mini-player,body:has(#view-club-info.active) #min
 .fp-tab.fp-tab-on{color:var(--text);border-color:var(--warm);box-shadow:0 0 12px rgba(248,100,51,.23)}
 .fp-list{padding-bottom:4px}
 
+#fp-sheet,html:not([data-gg]) #mini-player{--warm:var(--club-orange);--warm-deep:#e56b00}
+#fp-sheet .mp-btn.big,html:not([data-gg]) #mini-player .mp-btn.big{color:#2c1908;box-shadow:0 4px 14px -3px rgba(255,133,0,.46)}
+#fp-sheet .fp-controls-row .mp-controls{gap:14px}
+#fp-sheet .fp-tab-on{box-shadow:0 0 12px rgba(255,133,0,.23)}
+#fp-list:has(.pq-row){display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+#fp-list .pq-now{box-shadow:inset 0 0 0 1px var(--club-orange),0 0 10px rgba(255,133,0,.16)}
+#fp-list .pq-now .pq-title,#fp-list .pq-retry{color:var(--club-orange-ink)}
+#fp-list:not(.pq-playing) .pq-eq span{animation:none}
 #fp-sheet{scroll-padding-top:68px;overscroll-behavior:contain}
 #fp-sheet .fp-head{position:sticky;top:0;z-index:5;padding:10px 0;margin:0;background:linear-gradient(var(--bg2),var(--bg2)),var(--bg)}
 #fp-sheet .fp-title,#fp-sheet .ptc-text{overflow-wrap:anywhere;min-width:0}
 #fp-sheet .fp-sub{margin-top:10px}
 .pq-row{width:100%;font:inherit;text-align:left;background:none;border:0;color:var(--text);display:flex;align-items:center;gap:11px;padding:10px 6px;border-radius:14px;cursor:pointer}
-.pq-row.pq-now{background:var(--card2)}
+.pq-row.pq-now{background:none}
 .pq-row.pq-now .pq-title{color:var(--warm)}
 .pq-row:has(.pq-retry) .pq-title{color:var(--text)}
 .pq-retry{display:block;color:var(--warm);margin-top:10px;text-decoration:underline;text-underline-offset:3px}
@@ -43779,6 +43795,7 @@ function filmHandlePlayback(d, native){
     /* Фильм заиграл — глушим свой аудио-плеер, иначе два звука */
     try {
       if(typeof plPause==='function')plPause();
+      if(typeof pauseMeetingPlayback==='function')pauseMeetingPlayback();
     } catch(e){}
     if (!filmPlayStartedAt) filmPlayStartedAt = Date.now();
     filmTakeMediaSession();   // подтверждаем владение и на каждом play
@@ -54439,6 +54456,7 @@ function plTakeMediaSession(){
 function plSetPlayIcon(playing){
   if (typeof msState === 'function' && msOwner === 'audio') msState(!!playing);
   var mp = plEl('mp-play'), fp = plEl('fp-play');
+  plEl('fp-list')?.classList?.toggle('pq-playing',!!playing);
   var html = playing ? PL_ICON_PAUSE : PL_ICON_PLAY;
   var label = playing ? 'Пауза' : 'Слушать';
   if (mp){ mp.innerHTML = html; mp.setAttribute('aria-label', label); }
@@ -54550,6 +54568,22 @@ function plSetTab(tab){
     button.setAttribute('aria-pressed',String(selected));
   }
   plRenderList();
+  // Reveal the result of the tap inside the sheet without moving the page.
+  const sheet=plEl('fp-sheet'),list=plEl('fp-list'),tabs=q?.parentElement;
+  if(!sheet||!tabs||!list?.firstElementChild)return;
+  const last=list.children[1]||list.firstElementChild;
+  const bottom=sheet.getBoundingClientRect().bottom;
+  const delta=last.getBoundingClientRect().bottom+14-bottom;
+  const head=sheet.querySelector('.fp-head');
+  if(delta<=0||!head)return;
+  const top=head.getBoundingClientRect().bottom;
+  const titleRoom=plEl('fp-title').getBoundingClientRect().top-top-10;
+  const firstDelta=list.firstElementChild.getBoundingClientRect().bottom+14-bottom;
+  // Keep the full title when at least the first result fits below it.
+  const tabRoom=tabs.getBoundingClientRect().top-top-14;
+  const subRoom=plEl('fp-sub').getBoundingClientRect().top-top-10;
+  const shift=titleRoom>=firstDelta?titleRoom:Math.max(firstDelta,subRoom);
+  if(shift>0&&tabRoom>0)sheet.scrollTop+=Math.min(shift,tabRoom);
 }
 
 function plRenderList(){
@@ -54583,7 +54617,7 @@ function plRenderQueue(wrap){
     }
     row.onclick = function(){
       if (i !== plIndex){ plIndex = i; plLoadCurrent(true); }
-      else if(plTrack?.failed) plPlay();
+      else if(plTrack?.failed || (plTrack && !plTrack.pending && plAudio.paused)) plPlay();
     };
     wrap.appendChild(row);
   });
@@ -54849,6 +54883,7 @@ function plInit(){
   plAudio.addEventListener('play',  function(){ if(!plTrack || plTrack.pending || plAudio.paused)return;plSetPlayIcon(true);const item=plQueue[plIndex];if(item)nurtureOfferSample('audio',item.slug,plAudio.currentTime,true); });
   plAudio.addEventListener('playing', function(){
     if(!plTrack || plTrack.pending || plAudio.paused)return;
+    if(typeof pauseMeetingPlayback==='function')pauseMeetingPlayback();
     plSetPlayIcon(true);
     if(!plTrack.started){
       const lec=plTrack.lec;

@@ -20,7 +20,15 @@ for(const [userAgent,expected] of [['iPhone',false],['Android 14',true]]){
  assert.strictEqual(player.options.nativeStartupRecovery,expected,userAgent);
  ctx.closeMeetingRecording();
 }
-await ctx.openMeetingRecording(29);const p=vm.runInContext('meetingPlayer',ctx);assert(p,'Real player mounted');p.video.fire('loadedmetadata');p.play();p.video.fire('playing');p.video.currentTime=12;p.video.fire('timeupdate');p.action('pause');p.setQuality('360');ctx.closeMeetingRecording();assert(p.destroyed);assert(!doc.getElementById('meeting-recording'));console.log('PASS recording opens real player: metadata, play, progress, pause, quality and teardown');
+let pauses=0,filmPauses=0;
+ctx.plPause=()=>pauses++;
+ctx.filmPipPause=()=>filmPauses++;
+await ctx.openMeetingRecording(29);const p=vm.runInContext('meetingPlayer',ctx);assert(p,'Real player mounted');p.video.fire('loadedmetadata');p.play();
+assert.equal(pauses,0);assert.equal(filmPauses,0);
+p.video.fire('playing');
+assert.equal(pauses,1);assert.equal(filmPauses,1);
+ctx.pauseMeetingPlayback();assert(p.video.paused);assert(!p.wantsPlay);
+p.play();p.video.fire('playing');p.video.currentTime=12;p.video.fire('timeupdate');p.action('pause');p.setQuality('360');ctx.closeMeetingRecording();assert(p.destroyed);assert(!doc.getElementById('meeting-recording'));console.log('PASS recording opens real player: metadata, play, progress, pause, quality and teardown');
 let release,mediaRequests=0;
 ctx.filmEngineReady=()=>new Promise(resolve=>{release=resolve;});
 ctx.apiRequest=async url=>{if(url.includes('/meetings/'))return {state:'recording',title:'Practice'};mediaRequests++;return {sources:[]};};

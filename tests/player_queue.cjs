@@ -59,3 +59,23 @@ test('player and material chooser have separate keyboard boundaries',()=>{
   assert.match(html,/id="fp-sheet"[^>]+role="dialog"[^>]+onkeydown="scheduleDayKeys\(event,plCloseFull\)"/);
   assert.match(html,/id="player-video-overlay" data-compact-dialog[^>]+>\s*<div[^>]+role="dialog"[^>]+onkeydown="scheduleDayKeys\(event,plCloseVideoOptions\)"/);
 });
+test('a short audio sheet reveals the selected tab without scrolling past its controls',()=>{
+ const box=(top,bottom)=>({getBoundingClientRect:()=>({top,bottom})});
+ const nodes={'fp-sheet':{...box(100,635),scrollTop:0,querySelector:()=>box(100,160)},
+ 'fp-list':{firstElementChild:box(640,730),children:[box(640,730),box(744,834)]},
+ 'fp-tab-queue':{parentElement:box(584,626),classList:{toggle(){}},setAttribute(){}},
+ 'fp-title':box(286,410),'fp-sub':box(420,434)};
+ const c={plEl:k=>nodes[k],plRenderList(){}};
+ vm.runInNewContext(html.slice(html.indexOf('function plSetTab('),html.indexOf('function plRenderList(')),c);
+ c.plSetTab('queue');
+ assert(nodes['fp-sheet'].scrollTop>=109);
+ assert(nodes['fp-sheet'].scrollTop<=410);
+});
+test('playing audio pauses an active meeting, a stale callback cannot interrupt it',()=>{
+ let paused=0;
+ const c={plTrack:{pending:true,started:true},plAudio:{paused:false},plSetPlayIcon(){},pauseMeetingPlayback(){paused++}};
+ const start=html.indexOf("plAudio.addEventListener('playing', function(){");
+ const play=vm.runInNewContext('('+html.slice(start,html.indexOf('});   // v395: звук',start)).split("'playing', ")[1]+'})',c);
+ play();assert.equal(paused,0);c.plTrack.pending=false;play();assert.equal(paused,1);
+ c.plAudio.paused=true;play();assert.equal(paused,1);
+});
