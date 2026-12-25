@@ -184,3 +184,22 @@ test('a relocated Watch later tile opens the visible list and returns home at th
   assert.equal(view,'portal');
   assert.equal(scroll,850);
 });
+
+test('closing the player dismisses only its own tip, including during fade-out',()=>{
+  let hidden=0,removed=0;
+  const tip={dataset:{tip:'onb.tip_saved'},classList:{remove(){hidden++}}};
+  const mini={offsetWidth:160,classList:{contains:()=>false}};
+  const c={document:{getElementById:id=>id==='mini-player'?mini:id==='onb-tip'?tip:null,documentElement:{hasAttribute:()=>false}},
+    window:{},localStorage:{getItem(){},setItem(){},removeItem(){removed++}},
+    onbActive:false,plEl:id=>id==='onb-tip'?tip:null,plAudio:null,
+    nurtureOfferCollapsed(){},plCloseVideoOptions(){},plCloseFull(){},setTimeout:fn=>fn(),clearTimeout(){}};
+  vm.createContext(c);
+  vm.runInContext(section('function onbTipSeen(key){','function onbSeenSet('),c);
+  c.document.body={classList:{remove(){}}};
+  vm.runInContext(section('function plClose(){','function plOpenFull(){'),c);
+  c.plClose();assert.equal(hidden,0);
+  tip.dataset.tip='onb.tip_listen';
+  c.plClose();assert.equal(hidden,1);
+  c.showOnbTip('onb.tip_listen','#mini-player',900);
+  assert.equal(removed,1);
+});
