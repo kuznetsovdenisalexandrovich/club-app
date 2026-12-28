@@ -63,3 +63,27 @@ vm.runInNewContext(fs.readFileSync(repo+'/film-player.js','utf8'),ctx);
  assert(trace.some(e=>e.event==='recovered'));p.destroy();Element.prototype.canPlayType=original;delete ctx.navigator;
  console.log('OK desktop media error 4 keeps the protected source and 5520s position');
 }
+
+{
+ const original=Element.prototype.canPlayType;
+ Element.prototype.canPlayType=()=> 'probably';ctx.navigator={userAgent:'Android'};
+ for(const mode of ['play','pause','close','timeout']){
+  const p=new ctx.ClubFilmPlayer(new Element('div'),{
+   nativeStartupRecovery:true,sources:['a','b'].map(h=>({url:'https://'+h+'.test/index',type:'hls',lowUrl:'https://'+h+'.test/360'})),
+   text:k=>k,onEvent:()=>{}});
+  const v=p.video;
+  p.play();v.readyState=0;v.networkState=2;
+  advance(4000);assert.equal(p.engine,'hls');assert.equal(p.index,1);
+  assert(v.paused&&p.wantsPlay,'do not play the empty Android element before HLS attach');
+  const ready=p.hls.listeners.manifest;
+  v.fire('pause'); // queued by reset of the old source
+  if(mode==='close')p.destroy();
+  if(mode==='pause')p.action('pause');
+  if(mode==='timeout'){advance(8000);assert.equal(p.quality,'360');}
+  const before=v.paused;ready();
+  if(mode==='play')assert(!v.paused);
+  else assert.equal(v.paused,before);
+  p.destroy();
+ }
+ Element.prototype.canPlayType=original;
+}

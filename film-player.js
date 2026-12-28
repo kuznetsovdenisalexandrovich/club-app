@@ -191,13 +191,17 @@
       this.clearTimers();this.stallReported=false;this.retry.hidden=true;this.panel.hidden=true;if(this.alternative)this.alternative.hidden=true;if(this.botFallback)this.botFallback.hidden=true;
       if(this.wantsPlay)this.arm();
     }
+    appleFirstFrame(){
+      return this.appleColdStart&&this.engine==='native'&&!this.diagFrame&&!this.seekLoading&&!this.resumePending&&
+        !this.video.seeking&&!this.video.paused&&this.position>=0&&this.position<1;
+    }
     sampleProgress(){
       const v=this.video;
       if(!v||this.resumePending||v.seeking||v.readyState<2)return false;
       const advancing=v.currentTime>this.position+.02;this.position=v.currentTime;
       if(!advancing||v.paused)return false;
       this.resumeRoute=null;this.resumeStarved=false;this.lostRoutes=null;
-      this.nativeBurstAt=null;this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
+      this.hasAdvanced=true;this.nativeBurstAt=null;this.lastProgress=Date.now();this.sourceWaitStarted=null;this.seekLoading=false;this.lastUserSeekTarget=null;this.failedSources.clear();
       if(!this.diagFrame||this.diagWaiting){this.diagnostic(this.diagWaiting?'recovered':'frame');this.diagWaiting=false;this.diagFrame=true;}
       this.progress();this.emit('time');return true;
     }
@@ -248,8 +252,19 @@
           // A cold native HLS start can have valid metadata while its first
           // segment is still arriving. Do not discard that work at four seconds.
           // Only the first start gets this bounded grace, never seeks/resumes.
+          // On Apple devices the clock may start a few milliseconds above zero. A late
+          // playing event can also precede actual advancement by over 1.5s.
+          // Only the first playing on this load earns time, never a new cycle.
+          const appleStart=this.appleFirstFrame();
           const firstFrameRemaining=8000-(Date.now()-armedAt);
-          if(!this.options.stallMs&&!this.started&&!this.resumePending&&this.position===0&&
+          if(appleStart&&this.firstPlayingAt!=null&&this.video.readyState>=2){
+            const until=Math.min(armedAt+(this.index===0?8000:10500),this.firstPlayingAt+2500);
+            if(until>Date.now()){
+              this.lifecycle('startup_loading_grace');
+              due=until;timer=setTimeout(check,until-Date.now());this.timer=timer;return;
+            }
+          }
+          if(!this.options.stallMs&&!this.started&&!this.resumePending&&(this.position===0||appleStart)&&
              this.quality==='auto'&&this.index===0&&this.sources.length>1&&this.engine==='native'&&
              this.sources[this.index]?.type==='hls'&&!this.video.seeking&&this.video.readyState>=1&&this.video.readyState<3&&this.video.networkState===2&&firstFrameRemaining>0){
             this.lifecycle('startup_loading_grace');
@@ -461,6 +476,11 @@
       // Keep meaningful saved positions, including resumes near the end.
       if(this.position>0&&this.position<1)this.position=0;
       this.resumePending=this.position>0;
+      const nav=root.navigator||{};
+      this.firstPlayingAt=null;
+      this.appleColdStart=!this.hasAdvanced&&!this.resumePending&&!this.options.stallMs&&
+        this.quality==='auto'&&this.sources.length>1&&this.sources[this.index].type==='hls'&&
+        /iPhone|iPad|iPod|Macintosh/i.test(nav.userAgent||'');
       // Keep the same element: WebKit grants playback permission per element.
       if(this.mediaListeners){for(const [name,listener] of this.mediaListeners)this.video.removeEventListener(name,listener);}
       this.mediaListeners=[];
@@ -499,7 +519,12 @@
       on('playing',()=>{
         this.awaitingSourceStart=false;
         this.started=true;v.controls=true;this.start.hidden=true;this.start.disabled=false;
-        this.wantsPlay=true;this.status('');this.emit('play');this.progress();
+        this.wantsPlay=true;this.status('');this.emit('play');
+        if(this.appleFirstFrame()){
+          if(this.firstPlayingAt==null)this.firstPlayingAt=Date.now();
+          // Keep the original help deadline until the clock actually moves.
+          this.arm();
+        }else this.progress();
       });
       on('timeupdate',()=>this.sampleProgress());
       on('waiting',()=>{if(this.wantsPlay){this.emit('pause');this.status('film.buffering');this.arm();}});
@@ -568,7 +593,14 @@
         hls.loadSource(url);hls.attachMedia(v);
       }else{this.engine='native';v.src=url;v.load();}
       this.status(this.wantsPlay?(this.options.simpleRecovery?'film.buffering':'film.switching'):'');
-      if(this.wantsPlay)this.play();else this.showStart();
+      // During a cold Android decoder switch, play() on the emptied element
+      // races HLS attachment and can queue a second pause/AbortError. The
+      // manifest handler already plays if this generation still owns intent.
+      const waitForManifest=!fresh&&this.engine==='hls'&&this.forceHls&&
+        this.options.nativeStartupRecovery&&!this.started&&!this.resumePending&&
+        /Android/i.test(nav.userAgent||'');
+      if(!this.wantsPlay)this.showStart();
+      else if(!waitForManifest)this.play();
       this.arm();
     }
     setQuality(quality){this.recentStalls=[];this.wantsPlay=this.wantsPlay||this.exhausted;this.quality=quality;this.panel.hidden=true;this.switchSource(true,true);}

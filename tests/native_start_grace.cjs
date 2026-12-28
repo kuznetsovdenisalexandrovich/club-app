@@ -14,3 +14,65 @@ const resume=player({position:454});resume.play();resume.video.networkState=2;re
 const explicit=player({stallMs:3000});explicit.play();explicit.video.networkState=2;explicit.video.readyState=1;advance(3000);assert.equal(explicit.index,1);explicit.destroy();
 const paused=player();paused.play();paused.video.networkState=2;paused.video.readyState=1;advance(4000);paused.action('pause');advance(10000);assert.equal(paused.index,0);assert.equal(timers.size,0);paused.destroy();
 console.log('PASS bounded first-frame grace, no-metadata fallback, resume, explicit deadline and pause');
+
+// iOS HLS can expose a fractional media timestamp before the first timeupdate,
+// and emit playing immediately before the watchdog for the original load.
+c.navigator={userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'};
+function startup(extra={}){
+ const log=[],p=player({onDiagnostic:e=>log.push(e),...extra}),v=p.video;
+ p.play();v.networkState=2;
+ return {p,v,log};
+}
+{
+ const {p,v,log}=startup();
+ v.readyState=2;v.currentTime=.008;v.webkitDecodedFrameCount=8;
+ advance(4000);assert.equal(p.index,0,'retain first fragment despite fractional timestamp');
+ assert(!p.diagFrame);advance(900);v.currentTime=.15;v.fire('timeupdate');
+ assert.equal(log.filter(e=>e.event==='frame').length,1);assert(!log.some(e=>e.event==='error'));p.destroy();
+}
+for(const reserve of [false,true]){
+ const {p,v,log}=startup();
+ if(reserve){advance(4000);assert.equal(p.index,1);v.networkState=2;}
+ advance(reserve?6343:3859);v.readyState=4;
+ v.buffered={length:1,start:()=>0,end:()=>4.876};v.fire('playing');
+ advance(reserve?1657:141);
+ assert.equal(p.index,+reserve);assert.equal(p.quality,'auto');assert(!p.diagFrame);
+ assert(!log.some(e=>e.event==='recovered'));
+ advance(reserve?250:1300);v.currentTime=.25;v.fire('timeupdate');
+ assert(p.diagFrame);assert(log.some(e=>e.event===(reserve?'recovered':'frame')));
+ assert.equal(log.filter(e=>e.reason==='progress_timeout').length,+reserve);
+ v.fire('waiting');advance(reserve?8000:4000);assert.notEqual(p.index,+reserve);
+ p.destroy();
+}
+{
+ const {p,v}=startup();advance(3859);v.readyState=4;v.fire('playing');
+ for(let i=0;i<4;i++){advance(600);v.fire('playing');}
+ advance(99);assert.equal(p.index,0);advance(1);assert.equal(p.index,1,'playing cannot indefinitely postpone failover');
+ advance(3641);assert(!p.retry.hidden,'help still due at ten seconds');p.destroy();
+}
+for(const mode of ['pause','close','hidden','media_error','override','android']){
+ c.navigator.userAgent=mode==='android'?'Android':'iPhone';
+ const {p,v}=startup(mode==='override'?{stallMs:4000}:{});
+ advance(3860);v.readyState=4;v.fire('playing');
+ if(mode==='media_error'){v.error={code:2};v.fire('error');assert.equal(p.index,1);}
+ else if(mode==='android'||mode==='override'){advance(140);assert.equal(p.index,1);}
+ else{
+  advance(140);assert.equal(p.index,0);
+  if(mode==='pause')p.action('pause');
+  if(mode==='close')p.destroy();
+  if(mode==='hidden'){c.document.hidden=true;c.document.fire('visibilitychange');}
+  advance(12000);assert.equal(p.index,0);c.document.hidden=false;
+ }
+ p.destroy();assert.equal(timers.size,0);
+}
+{
+ // macOS replay: playing arrived during the metadata grace period. Re-arming
+ // at that point used to run an expired four-second timer immediately.
+ c.navigator.userAgent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+ const {p,v,log}=startup();
+ v.readyState=1;advance(4000);advance(972);
+ v.readyState=4;v.fire('playing');advance(7);
+ assert.equal(p.index,0);assert(!p.diagFrame);
+ advance(410);v.currentTime=.35;v.fire('timeupdate');
+ assert(p.diagFrame);assert(!log.some(e=>e.event==='error'));p.destroy();
+}

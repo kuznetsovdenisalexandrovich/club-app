@@ -71,3 +71,53 @@ test('network loss refreshes the selected audio once, retaining time and respect
   c.plMediaError();assert.equal(pending.length,2);assert(vm.runInContext('plTrack.failed',c));
  }
 });
+
+test('unsupported audio refreshes access once, without starting sound on a hidden page',async()=>{
+ for(const mode of ['active','hidden','paused','close','preview','pauseDuringRefresh','repeat']){
+  const {c,audio,pending,events}=player();
+  c.plLoadCurrent(true);pending[0]('first');await Promise.resolve();events[0]();
+  audio.currentTime=42;c.document.hidden=mode==='hidden';
+  audio.error={code:4};audio.paused=mode==='paused';
+  c.plMediaError();
+  if(mode==='paused'){assert.equal(pending.length,1);continue;}
+  assert.equal(pending.length,2);
+  if(mode==='close')c.plResetTrack();
+  if(mode==='pauseDuringRefresh')vm.runInContext('plTrack.autoplay=false',c);
+  if(mode==='preview')audio.duration=15;
+  pending[1]('renewed');await Promise.resolve();
+  if(mode==='close'){assert.equal(audio.src,'');continue;}
+  events[1]();assert.equal(audio.currentTime,mode==='preview'?0:42);
+  assert.equal(audio.paused,mode==='hidden'||mode==='pauseDuringRefresh');
+  if(mode==='repeat'){
+   c.plMediaError();assert.equal(pending.length,2);assert(vm.runInContext('plTrack.failed',c));
+  }
+ }
+});
+
+test('browser pause caused by code 4 differs from an explicit pause and stale play rejection',async()=>{
+ for(const mode of ['foreground','background','pause','close','payment']){
+  const {c,audio,pending,events}=player();
+  c.plTakeMediaSession=()=>{};
+  let reject,paid=0;
+  c.openPaywall=()=>paid++;
+  audio.play=()=>{audio.paused=false;return new Promise((resolve,r)=>{reject=r})};
+  vm.runInContext(html.slice(html.indexOf('function plPlay(){'),html.indexOf('var PL_ICON_PLAY')),c);
+  c.plLoadCurrent(true);pending[0]('first');await Promise.resolve();
+  if(mode==='pause')c.plPause();
+  audio.paused=true;audio.error={code:4};
+  reject({name:'NotSupportedError'});await Promise.resolve();
+  c.plMediaError();
+  if(mode==='pause'){assert.equal(pending.length,1);continue;}
+  assert.equal(pending.length,2);
+  if(mode==='close')c.plResetTrack();
+  c.document.hidden=mode==='background'||mode==='payment';
+  if(mode==='payment'){
+   pending[1].reject({status:402});await Promise.resolve();await Promise.resolve();
+   assert.equal(paid,0);assert(vm.runInContext('plTrack.failed',c));continue;
+  }
+  audio.error=null;pending[1]('renewed');await Promise.resolve();
+  if(mode==='close'){assert.equal(audio.src,'');continue;}
+  events[1]();assert.equal(audio.currentTime,1);
+  assert.equal(audio.paused,mode==='background');
+ }
+});
