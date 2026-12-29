@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1029 -->
+<!-- FILE_VERSION: index-v1030 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1029';
+window.CLUB_BUILD_ID = 'app-v1030';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13074,6 +13074,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
         <button type="button" class="mp-decline" data-mp="contact-no">Нет</button></div>
       <span role="status"></span>
     </div>
+    <section id="haze-trend" aria-label="Динамика начислений" hidden></section>
     <div class="home-editbar">
       <div class="home-editbar-title" data-text="home.edit2">Настройка главной
         <span class="home-editbar-sub" data-text="home.edit3">Тяни за точки, лишнее убери глазом</span>
@@ -21771,7 +21772,7 @@ function applyThemeIcon(theme){
 function appSyncChrome(){
   const tg=window.Telegram?.WebApp;if(!tg)return;
   const dark=document.documentElement.dataset.theme==='dark';
-  const color=document.documentElement.dataset.design==='cassette'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#08131c':'#daebf2'):document.documentElement.dataset.design==='mono'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#1c1c1c':'#ede9e2'):document.documentElement.dataset.design==='terra'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222720':'#ece3d5'):document.documentElement.dataset.design==='flow'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#141018':'#ece6f1'):document.documentElement.dataset.design==='layers'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222b21':'#e9dfc9'):(dark?'#222320':'#eee8df');
+  const color=document.documentElement.dataset.design==='haze'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#19191d':'#f3f3f5'):document.documentElement.dataset.design==='cassette'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#08131c':'#daebf2'):document.documentElement.dataset.design==='mono'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#1c1c1c':'#ede9e2'):document.documentElement.dataset.design==='terra'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222720':'#ece3d5'):document.documentElement.dataset.design==='flow'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#141018':'#ece6f1'):document.documentElement.dataset.design==='layers'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222b21':'#e9dfc9'):(dark?'#222320':'#eee8df');
   try{tg.setHeaderColor(color);tg.setBackgroundColor(color);tg.setBottomBarColor?.(color);}catch(e){}
 }
 function syncThemeSettings(){
@@ -26891,15 +26892,68 @@ const AppDesigns=(()=>{
  const box=()=>document.getElementById('member-designs');
  const id=()=>String(telegramId||'');
  let serial=0, owner='', busy=false, timer, info=null;
+ function hazeTrend(data){
+   const el=document.getElementById('haze-trend');
+   if(!el)return;
+   const tr=data?.trend;
+   if(root.dataset.design!=='haze'||!Array.isArray(tr?.days)||tr.days.length!==30||
+      !tr.days.every(n=>Number.isSafeInteger(n)&&n>=0)||!Number.isFinite(Date.parse(tr.end))){
+     el.hidden=true;el.replaceChildren();delete el.dataset.signature;return;
+   }
+   const signature=id()+JSON.stringify(tr);
+   if(el.dataset.signature===signature)return;
+   el.dataset.signature=signature;
+   const sum=xs=>xs.reduce((a,b)=>a+b,0);
+   el.hidden=false;
+   el.innerHTML='<div class="hz-head"><div class="hz-tabs"><button type="button">Неделя</button><button type="button">Месяц</button></div><div><strong></strong><small>Начислено баллов</small></div></div><div class="hz-plot"><svg aria-hidden="true" viewBox="0 0 360 128" preserveAspectRatio="none"><defs><linearGradient id="hz-rain"><stop stop-color="#ff9567"/><stop offset=".38" stop-color="#f35482"/><stop offset=".7" stop-color="#a56bbe"/><stop offset="1" stop-color="#4595ff"/></linearGradient><linearGradient id="hz-fade" gradientUnits="userSpaceOnUse" x2="0" y1="32" y2="128"><stop stop-color="white" stop-opacity=".55"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient><mask id="hz-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="360" height="128"><rect width="360" height="128" fill="url(#hz-fade)"/></mask></defs><path fill="url(#hz-rain)" mask="url(#hz-mask)"/><path stroke="url(#hz-rain)" stroke-width="2.6" fill="none"/><line stroke="currentColor" opacity=".6" y2="91"/><circle r="4.5" fill="currentColor" stroke="var(--bg2)" stroke-width="2"/></svg><span></span><div class="hz-dates"></div></div>';
+   const q=s=>el.querySelector(s),tabs=el.querySelectorAll('.hz-tabs button'),plot=q('.hz-plot');
+   function render(month){
+     const n=month?6:7,days=tr.days.slice(month?-30:-7),total=sum(days);
+     q('strong').textContent=total.toLocaleString('ru');
+     tabs.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===month)));
+     const pts=Array.from({length:n},(_,i)=>{
+       const end=(i+1)*(month?5:1),v=sum(days.slice(0,end));
+       const d=new Date(Date.parse(tr.end)-(days.length-end)*86400000);
+       const label=d.toLocaleDateString('ru',{timeZone:'UTC',day:'2-digit',month:'2-digit'});
+       return {v,label,x:360*(i+.5)/n,y:83-47*v/(total||1)};
+     });
+     let line='M0 83';
+     pts.forEach(({x,y},i)=>{const a=i?x-180/n:x/2;line+=' C'+[a,i?pts[i-1].y:83,a,y,x,y]});
+     line+=' H360';
+     q('path').setAttribute('d',line+' V128 H0Z');
+     q('path+path').setAttribute('d',line);
+     const dates=q('.hz-dates');dates.replaceChildren();
+     function select(i){
+       const {x,y,v}=pts[i];
+       q('line').setAttribute('x1',x);q('line').setAttribute('x2',x);q('line').setAttribute('y1',y);
+       q('circle').setAttribute('cx',x);q('circle').setAttribute('cy',y);
+       const tip=q('.hz-plot span');tip.textContent=v.toLocaleString('ru');
+       tip.style.left='clamp(48px,'+x/3.6+'%,calc(100% - 48px))';tip.style.top=y/1.28+'%';
+       [...dates.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===i)));
+     }
+     pts.forEach(({label,v},i)=>{
+       const b=document.createElement('button');b.type='button';b.textContent=label;
+       b.setAttribute('aria-label',label+', с начала периода начислено баллов: '+v);
+       b.onclick=()=>select(i);dates.append(b);
+     });
+     plot.onpointermove=plot.onpointerdown=e=>{
+       const r=plot.getBoundingClientRect();
+       if(r.width)select(Math.min(n-1,Math.max(0,Math.floor((e.clientX-r.left)*n/r.width))));
+     };
+     select(n-1);
+   }
+   tabs.forEach((b,i)=>b.onclick=()=>render(i));render(0);
+ }
  function designApply(data){
    clearTimeout(timer);
    const expires=data?.until?Date.parse(data.until+'Z'):0;
    const permanent=data?.items?.some(i=>i.key===data.active&&(i.paid||i.gift||i.earned));
-   if(['layers','flow','terra','mono','cassette'].includes(data?.active)&&data.owner===id()&&isMember){
+   if(['layers','flow','terra','mono','cassette','haze'].includes(data?.active)&&data.owner===id()&&isMember){
      root.dataset.design=data.active;
      if(expires&&!permanent)timer=setTimeout(()=>{if(data.owner===id()){if(expires<=Date.now())delete root.dataset.design;designSend('sync')}},Math.min(2147480000,Math.max(2000,expires-Date.now()+500)));
    }else delete root.dataset.design;
    appSyncChrome();
+   hazeTrend(data);
  }
  function designProfile(u,rev){
    if(owner!==id()||!isMember){if(owner!==id()||info?.owner){guestSeq++;closePreview()}owner=id();serial++;info=null;busy=false;box().hidden=true}
@@ -26907,7 +26961,7 @@ const AppDesigns=(()=>{
    designApply(isMember?u.appearance:null);
    if(isMember&&u.appearance?.pending)designSend('sync');
  }
- const names={default:'Стандартная',layers:'Слои',flow:'Поток',terra:'Терра',mono:'Моно',cassette:'Кассета'};
+ const names={default:'Стандартная',layers:'Слои',flow:'Поток',terra:'Терра',mono:'Моно',cassette:'Кассета',haze:'Дымка'};
  const screens=['Главная','Что посмотреть','Профиль','Баллы'];
  let preview=null, failure='', guestSeq=0;
  const make=(tag,cls,label)=>{
@@ -27010,7 +27064,7 @@ const AppDesigns=(()=>{
      caption.textContent=screens[p.i]+' · '+(p.i+1)+' / 4';
      pic.alt=names[key]+' — '+screens[p.i];
      pic.hidden=false;missing.hidden=true;
-     pic.src=(key==='cassette'?'designs/v1002/':key==='mono'?'designs/v1001/':'designs/v999/')+key+'-'+p.mode+'-'+p.i+'.jpg';
+     pic.src=(key==='haze'?'designs/v1030/':key==='cassette'?'designs/v1002/':key==='mono'?'designs/v1001/':'designs/v999/')+key+'-'+p.mode+'-'+p.i+'.jpg';
      for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.mode===p.mode));
    }
    pic.onerror=()=>{pic.hidden=true;missing.hidden=false};
@@ -37733,6 +37787,19 @@ function planRowContent(s,i){
     +(done ? planCheck : '<span aria-hidden="true">→</span>');
 }
 
+function hazePlanTrail(stops,next){
+  if(!stops.length)return '';
+  const count=Math.min(6,stops.length);
+  const first=Math.max(0,Math.min(stops.length-count,stops.indexOf(next)-1));
+  const dots=stops.slice(first,first+count).map((s,i)=>{
+    const x=(i+.5)/count;
+    const visited=planVisited.has(s.lec.slug);
+    return '<button type="button" class="hz-step" data-stop="'+(first+i)+'" style="left:'+100*x+'%;top:'+(70-45*x)+'%"'+
+      (s===next?' aria-current="step"':'')+' aria-label="'+escapeHtml('Шаг '+(first+i+1)+'. '+s.lec.title+(visited?', открыто':''))+'">'+
+      (visited?'<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8l4 4 8-8" stroke="currentColor" fill="none" stroke-width="1.8"/></svg>':first+i+1)+'</button>';
+  }).join('');
+  return '<div class="hz-trail">'+dots+'</div>';
+}
 function planRailHtml(answers){
   planLoadMarks();
   const stops=planStopList(answers);
@@ -37742,7 +37809,7 @@ function planRailHtml(answers){
   const label=next?'Следующее занятие':'Открыть план';
   const ring=n?'<span class="plan-count" style="--done:'+100*done/n+'%" aria-label="Открыто '+done+' из '+n+'"><span>'+done+'/'+n+'</span></span>':'';
   return '<button type="button" class="plan-compact" onclick="openPlanFull()">'+ring+
-    '<span class="plan-summary"><strong>'+escapeHtml(title)+'</strong><small>'+label+'</small></span><span aria-hidden="true">→</span></button>';
+    '<span class="plan-summary"><strong>'+escapeHtml(title)+'</strong><small>'+label+'</small></span><span aria-hidden="true">→</span></button>'+hazePlanTrail(stops,next);
 }
 
 // Обновляем обе карты на месте. Не перезапускаем анимацию и не сбрасываем прокрутку.
@@ -37953,6 +38020,15 @@ function renderPersonalPlanBody(){
     return;
   }
   el.innerHTML = planRailHtml(planAnswersSafe());
+  const routeOwner=telegramId;
+  el.querySelectorAll('.hz-step').forEach(button=>{
+    button.addEventListener('click',()=>{
+      if(routeOwner!==telegramId||planRouteOwner!==telegramId)return;
+      const i=Number(button.dataset.stop),slug=planStopList(planAnswersSafe())[i]?.lec.slug;
+      openPlanFull();
+      if(slug&&document.getElementById('view-plan')?.classList.contains('active')&&planStops[i]?.lec.slug===slug)openPlanStop(i);
+    });
+  });
 }
 
 
@@ -63072,6 +63148,76 @@ html[data-design=cassette]:not([data-gg]):not(:has(:where(#view-games).active)) 
 }
 }
 [data-skin=cassette] .ds-swatch{background:radial-gradient(circle at 50% 40%,#0a1422 0 12%,#a828df 14% 21%,#65fa23 24% 43%,transparent 46%),linear-gradient(#0b243a 73%,#ffe212 73%);box-shadow:inset 1px 1px 3px #beefff,inset -1px -1px 2px #386171}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup{--design-link:var(--warm);--design-edge:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .level-bar-track{background:var(--card2);box-shadow:inset 0 1px 3px #27190836}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #onb-notes .onote{background:var(--card-bg);border-color:var(--border)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #onb-notes .onote-ico{background:var(--lav-dim);color:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .ds-preview .ds-link,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #donate-section :is(.points-presets button,#donate-refresh){color:var(--warm);text-decoration-color:currentColor}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .theme-option input:checked+.theme-option-face{box-shadow:var(--sh-sm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) :is(#rewards-popup,#levels-popup,#giftpoints-popup,#reward-confirm-modal,#pi-rewards-list){--reward-ink:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) :is(#view-library,#view-stream){--lecture-accent:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #ai-popup{--ai-accent:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) :is(#later-popup,#tz-sheet .tz-sheet){--tmr-ink:var(--warm);background-color:var(--card-bg)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) :is(.ci-sheet,#registration-next){--ci-ink:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) :is(#later-popup .tmr-go,#tz-sheet .tz-sheet .ok){background:var(--warm);color:var(--bg2)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #later-popup .tmr-opt.sel{box-shadow:var(--sh-sm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #share-where-overlay{--share-ink:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body:before,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body:after,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .blob{opacity:0}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body #app-settings-popup,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body #app-settings-popup :is(.appearance-card,.sm-block),html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.card,.lec-card,.tile,.stream-tile,.mp-profile-menu,.library-topics),html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body #tabbar,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body :is(.sched-popup,.center-modal,.mp-sheet,.fp-sheet){background:var(--card-bg);color:var(--text);border-color:var(--border);box-shadow:var(--sh-sm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.section-label,.tile-label,.lec-title,.stream-tile-title),html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-settings-popup .sm-block>.lec-link-btn{color:var(--text)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.portal-section-link,.payment-help-link),html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active{color:var(--warm);text-decoration-color:currentColor;text-shadow:none}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item:not(.active){color:var(--text-dim)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card{background:transparent;color:inherit}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-card,#refresh-btn,#theme-switch),html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #bonus-bar,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .mp-own .mp-head button,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .theme-option-face{background:var(--card-bg);border-color:var(--border);box-shadow:var(--sh-sm);color:var(--text)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-card-frac,.brand-sub){color:var(--text-dim)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) :is(.mp-own,.mp-sheet,.mp-profile-menu){--mp-panel:var(--bg2);--mp-control:var(--card-bg);--mp-border:var(--line);--mp-ink:var(--text);--mp-muted:var(--text-dim);--mp-accent:var(--warm)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-icon{filter:none}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-underline{box-shadow:none;background:currentColor}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .cal-day:not(.today):not(.active){color:var(--text-dim)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .scroll-fade{background:linear-gradient(to bottom,transparent,var(--bg) 78%)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)){--bg:#f3f3f5;--bg-b:#e8e8ec;--bg-c:#fff;--bg2:#fff;--card2:#ececf0;--input-bg:var(--card2);--stat-bg:var(--card2);--text:#17171b;--text-dim:#63636d;--text-faint:var(--text-dim);--warm:var(--text);--warm-deep:var(--text);--lav:var(--text);--lav-deep:var(--text);--lav-dim:#10101c0b;--line:#1d193018;--border:#ffffff94;--glass:255 255 255;--shade:#1b192315;--sh-sm:inset 0 1px 2px var(--border),0 6px 18px var(--shade);--sh-r:var(--sh-sm);--shadow:var(--sh-sm);--card:rgb(var(--glass) / .77);--card-bg:var(--card);--club-link-ink:var(--warm);--rain:linear-gradient(100deg,#ff9567,#f35482 38%,#a56bbe 70%,#4595ff);--disp:-apple-system,BlinkMacSystemFont,Manrope,sans-serif}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active))[data-theme=dark]{--bg:#19191d;--bg-b:#121216;--bg-c:#27272c;--bg2:#28282e;--card2:#33333c;--text:#f9f9fb;--text-dim:#b9b9c3;--line:#ffffff1a;--border:#ffffff0e;--glass:43 43 50;--shade:#0003;--lav-dim:#ffffff12}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body{color:var(--text);background:linear-gradient(165deg,var(--bg-c),var(--bg) 70%,var(--bg-b)) fixed}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(#reward-level-badge,.theme-switch-thumb,.mark),html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card:after{background:var(--text);color:var(--bg2);box-shadow:var(--sh-sm);border-radius:50%;border:0;animation:none}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .brand-name{letter-spacing:-.04em;font:700 19px/1.1 var(--disp);color:var(--text);-webkit-text-fill-color:currentColor}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-bar-fill,#continue-progress-bar){background:var(--rain);box-shadow:none}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .section-label,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .continue-label{font:600 16px/1.3 var(--disp);letter-spacing:-.025em;text-transform:none;color:var(--text)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card .continue-title{font:600 17px/1.3 var(--disp);letter-spacing:-.025em;color:var(--text)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #continue-card .continue-label{font-size:13px;color:var(--text-dim)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell :is(.level-card,.card,.tile,.stream-tile,.lec-card){border-radius:23px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) body #tabbar{background:rgb(var(--glass) / .89);border-radius:28px;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-underline{background:var(--rain)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #ai-helper-btn{background:var(--card-bg);box-shadow:var(--sh-sm);color:var(--text);border:1px solid var(--border);border-radius:18px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #ai-helper-btn:before{content:'';display:inline-block;width:17px;height:17px;background:var(--rain);clip-path:polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);vertical-align:middle;margin-right:7px;flex-shrink:0}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #personal-plan-card,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #haze-trend{background:linear-gradient(155deg,var(--bg),var(--bg2) 60%);border-radius:27px;box-shadow:inset 0 2px 6px var(--shade),0 1px 1px var(--border);overflow:hidden}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .plan-count:before{background:conic-gradient(#f35482 var(--done),var(--card2) 0)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #personal-plan-body .plan-compact{background:none;color:var(--text);padding:19px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend{margin-bottom:20px;padding:17px 0 0}
+#haze-trend[hidden],html:not([data-design=haze]) #haze-trend{display:none}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend :is(.hz-head,.hz-tabs,.hz-dates){display:flex;align-items:center;justify-content:space-between}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend .hz-head{padding:0 5%;gap:5px;text-align:right;flex-wrap:wrap}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend strong{display:block;font:600 25px/1.1 var(--disp);letter-spacing:-.04em}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend small{color:var(--text-dim);font-size:12px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend .hz-tabs{background:var(--card2);padding:3px;box-shadow:inset 0 1px 4px var(--shade);border-radius:13px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend button{font:500 13px/1.25 var(--disp);border:0;background:none;color:var(--text-dim);cursor:pointer;padding:9px clamp(6px,2.4vw,14px);border-radius:10px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend button[aria-pressed=true]{color:var(--text);background:var(--card-bg);font-weight:700;box-shadow:0 2px 6px var(--shade)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend .hz-plot{position:relative;height:137px;touch-action:pan-y}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend svg{width:100%;height:100%;display:block}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend .hz-plot span{position:absolute;background:var(--text);color:var(--bg2);padding:5px 9px;border-radius:20px;transform:translate(-50%,calc(-100% - 8px));font-size:12px;box-shadow:var(--sh-sm);pointer-events:none}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend .hz-dates{position:absolute;inset:auto 0 5px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend .hz-dates button{flex:1;padding:9px 0;font-size:12px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+[data-skin=haze] .ds-swatch{background:linear-gradient(#fff 8%,#ffffff66 54%,transparent 55%,#fff8),linear-gradient(100deg,#ff9567,#f35482 38%,#a56bbe 70%,#4595ff);box-shadow:inset 0 0 2px #15151f45}
+.hz-trail{display:none}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #personal-plan-body .hz-trail{display:block;position:relative;height:90px;isolation:isolate;overflow:hidden}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .hz-trail:before,html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .hz-trail:after{content:'';position:absolute;inset:0;background:var(--rain);z-index:-1;clip-path:polygon(0 70%,100% 25%,100% 28%,0 73%)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .hz-trail:after{opacity:.42;clip-path:polygon(0 70%,100% 25%,100% 100%,0 100%);mask-image:linear-gradient(black 24%,transparent);-webkit-mask-image:linear-gradient(black 24%,transparent)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .hz-step{position:absolute;transform:translate(-50%,-50%);border-radius:50%;border:0;display:grid;place-items:center;background:var(--bg2);color:var(--text);font:600 14px var(--disp);width:36px;height:36px;padding:0;box-shadow:var(--sh-sm);cursor:pointer}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) .hz-step[aria-current]{background:var(--text);color:var(--bg2);outline:4px solid var(--border)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #personal-plan-body:has(.hz-trail) .plan-compact{padding-bottom:6px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell>header+#app-level-slot:has(.level-card:not([style*="display: none"])){margin-top:22px}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) :is(#ai-popup,#support-popup,#hd-overlay,#news-card .news-feedback){--club-orange:var(--text);--club-orange-ink:var(--text);--warm:var(--text);--club-link-ink:var(--text)}
+html[data-design=haze]:not([data-gg]):not(:has(:where(#view-games).active)) #haze-trend .hz-plot span{max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </body>
 

@@ -33,10 +33,10 @@ test('Both live sales streams share a category',()=>{
 });
 test('Plan suggests first remaining lesson and counts only visited lessons',()=>{
   const run=setup();
-  run(part('function planRailHtml(', '// Обновляем обе карты'));
+  run(part('function hazePlanTrail(', '// Обновляем обе карты'));
   run(`const planLoadMarks=()=>{},planVisited=new Set(['a']),planSkipped=new Set(['b']),escapeHtml=x=>x;
   const planStopList=()=>['a','b','c'].map(slug=>({lec:{slug,title:'Lesson '+slug}}))`);
-  assert.match(run('planRailHtml()'),/1\/3.*Lesson c/);
+  assert.equal(run('planRailHtml().match(/data-stop=/g).length'),3);assert.match(run('planRailHtml()'),/1\/3.*Lesson c/);
   assert.match(run("planVisited.add('c');planRailHtml()"),/Пропущенные занятия/);
   assert.match(run("planVisited.add('b');planRailHtml()"),/План пройден/);
 });
