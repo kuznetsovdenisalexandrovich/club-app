@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1033 -->
+<!-- FILE_VERSION: index-v1034 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1033';
+window.CLUB_BUILD_ID = 'app-v1034';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -27243,7 +27243,24 @@ const AppDesigns=(()=>{
      });
    }catch{/* The level list already has its thresholds and other rewards. */}
  }
- return {levelLabels,open:designOpen,profile:designProfile,revision:()=>serial,back:designBack,refreshed,credited:n=>!!preview?.form&&n>preview.beforeBalance};
+ async function showGift(gift){
+   const who=id();
+   for(let i=0;busy&&i<100;i++)await new Promise(r=>setTimeout(r,100));
+   if(!isMember||id()!==who)return;
+   if(!busy)await designSend('sync');
+   if(!isMember||id()!==who)return;
+   const row=[...box().querySelectorAll('.ds-row')].find(el=>el.dataset.skin===gift.key);
+   const message=gift.status==='granted'?'Подарок получен':'Уже доступно';
+   if(!busy&&!failure&&row&&findItem(gift.key)?.available&&!preview){
+     openPreview(gift.key,row);
+     preview.dialog.querySelector('#ds-name').textContent=message;
+     if(info.active===gift.key){
+       preview.cta.textContent='«'+gift.title+'» уже выбрана';
+       preview.cta.onclick=closePreview;
+     }
+   }else showToast(message+' · «'+gift.title+'». Открой настройки оформления.');
+ }
+ return {showGift,levelLabels,open:designOpen,profile:designProfile,revision:()=>serial,back:designBack,refreshed,credited:n=>!!preview?.form&&n>preview.beforeBalance};
 })();
 
 function openAppSettingsPopup(resume=false){
@@ -48515,6 +48532,23 @@ async function init(){
     try {
       // Personal access must not depend on marketing presence or attribution.
       const accessStart = appStartParamRaw();
+      if(/^style_[a-f0-9]{32}$/.test(accessStart)){
+        if(document.readyState==='loading')await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));
+        await profileReady;
+        if(!isMember){openPaywall();return}
+        const who=telegramId;
+        try{
+          const gift=await apiRequest(API_URL+'/app-designs/claim',{method:'POST',
+            headers:{...sessionHeaders(),'Content-Type':'application/json'},body:JSON.stringify({code:accessStart.slice(6)})});
+          if(!isMember||who!==telegramId)return;
+          if(gift.status==='granted'||gift.status==='owned'){
+            await AppDesigns.showGift(gift);
+          }else{
+            showToast(({full:'Все подарки уже разобрали',expired:'Срок подарочной ссылки истёк',closed:'Раздача завершена',redeemed:'Ты уже использовал эту ссылку'})[gift.status]||'Подарочная ссылка недействительна');
+          }
+        }catch(e){showToast(e.status===403?'Нужна активная подписка клуба':'Не удалось проверить подарок. Открой ссылку ещё раз.')}
+        return;
+      }
       const replyLink=/^reply(plan)?_([1-9]\d{0,9})$/.exec(accessStart);
       if(replyLink){
         if(document.readyState==='loading')await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));
