@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1038 -->
+<!-- FILE_VERSION: index-v1039 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1038';
+window.CLUB_BUILD_ID = 'app-v1039';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -4926,8 +4926,16 @@ html[data-tg-native-back] #view-reviews .review-heading .icon-btn{display:none!i
 @media(max-height:700px){
   #app-shell:has(> #view-access.active #access-buttons>.access-error)>header{display:none!important}
   #view-access.active:has(#access-buttons>.access-error){padding-top:calc(var(--safe-top,0px) + 12px)}
+  #view-access.active:has(#access-buttons.from-film) .access-intro{margin-bottom:14px}
+  #view-access.active:has(#access-buttons.from-film) .access-intro br:nth-of-type(even){display:none}
 }
-#view-access .access-error{font-size:14px;line-height:1.5;color:var(--text)}
+/* Use the compact header spacing so the film return action clears the fixed bar. */
+@media(max-height:900px){
+  #app-shell:has(> #view-access.active #access-buttons.from-film)>header{display:none!important}
+  #view-access.active:has(#access-buttons.from-film){padding-top:calc(var(--safe-top,0px) + 12px)}
+}
+#view-access .access-error,#view-access .film-profile-wait{font-size:14px;line-height:1.5;color:var(--text)}
+#view-access .card:has(#access-buttons>.film-profile-wait)>:is(div:first-child,.access-intro){display:none}
 :is(#view-access,#view-payment-help) .film-chip{position:static;width:fit-content;max-width:100%;margin:16px auto;padding:12px 16px;box-shadow:none;overflow-wrap:anywhere}
 :is(#view-access,#view-payment-help) .film-chip::before{display:none}
 #app-shell:has(> #view-payment-help.active)>header,
@@ -7911,6 +7919,12 @@ dialog.native-film-expanded{position:fixed;inset:0;box-sizing:border-box;width:1
 }
 #funnel-screen.pip-mode .native-film-help{display:none}
 @media(max-height:760px){#funnel-screen:not(.pip-mode) .funnel-film,#funnel-screen:not(.pip-mode) .funnel-film-slot{height:min(52vh,calc(100dvh - 264px));min-height:150px}}
+/* Keep the first action and its focus ring inside the short Telegram dialog. */
+@media(max-height:760px){
+  #funnel-screen:not(.pip-mode) #funnel-film-slot:has(>.native-film):not(:fullscreen):not(:has(.club-video-expanded,:fullscreen)){
+    max-height:calc(100dvh - var(--film-top) - var(--film-bottom) - 196px);
+  }
+}
 
 #funnel-screen.pip-mode .native-film-retry{display:none}
 
@@ -45822,9 +45836,15 @@ async function openAccessPage(direct){
   preparePurchasePage();
   switchView('access');
   const epoch=++accessPageEpoch;
-  const current=()=>epoch===accessPageEpoch&&document.getElementById('view-access').classList.contains('active');
-  track('access_open');
+  const owner=String(telegramId);
+  const current=()=>epoch===accessPageEpoch&&owner===String(telegramId)&&document.getElementById('view-access').classList.contains('active');
+  // The film may already be playing while its signed profile read is still in flight.
+  const filmEntry=window.publicFilmEntry?.();
+  const pendingProfile=filmEntry&&telegramId&&financeProfile?.id!==owner
+    ? loadProfile.pending?.get(owner) : null;
+  track('access_open',pendingProfile?'film_profile_pending':'');
   const el = document.getElementById('access-buttons');
+  el.classList.toggle('from-film',!!filmEntry);
   el.innerHTML = '<div class="loading">Готовим ссылки...</div>';
 
   /* Ссылку на оплату Salebot делает под КОНКРЕТНОГО человека, поэтому
@@ -45834,8 +45854,22 @@ async function openAccessPage(direct){
      В MAX round-trip ещё НЕ НАСТРОЕН — там кнопка бота пока верна */
   const hasVkIdent = typeof isInsideVk === 'function' && isInsideVk()
                      && !!(typeof vkUserId === 'function' && vkUserId());
-  if (window.publicFilmEntry?.() && (telegramId || hasVkIdent || savedSessionToken()) &&
-      (!financeProfile || financeProfile.id!==String(telegramId))) {
+  if(pendingProfile){
+    el.innerHTML='<div class="film-profile-wait" role="status">Проверяем подписку…</div>';
+    // Keep help available during a slow read. Do not retry checkout or start another read.
+    const helpTimer=setTimeout(()=>{
+      if(current())el.insertAdjacentHTML('beforeend',paymentContactLink());
+    },4000);
+    try{await pendingProfile;}catch(ignore){}finally{clearTimeout(helpTimer);}
+    if(!current())return;
+    if(financeProfile?.id===owner && (isPaused||isMember)){
+      switchView('portal');
+      if(isPaused)openPauseSheet();
+      return;
+    }
+  }
+  if (filmEntry && (telegramId || hasVkIdent || savedSessionToken()) &&
+      (!financeProfile || financeProfile.id!==owner)) {
     // Don't sell a second subscription on an unconfirmed profile. No automatic checkout.
     el.innerHTML = filmAccessUnavailable();
     return;
