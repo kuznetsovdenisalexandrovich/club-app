@@ -1,15 +1,14 @@
 'use strict';
-// Preserve both settings, including preferences from the first edition.
+// Each file is mixed for the phone's media channel. Reuse the same element
+// across user actions and automatic scene changes, including in mobile Safari.
 let musicOff=read('musicOff')==null?silent:read('musicOff')==='true';
-let buffer,loading,track,trackGain,trackOffset=0,trackStart=0,effects;
-const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||
- (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-let player,mediaFailed=false,requestId=0;
+let player,heldBattle,track,effects,battleTime=0,musicTime=0,soundSleeping=false;
+let cue='',requestId=0,pendingAudio,blockedAudio=false,brokenAudio=false,startTime=0;
 function soundUI(){
- for(const [id,off,noun] of [['#music',musicOff,'музыку'],['#mute',silent,'эффекты']]){
+ for(const [id,off,noun] of [['#music',musicOff||blockedAudio||brokenAudio,'музыку'],['#mute',silent,'эффекты']]){
   const el=$(id);
   el.classList.toggle('off',off);
-  el.title=(off?'Включить ':'Выключить ')+noun;
+  el.title=id==='#music'&&brokenAudio?'Повторить загрузку музыки':(off?'Включить ':'Выключить ')+noun;
   el.setAttribute('aria-label',el.title);
  }
 }
@@ -34,82 +33,147 @@ function wake(){
   if(ac.state!=='running')ac.resume().catch(()=>{});
  }catch{} // The media player works independently of Web Audio.
 }
-function nativeTrack(){
- // iOS controls element volume at the device level. This mix is attenuated
- // in the file so that the music leaves room for effects.
- if(!player){
-  player=new Audio();
-  player.loop=true;player.preload='none';
-  player.src='arcade-ios.mp3';
+function musicFor(s){
+ switch(s){
+  case 'menu':return 'menu';
+  case 'pause':case 'bonus':return 'pause';
+  case 'win':case 'passed':return 'victory';
+  case 'lose':return 'defeat';
+  case 'ended':return 'result';
+  case 'run':return zone().track
  }
- const id=++requestId;
- track=player;
- if(!trackOffset&&player.currentTime)player.currentTime=0;
- const failed=()=>{
-  if(id!==requestId||track!==player)return;
-  player.pause();track=null;mediaFailed=true;
-  syncTrack();
- };
- try{player.play()?.catch(failed)}catch{failed()}
 }
-function musicError(){
- musicOff=true;soundUI();
- $('#music').title='Музыка не загрузилась. Нажми, чтобы повторить';
- $('#music').setAttribute('aria-label',$('#music').title);
- session(state==='run');
+const sting=name=>name==='victory'||name==='defeat';
+const isBattle=name=>worlds.some(w=>w.track===name);
+function stopTrack(){
+ ++requestId;
+ pendingAudio?.abort();pendingAudio=null;
+ if(!track)return;
+ if(track===player){
+  player.onended=player.onerror=player.onloadedmetadata=null;
+  musicTime=player.currentTime||musicTime;
+  player.pause()
+ }else{
+  musicTime=(musicTime+Math.max(0,ac.currentTime-startTime))%track.buffer.duration;
+  track.onended=null;track.stop();track.disconnect()
+ }
+ track=null;
 }
-function syncTrack(){
- const active=state==='run'&&!document.hidden;
- session(active);
- if(musicOff||!active){
-  if(track&&track===player){
-   ++requestId;player.pause();trackOffset=player.currentTime;
-  }else if(track&&ac){
-   const now=ac.currentTime;
-   trackOffset=(trackOffset+Math.max(0,now-trackStart))%buffer.duration;
-   trackGain.gain.cancelScheduledValues(now);
-   trackGain.gain.setTargetAtTime(0,now,.009);
-   track.stop(now+.05);
+function releasePlayer(audio){
+ if(!audio)return;
+ audio.pause();audio.removeAttribute('src');audio.load()
+}
+function stopArcade(){
+ soundSleeping=true;stopTrack();session(false);
+ releasePlayer(player);releasePlayer(heldBattle);heldBattle=player=null;
+ if(ac?.state==='running')ac.suspend().catch(()=>{})
+}
+function afterSting(id){
+ if(id!==requestId||!sting(cue))return;
+ stopTrack();cue='result';musicTime=0;syncTrack()
+}
+function musicFailure(id){
+ if(id!==requestId)return;
+ if(sting(cue)){afterSting(id);return}
+ stopTrack();brokenAudio=true;soundUI()
+}
+// Fallback for an unavailable media decoder or automatic scene changes
+// blocked by a webview after the user has unlocked Web Audio.
+async function decodedTrack(url,id){
+ const abort=pendingAudio=new AbortController();
+ try{
+  const res=await fetch(url,{signal:abort.signal});
+  if(!res.ok)throw Error();
+  const data=await res.arrayBuffer();
+  if(id!==requestId)return;
+  const decoded=await ac.decodeAudioData(data);
+  if(id!==requestId)return;
+  pendingAudio=null;
+  if(ac.state!=='running'){
+   blockedAudio=true;soundUI();return
   }
-  track=null;return;
+  track=ac.createBufferSource();track.buffer=decoded;
+  track.loop=!sting(cue);track.connect(ac.destination);
+  if(!track.loop)track.onended=()=>afterSting(id);
+  startTime=ac.currentTime;track.start(startTime,musicTime%decoded.duration)
+ }catch{musicFailure(id)}
+}
+function startTrack(){
+ const id=++requestId,url='music/'+cue+'.mp3';
+ const failed=err=>{
+  if(id!==requestId)return;
+  stopTrack();
+  // Safari may finish resuming the context after rejecting media.play().
+  if(ac&&ac.state!=='closed'){decodedTrack(url,requestId);return}
+  if(err?.name==='NotAllowedError'){blockedAudio=true;soundUI();return}
+  musicFailure(requestId)
+ };
+ try{
+  if(!player){player=new Audio();player.preload='none'}
+  track=player;
+  player.loop=!sting(cue);
+  player.onended=()=>{if(player.ended)afterSting(id)};
+  player.onerror=()=>{if(player.error)failed(player.error)};
+  const changed=player.getAttribute('src')!==url||!!player.error;
+  if(changed)player.src=url;
+  const seek=()=>{
+   if(requestId!==id||!Number.isFinite(player.duration)||!player.duration)return;
+   try{player.currentTime=musicTime%player.duration}catch{}
+  };
+  // The previous source can still report HAVE_ENOUGH_DATA until the next task.
+  if(changed||!player.readyState)player.onloadedmetadata=seek;
+  else if(Math.abs(player.currentTime-musicTime)>.04)seek();
+  player.play()?.catch(failed)
+ }catch(err){failed(err)}
+}
+let lastScene;
+function syncTrack(){
+ // A completed sting stays on the results loop until the scene really changes.
+ const scene=musicFor(state);
+ if(lastScene!==scene){
+  lastScene=scene;stopTrack();
+  if(isBattle(cue)){
+   battleTime=musicTime;
+   // Some mobile streams do not support seeking. Keep the actual paused
+   // element only while the short intermission is on screen.
+   if(scene==='pause'&&player&&!player.error&&player.currentTime>0){
+    heldBattle=player;player=null
+   }
+  }else if(heldBattle){
+   if(isBattle(scene)){releasePlayer(player);player=heldBattle}
+   else releasePlayer(heldBattle);
+   heldBattle=null
+  }
+  if(scene==='victory'||scene==='defeat'||scene==='result')battleTime=0;
+  musicTime=isBattle(scene)?battleTime:0;
+  cue=scene;blockedAudio=brokenAudio=false;soundUI()
  }
- if(loading||track)return;
- if((ios||!ac)&&!mediaFailed){nativeTrack();return}
- if(!ac){musicError();return}
- if(!buffer){
-  loading=true;
-  fetch('invasion.mp3').then(r=>{
-   if(!r.ok)throw Error('audio unavailable');
-   return r.arrayBuffer();
-  }).then(data=>ac.decodeAudioData(data)).then(decoded=>{
-   buffer=decoded;loading=false;syncTrack()
-  }).catch(()=>{loading=false;musicError()});
-  return
- }
- const now=ac.currentTime;
- track=ac.createBufferSource();track.buffer=buffer;track.loop=true;
- trackGain=ac.createGain();trackGain.gain.value=0;
- trackGain.gain.linearRampToValueAtTime(.32,now+.07);
- track.connect(trackGain);trackGain.connect(ac.destination);
- trackStart=now;track.start(now,trackOffset%buffer.duration);
+ const active=!document.hidden&&!soundSleeping;
+ session(active);
+ if(!cue||musicOff||!active){stopTrack();return}
+ if(!track&&!pendingAudio&&!blockedAudio&&!brokenAudio)startTrack()
 }
 function recoverAudio(){
- if(state!=='run'||document.hidden||(silent&&musicOff))return;
+ if(document.hidden||soundSleeping||(silent&&musicOff))return;
  if(!ac||ac.state!=='running')wake();
- if(player&&track===player&&player.paused&&!musicOff)nativeTrack();
+ if(!musicOff){
+  if(player&&track===player&&player.paused)stopTrack();
+  blockedAudio=false;soundUI();syncTrack()
+ }
 }
 field.addEventListener('pointerdown',recoverAudio);
 field.addEventListener('touchend',recoverAudio,{passive:true});
 $('#music').onclick=()=>{
- musicOff=!musicOff;save('musicOff',musicOff);soundUI();
- if(!musicOff){mediaFailed=false;if(state==='run')wake()}
- syncTrack();
+ musicOff=!(musicOff||blockedAudio||brokenAudio);
+ blockedAudio=brokenAudio=false;save('musicOff',musicOff);soundUI();
+ if(!musicOff)wake();
+ syncTrack()
 };
 $('#mute').onclick=()=>{
  silent=!silent;save('silent',silent);save('musicOff',musicOff);
- soundUI();if(state==='run'&&!silent)wake();
+ soundUI();if(!silent)wake();
  if(effects)effects.gain.value=silent?0:1;
- session(state==='run');if(state==='run')fx(520,880);
+ syncTrack();if(state==='run')fx(520,880)
 };
 soundUI();
 function fx(f,to,len=.09,vol=.035,type='square',delay=0){

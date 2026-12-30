@@ -32,7 +32,7 @@ function kqRestoreLesson(quiz){
 function kqStreamBack(){
  return '<button type="button" class="kq-breadcrumb kq-local-back" onclick="kqReturnToStream()">← К занятиям</button>';
 }
-function kqLeave(){if(kqLectureDialog?.open)kqLectureDialog.close();kqViewEpoch++;kqBusy=false;document.documentElement.removeAttribute('data-kq-playing');}
+function kqLeave(){window.ClubArcades?.leave();if(kqLectureDialog?.open)kqLectureDialog.close();kqViewEpoch++;kqBusy=false;document.documentElement.removeAttribute('data-kq-playing');}
 function kqCurrent(epoch){return epoch===kqViewEpoch&&!kqPanel().hidden&&document.getElementById('view-games')?.classList.contains('active');}
 const KQ_LOCK='<svg width="18" height="20" viewBox="0 0 20 22" fill="none" aria-hidden="true"><rect x="3" y="9" width="14" height="11" rx="3" stroke="currentColor"/><path d="M6 9V6a4 4 0 0 1 8 0v3" stroke="currentColor"/></svg>';
 function kqSetScreen(screen){kqScreen=screen;document.documentElement.dataset.kqScreen=screen;kqHeaderSync()}
@@ -335,7 +335,7 @@ function kqFinish(){
  kqPanel().innerHTML='<div class="kq-result-score">'+(a.score100??Math.round(a.correct_count/a.total*100))+'<span>из 100</span></div><p class="kq-result-message">'+escapeHtml(message)+'</p><p class="kq-muted">Правильных ответов: '+a.correct_count+' из '+a.total+'</p><div class="kq-result-actions">'+actions+'</div>'+kqResultLink()+'<div class="kq-result-secondary"><button class="kq-breadcrumb" onclick="kqStart()">Пройти ещё раз</button>'+(actions===back?'':'<button class="kq-breadcrumb" onclick="kqReturnToStream()">К занятиям потока</button>')+'</div>';
  if(a.awarded&&!a.displayedReward){a.displayedReward=true;points+=a.awarded;renderLevelCard()}
 }
-function kqBack(){if(!document.getElementById('view-games')?.classList.contains('active')||!document.documentElement.hasAttribute('data-games-category'))return false;if(kqBusy&&kqScreen==='stream')return true;if(!kqPanel().hidden&&kqScreen==='stream')kqList();else if(!kqPanel().hidden&&kqScreen!=='list')kqReturnToStream();else kqHome();return true}
+function kqBack(){if(window.ClubArcades?.back())return true;if(!document.getElementById('view-games')?.classList.contains('active')||!document.documentElement.hasAttribute('data-games-category'))return false;if(kqBusy&&kqScreen==='stream')return true;if(!kqPanel().hidden&&kqScreen==='stream')kqList();else if(!kqPanel().hidden&&kqScreen!=='list')kqReturnToStream();else kqHome();return true}
 
 async function openKnowledgeQuiz(id){await waitProfile(8000);switchView('games');document.getElementById('gg-list').style.display='none';await kqOpen(id)}
 let kqFeatures=null,kqFeaturesAt=0,kqFeatureRequest=null;
@@ -344,7 +344,7 @@ async function kqDigestAccess(current=()=>true){const features=await kqRefreshLo
 
 async function openGameCategory(kind){await waitProfile(8000);switchView('games');document.querySelector('.kq-categories').hidden=false;kqCategory(kind==='gods'?'god':kind)}
 
-const GAME_COVER_DEFAULTS={ai:'game-covers/ai.jpg',god:window.clubGodCover||'game-covers/gods.jpg',quizzes:'game-covers/quizzes.jpg'};
+const GAME_COVER_DEFAULTS={arcades:'arcades/v1/cover.png',ai:'game-covers/ai.jpg',god:window.clubGodCover||'game-covers/gods.jpg',quizzes:'game-covers/quizzes.jpg'};
 function gameCoverFallback(img){if(img.dataset.fallbackDone){img.style.visibility='hidden';return}img.dataset.fallbackDone='1';img.src=GAME_COVER_DEFAULTS[img.dataset.gameCover]||GAME_COVER_DEFAULTS.ai}
 function gameCoverMarkup(url,kind,cls){const src=/^https:\/\//.test(url||'')?url:GAME_COVER_DEFAULTS[kind];return '<img class="'+cls+'" src="'+escapeHtml(src)+'" data-game-cover="'+kind+'" onerror="gameCoverFallback(this)" alt="" loading="lazy" width="960" height="640">'}
 // Category images belong to the games screen. A slow gallery must not
@@ -420,6 +420,7 @@ function gameProgressSync(){
   const kind=button.querySelector('[data-game-cover]')?.dataset.gameCover,rows=groups[kind];
   button.querySelector('.game-edge-progress')?.remove();
   let meta=button.querySelector('.game-category-meta');if(!meta){meta=document.createElement('span');meta.className='game-category-meta';button.append(meta)}
+  if(kind==='arcades'){meta.textContent='Вторжение возражений';return}
   if(!rows){meta.textContent=kind==='quizzes'?'Квизы по занятиям':'Практика продаж';return}
   meta.innerHTML=rows.length?gameProgressSummary(rows).split(' · ').map(text=>'<span>'+escapeHtml(text)+'</span>').join(''):'Скоро появятся';
   if(rows.length)button.insertAdjacentHTML('beforeend',gameProgressBar(gameProgressStats(rows).percent));

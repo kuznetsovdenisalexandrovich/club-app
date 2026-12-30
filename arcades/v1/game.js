@@ -5,7 +5,7 @@ const W=360,rand=Math.random,pick=a=>a[Math.floor(rand()*a.length)];
 let t=0,state='menu',images={},bg=document.createElement('canvas'),land,prize='';
 const zone=()=>worldFor(level);
 const playerId=parent.ClubArcades?.owner()||'guest';
-function localKey(key){return 'arcade1.'+(['level','best'].includes(key)?playerId+'.':'')+key}
+function localKey(key){return 'arcade1.'+(['level','best','bonusSeen'].includes(key)?playerId+'.':'')+key}
 function read(key){try{return localStorage.getItem(localKey(key))}catch{}}
 function save(key,v){try{localStorage.setItem(localKey(key),v)}catch{}}
 let rating=Number(read('level'))||0,record=+read('best')||0, day=(read('theme')||parent.document.documentElement.dataset.theme)==='light', silent=read('silent')==='true', ac;
@@ -132,18 +132,46 @@ function cover(){
  hero(180,py,round(5*scale));
 }
 
+let bonusSeen=read('bonusSeen')==='true';
+const lesson=$('#lesson');
+function acknowledge(){
+ bonusSeen=true;save('bonusSeen',true);
+}
+function positionLesson(){
+ const d=drops[0],scale=field.clientHeight/H;
+ const y=d.y*scale,edge=22*scale+18,head=44*scale+13;
+ const bottom=(py()-26)*scale-18;
+ lesson.classList.remove('split');
+ const height=Math.ceil(lesson.getBoundingClientRect().height);
+ // Keep the lane visible wherever there is space above the drop.
+ let top;
+ if(y-edge-height>=head)top=head;
+ else if(bottom-height>=y+edge)top=bottom-height;
+ else if(y-edge-height>=12)top=12;
+ else{
+  // Very short screen, pickup in the middle: separate the text from the button.
+  lesson.classList.add('split');
+  top=Math.max(12,Math.min(head,y-edge-Math.ceil(lesson.getBoundingClientRect().height)));
+  lesson.style.setProperty('--button-top',(bottom-top-$('#catch').offsetHeight-2)+'px')
+ }
+ lesson.style.top=(field.offsetTop+top)+'px';
+ lesson.classList.toggle('over-score',top<head-1);
+}
 function mode(s){
  state=s;drag=null;keys.clear();syncTrack();
  const result=['win','lose','passed','ended'].includes(s);
- document.body.classList.toggle('playing',s==='run');
+ const teaching=s==='bonus';
+ document.body.classList.toggle('playing',s==='run'||teaching);
+ lesson.hidden=!teaching;
+ if(teaching){positionLesson();$('#catch').focus({preventScroll:true})}
  document.body.classList.toggle('result',result||s==='pause');
- $('footer').hidden=s==='run';
+ $('footer').hidden=s==='run'||teaching;
  action.textContent=({pause:'Продолжить',win:'Повторить',lose:'Ещё раз',ended:'Ещё раз',passed:'Дальше',menu:'Играть'})[s]||'';
  hint.textContent='Веди пальцем · Стрельба автоматическая';
  $('#share').hidden=!result&&s!=='pause';
  $('#share').textContent=s==='pause'?'Закончить игру':'Поделиться';
  prepareResult(result);club.mode(s);
- if(s==='pause'||s==='passed')saveMatch();
+ if(s==='pause'||s==='passed'||teaching)saveMatch();
  else if(s!=='menu')club.remember(null);
 }
 const club=parent.ClubArcades;
@@ -167,22 +195,35 @@ function tick(){
  const move=+keys.has('ArrowRight')-keys.has('ArrowLeft');
  const x=round(clamp(move?px+move*5.5:target,19,341));
  if(!finish&&level<=9&&tapeRow.moves.length<21600)tapeRow.moves+=x.toString(36).padStart(2,'0');
- step(x)
+ step(x);
+ // Suspend before another fixed step, without writing any extra replay inputs.
+ if(!bonusSeen&&state==='run'&&!finish&&drops.length)mode('bonus')
 }
 function play(){
  if(sharing||action.disabled)return;
  if(club.pass.until&&Date.now()>=club.pass.until*1000){club.remember(null);club.back();return}
  wake();
  if(state==='passed')advance(level+1);
- else if(state!=='pause'){trackOffset=0;reset()}
- else target=px;
+ else if(state!=='pause'&&state!=='bonus'){battleTime=0;reset()}
+ else{
+  if(state==='bonus')acknowledge();
+  target=px;carry=0
+ }
  mode('run');
 }
-function pause(){if(state==='run')mode('pause')}
+function pause(){
+ if(state==='bonus')acknowledge();
+ if(state==='run'||state==='bonus')mode('pause')
+}
+$('#catch').onclick=play;
 action.onclick=play;$('#pause').onclick=pause;
-window.addEventListener('blur',pause);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
-window.addEventListener('pagehide',pause);
+function interruptGame(){
+ if(state==='run')pause()
+}
+window.addEventListener('blur',interruptGame);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)interruptGame();syncTrack()});
+window.addEventListener('pagehide',()=>{interruptGame();stopArcade()});
+window.addEventListener('pageshow',()=>{soundSleeping=false;syncTrack()});
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'){club.back();return}
  if(e.code==='KeyP'){if(!e.repeat){if(state==='pause')play();else pause()}return}
@@ -295,8 +336,9 @@ function saveMatch(){
 }
 function resumeMatch(){
  const saved=club.snapshot();
- if(!saved||!['pause','passed'].includes(saved.state))return;
+ if(!saved||!['pause','passed','bonus'].includes(saved.state))return;
  ({rng,H,level,px,target,score,wave,lives,enemies,shots,bolts,drops,elapsed,cool,attack,guard,boost,banner,left,spawn,streak,destroyed,finalLine,finish,transition,pattern,strike,beamDelay,salvo,shield,slow,rapid,lootCount,lifeFlash,tape,prize}=saved);
  tapeRow=tape[level-1];bits=[];rings=[];words=[];damage=shake=carry=0;
- land=landscape(level,roundHeight());mode(saved.state);sizeBoard()
+ land=landscape(level,roundHeight());
+ mode(saved.state==='bonus'&&(bonusSeen||!drops.length)?'pause':saved.state);sizeBoard()
 }

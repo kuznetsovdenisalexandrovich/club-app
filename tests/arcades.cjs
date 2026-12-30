@@ -8,7 +8,7 @@ const read=f=>fs.readFileSync(root+f,'utf8');
 test('game and tiles have complete production assets and no test ledger',()=>{
  const page=read('index.html');
  const scripts=Array.from(page.matchAll(/<script src="([^"]+)"/g),m=>m[1]);
- const joined=scripts.map(read).join('\n');
+ const joined=scripts.map(f=>read(f.split('?')[0])).join('\n');
  new vm.Script(joined);
  assert(!/sandboxPrizes|\btestPrize\b|[?]test=|\bdashboard\./.test(joined+page));
  assert(!/[\p{Extended_Pictographic}\uFE0F\u20E3\p{Regional_Indicator}]/u.test(joined+page));
@@ -43,4 +43,46 @@ test('three waves and a boss continue across circuits, with stable enemy choices
  rng=128;const a=chooseEnemy([1,2,3]);rng=128;
  assert.equal(chooseEnemy([1,2,3]),a);
  `,context);
+});
+test('soundtrack follows the landscape on each circuit and gives each screen a cue',()=>{
+ const sound=read('sound.js');
+ const ctx=vm.createContext({assert});
+ const names=vm.runInContext(read('worlds.js')+'\n'+sound.slice(sound.indexOf('function musicFor'),sound.indexOf('function stopTrack'))+`
+ let level=1;
+ const zone=()=>worldFor(level);
+ const names=worlds.map((w,i)=>{
+  level=i+1;const first=musicFor('run');level+=8;
+  assert.equal(first,musicFor('run'));
+  return first;
+ });
+ assert.equal(musicFor('bonus'),musicFor('pause'));
+ assert.equal(musicFor('passed'),musicFor('win'));
+ assert(sting(musicFor('passed'))&&sting(musicFor('lose'))&&!sting(musicFor('ended')));
+ names.concat(['menu','pause','passed','lose','ended'].map(musicFor))`,ctx);
+ assert.equal(names.length,13);
+ assert.equal(new Set(names).size,13);
+ const files=Array.from(names,name=>fs.readFileSync(root+'music/'+name+'.mp3'));
+ assert.equal(new Set(files.map(x=>require('crypto').createHash('sha256').update(x).digest('hex'))).size,13);
+ for(const file of files)assert(file.length>12000&&file.length<410000);
+});
+test('a tutorial freezes the first pickup at the fixed step, never advances the replay while held',()=>{
+ const game=read('game.js'),render=read('render.js');
+ const ctx=vm.createContext({assert});
+ vm.runInContext(read('physics.js')+'\n'+game.slice(game.indexOf('function tick()'),game.indexOf('function play()'))+
+ render.slice(render.indexOf('function match('),render.indexOf('const pickupSprites'))+`
+ let state='run',bonusSeen=false,carry=0,held=0,tapeRow={moves:''};
+ const fx=()=>{},animate=()=>{},showBonus=()=>held++,mode=s=>state=s;
+ lives=3;score=streak=0;changeLevel(1);banner=0;
+ drop({x:52,y:205});match(.065);
+ assert.equal(state,'bonus');assert.equal(tapeRow.moves.length,2);
+ const before=JSON.stringify([drops,px,enemies,tapeRow,rng,elapsed,cool]);
+ for(let i=0;i<50;i++)match(.065);
+ assert.equal(before,JSON.stringify([drops,px,enemies,tapeRow,rng,elapsed,cool]));
+ assert.equal(held,51);
+ bonusSeen=true;state='run';drop({x:81,y:160});tick();
+ assert.equal(state,'run');
+ `,ctx);
+ const local={playerId:'guest'};
+ vm.runInNewContext(game.slice(game.indexOf('function localKey'),game.indexOf('function read')),local);
+ const k=local.localKey('bonusSeen');local.playerId='owner';assert.notEqual(local.localKey('bonusSeen'),k);
 });

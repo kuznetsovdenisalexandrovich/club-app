@@ -1,14 +1,14 @@
 'use strict';
 // Each landscape is drawn once at pixel resolution. Moving details are a separate layer.
 const worlds=[
- {name:'Утро',boss:'Я ЕЩЁ НЕ ПРОСНУЛСЯ',hue:2,sky:['#514999','#cb79bb','#ffbea0','#fff0ad','#ce5d92']},
- {name:'День',boss:'У МЕНЯ ОБЕД',hue:3,sky:['#0862ce','#25acf5','#8ee7ff','#fff8ca','#36947d']},
- {name:'Вечер',boss:'РАБОЧИЙ ДЕНЬ ОКОНЧЕН',hue:1,sky:['#241f6a','#713e9d','#ee7185','#ffbd5b','#251962']},
- {name:'Сексуальный закат',boss:'У НАС ТОЛЬКО ФЛИРТ',hue:6,sky:['#240d62','#9122ae','#ff3c87','#ff9543','#50197a']},
- {name:'Ночь',boss:'МНЕ НАДО С ЭТИМ ПЕРЕСПАТЬ',hue:4,sky:['#050728','#1c1956','#3c39a0','#1be9d1','#090b34']},
- {name:'Гроза',boss:'У МЕНЯ ПРОПАДАЕТ СВЯЗЬ',hue:7,sky:['#11142e','#373368','#486ea1','#82f2e0','#112049']},
- {name:'Неоновый город',boss:'МЕНЯ НЕТ В БАЗЕ',hue:0,sky:['#100630','#230d5b','#6122af','#ff42c9','#130e48']},
- {name:'Галактика',boss:'ДАВАЙТЕ ПОСЛЕ ПРАЗДНИКОВ',hue:5,sky:['#050622','#191254','#431656','#182361','#08072c']}
+ {name:'Утро',track:'morning',boss:'Я ЕЩЁ НЕ ПРОСНУЛСЯ',hue:2,sky:['#514999','#cb79bb','#ffbea0','#fff0ad','#ce5d92']},
+ {name:'День',track:'day',boss:'У МЕНЯ ОБЕД',hue:3,sky:['#0862ce','#25acf5','#8ee7ff','#fff8ca','#36947d']},
+ {name:'Вечер',track:'dusk',boss:'РАБОЧИЙ ДЕНЬ ОКОНЧЕН',hue:1,sky:['#241f6a','#713e9d','#ee7185','#ffbd5b','#251962']},
+ {name:'Сексуальный закат',track:'sunset',boss:'У НАС ТОЛЬКО ФЛИРТ',hue:6,sky:['#240d62','#9122ae','#ff3c87','#ff9543','#50197a']},
+ {name:'Ночь',track:'night',boss:'МНЕ НАДО С ЭТИМ ПЕРЕСПАТЬ',hue:4,sky:['#050728','#1c1956','#3c39a0','#1be9d1','#090b34']},
+ {name:'Гроза',track:'storm',boss:'У МЕНЯ ПРОПАДАЕТ СВЯЗЬ',hue:7,sky:['#11142e','#373368','#486ea1','#82f2e0','#112049']},
+ {name:'Неоновый город',track:'neon',boss:'МЕНЯ НЕТ В БАЗЕ',hue:0,sky:['#100630','#230d5b','#6122af','#ff42c9','#130e48']},
+ {name:'Галактика',track:'galaxy',boss:'ДАВАЙТЕ ПОСЛЕ ПРАЗДНИКОВ',hue:5,sky:['#050622','#191254','#431656','#182361','#08072c']}
 ];
 const worldIndex=n=>(n-1)%worlds.length;
 const worldFor=n=>worlds[worldIndex(n)];

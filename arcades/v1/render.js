@@ -169,9 +169,24 @@ function tube(){
  c.fillStyle='#16002412';
  for(let i=46;i<H;i+=4)c.fillRect(0,i,W,1)
 }
+function showBonus(){
+ drawWorld();
+ if(!lesson.classList.contains('over-score'))hud();
+ box(0,0,W,H,'#0c062fb3');
+ const d=drops[0],x=d.x,y=d.y;
+ const col=pickups[d.kind][1];
+ // The luminous brackets mark the real pickup, on its actual falling path.
+ for(let i=y+34;i<py()-32;i+=12)box(x-1,i,3,5,'#fff7b2');
+ for(const a of [-1,1])for(const b of [-1,1]){
+  const u=x+(a===1?19:-22),v=y+(b===1?19:-22);
+  box(u,v-(b===1?6:0),3,9,col);box(u-(a===1?6:0),v,9,3,col)
+ }
+ drawDrop(d);hero(px,py(),3,guard>0||shield)
+}
 function match(dt){
  if(state==='run')carry+=dt;
  while(state==='run'&&carry>=1/60){tick();carry-=1/60}
+ if(state==='bonus'){showBonus();return}
  if(state!=='run'){over();return}
  c.save();
  if(shake>0&&!reduced.matches){
