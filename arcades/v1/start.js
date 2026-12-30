@@ -13,7 +13,7 @@ updateBack();
 function sizeBoard(){
  if(!field.clientWidth)return;
  const h=clamp(round(W*field.clientHeight/field.clientWidth),480,860);
- if(state==='menu'||state==='passed'||state==='lose'||state==='ended'||!shots)H=h;
+ if(state==='menu'||state==='passed'||state==='lose'&&!ledger||state==='ended'||!shots)H=h;
  // Keep the simulation dimensions stable through rotation and Safari bar changes.
  const scale=matchMedia('(max-width: 760px)').matches?1.5:2;
  field.width=W*scale;field.height=round(H*scale);

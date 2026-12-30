@@ -1,0 +1,69 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const code=fs.readFileSync('game-insights.js','utf8');
+const html=fs.readFileSync('index.html','utf8');
+function app(raw='gs_invasion__ig_arcade31',memory={},reload=false,search=''){
+ const delivered=[],events={},document={addEventListener(){}};
+ const box={document,URLSearchParams,crypto:require('node:crypto').webcrypto,
+  location:{search},performance:{getEntriesByType:()=>[{type:reload?'reload':'navigate'}]},
+  telegramId:17,currentPlatform:()=>'tg',API_URL:'https://test.invalid',sessionHeaders:()=>({}),
+  appStartParamUnfiltered:()=>raw,appStartParam:()=>box.GameInsights.clean(raw),
+  sessionStorage:{getItem:key=>memory[key],setItem:(k,v)=>memory[k]=v},
+  setTimeout:()=>0,clearTimeout(){},addEventListener:(key,handler)=>events[key]=handler,
+  fetch:async(path,options)=>{delivered.push(JSON.parse(options.body));return {status:200}}
+ };
+ box.window=box;vm.runInNewContext(code,box);
+ return {m:box.GameInsights,delivered,box,events,memory,all:()=>delivered.flatMap(v=>v.events)}
+}
+const next=()=>new Promise(res=>setImmediate(res));
+test('the deployed insights script matches its source',()=>{
+ assert(html.includes(code.trim()))
+});
+test('a marked link survives a reload, a pause and returning from membership without another opening',async()=>{
+ const a=app();a.m.open('invasion');await next();a.m.start('invasion',{level:1,wave:1,hp:3});a.events.pagehide();await next();
+ const b=app(undefined,a.memory,true);
+ b.m.bind();b.m.open('invasion',true);b.m.start('invasion',{level:1,wave:1,ref:'resume'});b.events.pagehide();await next();
+ b.m.view('club-info');await next();b.m.open('invasion',true);b.events.pagehide();await next();
+ const combined=a.delivered.concat(b.delivered),steps=combined.flatMap(x=>x.events);
+ assert(combined.every(x=>x.sid===combined[0].sid&&x.source==='ig_arcade31'&&x.entry==='link'));
+ for(const k of ['open','start','resume','view'])assert.equal(steps.filter(x=>x.kind===k).length,1,k);
+ assert(steps.every(x=>x.attempt<=1));
+ const other=app(undefined,a.memory);other.m.open('invasion');
+ assert.notEqual(other.delivered[0].sid,combined[0].sid)
+});
+test('only the intended game owns a shared link, and no free text or message is collected',async()=>{
+ const a=app('gs_invasion_l7s9300_uabcdefgh');
+ a.m.open('invasion');await next();
+ a.m.emit('answer',{message:'ignore me',text:'not recorded',level:2});a.m.leave();await next();
+ a.m.open('ignore');await next();a.events.pagehide();
+ assert.equal(a.delivered[0].entry,'friend');assert.equal(a.delivered.at(-1).entry,'catalog');
+ assert(!JSON.stringify(a.delivered).includes('ignore me'));
+ assert(!JSON.stringify(a.delivered).includes('not recorded'));
+ const invitation=app('play_'+'a'.repeat(24));invitation.m.invitation({kind:'ai',game_key:'pitch'});invitation.m.open('pitch');
+ assert.equal(invitation.delivered[0].entry,'friend')
+});
+test('admin previews stay silent and web campaign tags are limited to known sources',()=>{
+ const a=app('gs_invasion',{},false,'?view=1');
+ a.m.open('invasion');a.m.start('invasion',{});assert.equal(a.delivered.length,0);
+ const b=app('gs_invasion',{},false,'?utm_source=instagram&utm_campaign=Arcade31');
+ b.m.open('invasion');assert.equal(b.delivered[0].source,'ig_arcade31');
+ const c=app('gs_invasion',{},false,'?utm_source=constructor');
+ c.m.open('invasion');assert.equal(c.delivered[0].source,'')
+});
+test('network loss never blocks play, queued steps retry with the same opening id',async()=>{
+ const a=app();const ok=a.box.fetch;
+ a.box.fetch=async()=>{throw Error('offline')};
+ a.m.open('invasion');a.m.start('invasion',{level:1,wave:1});await next();
+ a.box.fetch=ok;a.events.online();await next();
+ assert.deepEqual(a.all().map(x=>x.kind),['open','start']);assert.equal(a.all()[0].n,1)
+});
+test('the original entry does not notify twice after visiting another game and refreshing',async()=>{
+ const a=app();a.m.open('invasion');await next();a.m.leave();await next();
+ a.m.open('ignore');await next();a.events.pagehide();await next();
+ const b=app(undefined,a.memory,true);
+ b.m.open('invasion');b.events.pagehide();await next();
+ assert.equal(b.delivered[0].sid,a.delivered[0].sid);
+ assert.deepEqual(b.all().map(x=>x.kind),['back'])
+});

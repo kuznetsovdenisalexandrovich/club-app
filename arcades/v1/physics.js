@@ -330,9 +330,10 @@ function drop(e,boss=false){
   if(lives<3&&lootCount%4===0)kind='heal'
  }
  if(kind==='shield'&&shield)kind='triple';
- drops.push({x:clamp(e.x,17,343),y:e.y,kind})
+ drops.push({x:clamp(e.x,17,343),y:e.y,kind});if(typeof eventStep==='function')eventStep('drop',kind)
 }
 function collect(d){
+ if(typeof eventStep==='function')eventStep('bonus',d.kind)
  let kind=d.kind;
  if(kind==='shield'&&shield)kind='triple';
  switch(kind){
@@ -349,3 +350,14 @@ function collect(d){
 // A replay consists of one bounded, integer horizontal input per tick.
 // The driver on each side controls only the clock, viewport and aim.
 function step(x){target=x;update(1/60)}
+
+// A continuation keeps the wave, targets, score, boss damage and bonuses.
+// Clear the lethal volley and give the player time to move after the tap.
+function restoreHeart(){
+ if(!finish||finish.win||lives!==0)return false;
+ finish=null;lives=1;guard=3;lifeFlash=1.1;strike=null;bolts=[];
+ enemies=enemies.filter(e=>e.hp>0);
+ attack=Math.max(attack,.85);beamDelay=Math.max(beamDelay,1);
+ target=px;damage=shake=0;
+ return true
+}

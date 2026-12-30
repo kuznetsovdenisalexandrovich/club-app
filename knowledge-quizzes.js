@@ -32,7 +32,7 @@ function kqRestoreLesson(quiz){
 function kqStreamBack(){
  return '<button type="button" class="kq-breadcrumb kq-local-back" onclick="kqReturnToStream()">← К занятиям</button>';
 }
-function kqLeave(){window.ClubArcades?.leave();if(kqLectureDialog?.open)kqLectureDialog.close();kqViewEpoch++;kqBusy=false;document.documentElement.removeAttribute('data-kq-playing');}
+function kqLeave(){if(kqQuiz)globalThis.GameInsights?.leave('quiz_'+kqQuiz.id);window.ClubArcades?.leave();if(kqLectureDialog?.open)kqLectureDialog.close();kqViewEpoch++;kqBusy=false;document.documentElement.removeAttribute('data-kq-playing');}
 function kqCurrent(epoch){return epoch===kqViewEpoch&&!kqPanel().hidden&&document.getElementById('view-games')?.classList.contains('active');}
 const KQ_LOCK='<svg width="18" height="20" viewBox="0 0 20 22" fill="none" aria-hidden="true"><rect x="3" y="9" width="14" height="11" rx="3" stroke="currentColor"/><path d="M6 9V6a4 4 0 0 1 8 0v3" stroke="currentColor"/></svg>';
 function kqSetScreen(screen){kqScreen=screen;document.documentElement.dataset.kqScreen=screen;kqHeaderSync()}
@@ -125,7 +125,7 @@ function kqIntro(id){
    kqAnchor=top==null?null:{quiz:q,top};
  }
  kqLeave();document.documentElement.removeAttribute('data-kq-playing');ggToTop(kqViewEpoch);
- if(!kqCatalog.access.allowed&&!gameInviteQuiz()){kqList();return}kqQuiz=q;kqStreamKey=q.stream_key||'';document.querySelector('.kq-categories').hidden=true;kqSetScreen('intro');kqPanel().innerHTML='<button class="lec-link-btn kq-local-back" onclick="kqReturnToStream()">← К занятиям</button><h2>'+escapeHtml(q.title)+'</h2><p class="kq-rules">'+escapeHtml(q.rules)+'</p><p class="kq-stats">'+kqCountLabel(q.question_count)+' · Для прохождения — '+q.pass_percent+'%</p>'+(q.finished?'<p class="kq-muted">Лучший результат сохранится.</p>':'')+'<div class="kq-intro-actions"><button class="lec-link-btn access-btn" onclick="kqStart()">'+kqStartLabel(q)+'</button>'+kqLectureButton()+'</div>'+kqResultLink();try{Telegram.WebApp.BackButton.show()}catch(e){}}
+ if(!kqCatalog.access.allowed&&!gameInviteQuiz()){kqList();return}kqQuiz=q;globalThis.GameInsights?.open('quiz_'+q.id);kqStreamKey=q.stream_key||'';document.querySelector('.kq-categories').hidden=true;kqSetScreen('intro');kqPanel().innerHTML='<button class="lec-link-btn kq-local-back" onclick="kqReturnToStream()">← К занятиям</button><h2>'+escapeHtml(q.title)+'</h2><p class="kq-rules">'+escapeHtml(q.rules)+'</p><p class="kq-stats">'+kqCountLabel(q.question_count)+' · Для прохождения — '+q.pass_percent+'%</p>'+(q.finished?'<p class="kq-muted">Лучший результат сохранится.</p>':'')+'<div class="kq-intro-actions"><button class="lec-link-btn access-btn" onclick="kqStart()">'+kqStartLabel(q)+'</button>'+kqLectureButton()+'</div>'+kqResultLink();try{Telegram.WebApp.BackButton.show()}catch(e){}}
 async function kqStart(){
  if(kqBusy)return;
  const epoch=kqViewEpoch,quiz=kqQuiz;
@@ -147,7 +147,7 @@ async function kqStart(){
   }
   if(!kqCurrent(epoch))return;
   if(!attempt.finished&&!draft?.next?.finished)kqInProgress.add(quiz);
-  kqAttempt=attempt;quiz.new=false;kqDots();kqRenderQuestion();
+  kqAttempt=attempt;globalThis.GameInsights?.start('quiz_'+quiz.id,{level:1});quiz.new=false;kqDots();kqRenderQuestion();
  }catch(e){if(kqCurrent(epoch))showToast('Не удалось открыть квиз. Попробуй ещё раз.')}
  finally{
   if(button?.isConnected){button.disabled=false;button.textContent=label}
@@ -204,7 +204,7 @@ async function kqAnswer(){
   draft.request=kqAPI('/attempt/'+kqAttempt.attempt_id+'/answer',{index:kqAttempt.index,selected:draft.selected.slice()});
   const next=await draft.request;
   if(!next?.feedback||!Array.isArray(next.feedback.correct_options))throw Error('Missing feedback');
-  draft.next=next;
+  globalThis.GameInsights?.emit('answer',{level:(draft.attempt.index||0)+1,ref:next.feedback.correct?'correct':'wrong'});draft.next=next;
   if(visible())kqFeedback(next);
   else if(kqCatalog?.quizzes.includes(quiz)){
    // Back has already returned to the list. Update only its progress.
@@ -327,7 +327,7 @@ async function kqNextQuiz(button){
 }
 function kqFinish(){
  if(kqScreen==='result')return;kqDrafts.delete(kqQuiz);kqSetScreen('result');document.documentElement.removeAttribute('data-kq-playing');ggToTop(kqViewEpoch);
- const a=kqAttempt;kqRememberAttempt();kqLastResults[kqQuiz.id]=a.attempt_id;if(a.passed)kqQuiz.completed=true;
+ const a=kqAttempt;globalThis.GameInsights?.emit('result',{score:a.score100||0,level:a.total||1,ref:a.passed?'passed':'failed'});kqRememberAttempt();kqLastResults[kqQuiz.id]=a.attempt_id;if(a.passed)kqQuiz.completed=true;
  const next=a.next_quiz_id&&a.next_lesson;
  const message=!a.passed?'Для прохождения нужно '+(a.pass_percent??kqQuiz.pass_percent)+'% правильных ответов.':'Квиз пройден!';
  const back='<button class="lec-link-btn access-btn" onclick="kqReturnToStream()">К занятиям потока</button>';

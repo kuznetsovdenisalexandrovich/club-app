@@ -45,24 +45,25 @@ shareButton.onclick=async()=>{
   saveRecord();finalLine='Игра завершена';mode('ended');return
  }
  if(!shareData)return;
- sharing=action.disabled=shareButton.disabled=true;
+ eventStep('share');
+ sharing=true;refreshActions();
  const data=shareData;
  try{
   const sent=club.nativeShare(data.text,data.url);
-  if(sent){await sent;return}
+  if(sent){await sent;eventStep('shared','native');return}
   if(navigator.share){
    const fileOption={...data,files:[shareFile]};
    if(shareFile&&navigator.canShare?.(fileOption)){
-    try{await navigator.share(fileOption);return}
+    try{await navigator.share(fileOption);eventStep('shared','system');return}
     catch(e){if(e.name==='AbortError')return}
    }
-   await navigator.share(data);return
+   await navigator.share(data);eventStep('shared','system');return
   }
  }catch(e){if(e.name==='AbortError')return}
- finally{sharing=action.disabled=shareButton.disabled=false}
+ finally{sharing=false;refreshActions()}
  const value=data.text+' '+data.url;
  try{
-  await navigator.clipboard.writeText(value);
+  await navigator.clipboard.writeText(value);eventStep('shared','copy');
   if(data===shareData)shareButton.textContent='Скопировано'
  }catch{if(data===shareData)window.prompt('Скопируй результат и ссылку',value)}
 };

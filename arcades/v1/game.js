@@ -158,6 +158,7 @@ function positionLesson(){
  lesson.classList.toggle('over-score',top<head-1);
 }
 function mode(s){
+ const prior=state;
  state=s;drag=null;keys.clear();syncTrack();
  const result=['win','lose','passed','ended'].includes(s);
  const teaching=s==='bonus';
@@ -170,37 +171,53 @@ function mode(s){
  hint.textContent='Веди пальцем · Стрельба автоматическая';
  $('#share').hidden=!result&&s!=='pause';
  $('#share').textContent=s==='pause'?'Закончить игру':'Поделиться';
- prepareResult(result);club.mode(s);
+ prepareResult(result);club.mode(s);refreshActions();
+ if(prior!==s&&!restoring){
+  if(result){const label=s==='passed'?'pass':s==='lose'?'loss':'end';eventStep(label);queueResult(label)}
+  if(s==='pause'&&prior==='run')eventStep('pause');
+  if(teaching)eventStep('lesson');
+  if(s==='run'&&(prior==='pause'||prior==='bonus'))eventStep('resume')
+ }
  if(s==='pause'||s==='passed'||teaching)saveMatch();
  else if(s!=='menu')club.remember(null);
 }
 const club=parent.ClubArcades;
-let tape=[],tapeRow,carry=0,sessionId=0;
+let restoring=false,tape=[],tapeRow,carry=0,sessionId=0;
 function reset(){
- sessionId++;rng=club.pass.seed;tape=[];score=streak=0;lives=3;advance(1)
+ sessionId++;freshRun();rng=club.pass.seed;tape=[];score=streak=0;lives=3;advance(1);
+ eventStep('start')
 }
 function advance(n){
  carry=0;prize='';sizeBoard();changeLevel(n);land=landscape(n,roundHeight());
- if(n<=9){tapeRow={height:H,moves:''};tape.push(tapeRow)}
+ if(ledger){tapeRow={height:H,moves:''};tape=[tapeRow]}
+ else if(n<=9){tapeRow={height:H,moves:''};tape.push(tapeRow)}
+ if(n>1)eventStep('wave')
  if(n===10){
   saveRecord();
   const id=sessionId;
   prize='Проверяем подарок…';
-  club.earn(tape).then(msg=>{if(id===sessionId){prize=msg;signal(msg)}})
-  tape=[];tapeRow=null
+  ;(ledger?claimDesign(ledger):club.earn(tape)).then(msg=>{if(id===sessionId){prize=msg;signal(msg)}})
+  if(!ledger){tape=[];tapeRow=null}
  }
 }
 function roundHeight(){return Math.round(H/2)}
 function tick(){
  const move=+keys.has('ArrowRight')-keys.has('ArrowLeft');
  const x=round(clamp(move?px+move*5.5:target,19,341));
- if(!finish&&level<=9&&tapeRow.moves.length<21600)tapeRow.moves+=x.toString(36).padStart(2,'0');
+ const active=!finish,before=wave,health=lives;
+ if(active&&tapeRow&&tapeRow.moves.length<(ledger?216000:21600))tapeRow.moves+=x.toString(36).padStart(2,'0');
  step(x);
+ if(active){
+  clockTicks++;
+  if(wave!==before)eventStep('wave');
+  if(lives<health)eventStep('hit');
+  if(!finish&&clockTicks%1200===0)eventStep('beat')
+ }
  // Suspend before another fixed step, without writing any extra replay inputs.
  if(!bonusSeen&&state==='run'&&!finish&&drops.length)mode('bonus')
 }
 function play(){
- if(sharing||action.disabled)return;
+ if(sharing||action.disabled||modal.open||heartBusy)return;
  if(club.pass.until&&Date.now()>=club.pass.until*1000){club.remember(null);club.back();return}
  wake();
  if(state==='passed')advance(level+1);
@@ -225,7 +242,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)interruptGa
 window.addEventListener('pagehide',()=>{interruptGame();stopArcade()});
 window.addEventListener('pageshow',()=>{soundSleeping=false;syncTrack()});
 window.addEventListener('keydown',e=>{
- if(e.key==='Escape'){club.back();return}
+ if(e.key==='Escape'){e.preventDefault();club.back();return}
+ if(modal.open)return;
  if(e.code==='KeyP'){if(!e.repeat){if(state==='pause')play();else pause()}return}
  if(e.key.startsWith('Arrow')){e.preventDefault();keys.add(e.key)}
  if(!action.disabled&&(e.code==='Space'||e.code==='Enter')&&!e.repeat&&e.target.tagName!=='BUTTON'&&state!=='run'){e.preventDefault();play()}
@@ -258,7 +276,7 @@ function boom(x,y,col,size=1){
 }
 function finale(win,x,y){
  finish={win,x,y,ttl:win?1.32:.73,stage:0};
- strike=null;bolts=[];shots=[];words=[];drops=[];enemies=[];
+ if(win){strike=null;bolts=[];shots=[];words=[];drops=[];enemies=[]}
  saveRecord();
  if(win&&level===9)prize='Дальше — подарок за 10-й уровень';
  finalLine=win?['Кофе выпит. Беру!','Оформляем до десерта!','Ладно, задержусь.','Это серьёзно. Беру!','Приснилось, что надо брать.','Слышно? Я оплатил!','Внесите меня в базу.','Праздники отменяются. Беру!'][stage()]:pick(['Клиент ушёл думать. Навсегда.','Клиент купил. У другого.','КП прочитано. Ответа нет.','Вас добавили в архив.']);
@@ -332,13 +350,13 @@ function environment(){
 
 
 function saveMatch(){
- club.remember({state,rng,H,level,px,target,score,wave,lives,enemies,shots,bolts,drops,elapsed,cool,attack,guard,boost,banner,left,spawn,streak,destroyed,finalLine,finish,transition,pattern,strike,beamDelay,salvo,shield,slow,rapid,lootCount,lifeFlash,tape,prize})
+ club.remember({ledger,clockTicks,state,rng,H,level,px,target,score,wave,lives,enemies,shots,bolts,drops,elapsed,cool,attack,guard,boost,banner,left,spawn,streak,destroyed,finalLine,finish,transition,pattern,strike,beamDelay,salvo,shield,slow,rapid,lootCount,lifeFlash,tape,prize})
 }
 function resumeMatch(){
  const saved=club.snapshot();
- if(!saved||!['pause','passed','bonus'].includes(saved.state))return;
+ if(!saved||!['pause','passed','bonus','lose'].includes(saved.state))return;
  ({rng,H,level,px,target,score,wave,lives,enemies,shots,bolts,drops,elapsed,cool,attack,guard,boost,banner,left,spawn,streak,destroyed,finalLine,finish,transition,pattern,strike,beamDelay,salvo,shield,slow,rapid,lootCount,lifeFlash,tape,prize}=saved);
- tapeRow=tape[level-1];bits=[];rings=[];words=[];damage=shake=carry=0;
+ ledger=saved.ledger;clockTicks=saved.clockTicks||0;tapeRow=ledger?tape[0]:tape[level-1];bits=[];rings=[];words=[];damage=shake=carry=0;
  land=landscape(level,roundHeight());
- mode(saved.state==='bonus'&&(bonusSeen||!drops.length)?'pause':saved.state);sizeBoard()
+ restoring=true;mode(saved.state==='bonus'&&(bonusSeen||!drops.length)?'pause':saved.state);restoring=false;sizeBoard()
 }

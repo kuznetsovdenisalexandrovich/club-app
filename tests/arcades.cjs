@@ -70,7 +70,7 @@ test('a tutorial freezes the first pickup at the fixed step, never advances the 
  const ctx=vm.createContext({assert});
  vm.runInContext(read('physics.js')+'\n'+game.slice(game.indexOf('function tick()'),game.indexOf('function play()'))+
  render.slice(render.indexOf('function match('),render.indexOf('const pickupSprites'))+`
- let state='run',bonusSeen=false,carry=0,held=0,tapeRow={moves:''};
+ let ledger=null,clockTicks=0,state='run',bonusSeen=false,carry=0,held=0,tapeRow={moves:''};
  const fx=()=>{},animate=()=>{},showBonus=()=>held++,mode=s=>state=s;
  lives=3;score=streak=0;changeLevel(1);banner=0;
  drop({x:52,y:205});match(.065);

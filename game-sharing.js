@@ -81,7 +81,7 @@ async function openGameInvitation(token){
   if(!current())return;
   const data=await gameShareAPI('/'+token+'?platform='+(isInsideVk()?'vk':'tg'));
   if(!current())return;
-  gameInvite=data;
+  gameInvite=data;globalThis.GameInsights?.invitation(data);
   if(data.ref_code){try{localStorage.setItem(REF_PENDING_KEY,data.ref_code)}catch(e){}if(data.kind==='quiz'){
    const flight=attachPendingReferral().catch(()=>{});
    kqReferralFlights.set(token,flight);
