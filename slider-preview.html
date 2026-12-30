@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Тест скидки</title>
+<style>
+:root{color-scheme:light dark;--ink:#17232d;--hint:#595e67;--surface:#fff;--line:#dce1e6;background:#eff2f5}
+@media(prefers-color-scheme:dark){
+ :root{--ink:#f7f8ff;--hint:#bcc7d5;--surface:#212d3a;--line:#485768;background:#121b26}
+}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;padding-top:max(24px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));font:16px/1.35 system-ui;color:var(--ink)}
+main{margin:auto;max-width:416px;background:var(--surface);padding:20px;border-radius:20px;box-shadow:0 10px 24px #0001}
+p{margin:0}
+#price{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:12px 0}
+#pay{font-size:30px;line-height:1.16;font-weight:750}
+s,footer{color:var(--hint)}
+label{display:flex;justify-content:space-between;margin:12px 0 16px}
+input{display:block;width:100%;margin:0;height:48px;cursor:pointer;appearance:none;-webkit-appearance:none;touch-action:pan-y;
+ background:linear-gradient(to right,var(--fill,#49b764) 0 var(--size,5%),var(--line) var(--size,5%) 100%) center/100% 8px no-repeat}
+input::-webkit-slider-thumb{-webkit-appearance:none;height:26px;width:26px;border-radius:50%;border:3px solid white;background:var(--fill,#49b764);box-shadow:0 2px 6px #0003}
+input::-moz-range-thumb{height:20px;width:20px;border:3px solid white;border-radius:50%;background:var(--fill,#49b764)}
+button{cursor:pointer;display:block;width:100%;padding:12px 8px;min-height:48px;border:0;border-radius:14px;background:#ff8855;color:#2c160e;font:inherit;font-weight:650}
+:focus-visible{outline:2px solid #fc7536;outline-offset:3px}
+#note{margin:16px 0}
+[hidden]{display:none}
+footer{max-width:400px;margin:18px auto 0;text-align:center;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<p>Следующий платёж</p>
+<p id="price"><strong id="pay">890 ₽</strong><s>990 ₽</s></p>
+<div id="entry">
+<input aria-label="Скидка в рублях" id="amount" type="range" min="50" max="989" step="1" value="100">
+<label for="amount">Скидка <strong id="off">100 ₽</strong></label>
+</div>
+<p role="status" id="note" hidden></p>
+<button type="button" id="apply" disabled>Применить скидку 100 ₽</button>
+</main>
+<footer>Тестовый режим. Подписка и платежи не изменятся.</footer>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const slider=byId('amount'),button=byId('apply'),entry=byId('entry'),note=byId('note');
+function repaint(){
+ const n=Number(slider.value),p=(n-50)/939;
+ const stops=[[44,179,107],[224,190,53],[238,135,49],[224,69,69]];
+ const i=Math.min(2,Math.floor(p*3)),m=p*3-i;
+ const rgb=stops[i].map((x,j)=>Math.round(x+(stops[i+1][j]-x)*m));
+ slider.style.setProperty('--fill','rgb('+rgb.join(',')+')');
+ slider.style.setProperty('--size','calc('+p*100+'% + '+(13-26*p)+'px)');
+ byId('pay').textContent=(990-n)+' ₽';
+ byId('off').textContent=n+' ₽';
+ button.textContent='Применить скидку '+n+' ₽';
+}
+slider.oninput=repaint;
+slider.onchange=repaint;
+button.onclick=()=>{
+ if(entry.hidden){
+  slider.value='100';entry.hidden=false;note.hidden=true;repaint();
+ }else{
+  entry.hidden=true;note.hidden=false;note.textContent='Скидка '+slider.value+' ₽. К оплате было бы '+(990-Number(slider.value))+' ₽.';
+  button.textContent='Выбрать ещё раз';
+ }
+};
+repaint();button.disabled=false;
+</script>
+</body></html>
