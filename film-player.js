@@ -467,6 +467,7 @@
         if(this.botFallback)this.botFallback.hidden=true;
       }
       this.exhausted=false;this.wrapper.className='native-film'+(this.wrapper.className.includes('club-video-expanded')?' club-video-expanded':'');
+      this.deferredNativeError=false;
       this.sourceWaitStarted=null;this.seekLoading=false;this.restoreSeekTarget=null;this.lastUserSeekTarget=null;
       if(!same)this.index=next;
       this.engine='unknown';this.diagFrame=false;this.hlsReports={};this.fragmentTimeoutAt=null;this.diagnostic('source',{reason:automaticLow?'automatic_low':manual&&!reconnecting?'manual':same?'quality':'automatic'});
@@ -515,7 +516,10 @@
         restorePosition();
         if(this.awaitingSourceStart&&this.wantsPlay&&v.paused)this.play();
       });
-      on('play',()=>{this.lifecycle('play_requested');this.wantsPlay=true;this.arm();});
+      on('play',()=>{
+        if(this.deferredNativeError){if(!v.paused)this.play();return;}
+        this.lifecycle('play_requested');this.wantsPlay=true;this.arm();
+      });
       on('playing',()=>{
         this.awaitingSourceStart=false;
         this.started=true;v.controls=true;this.start.hidden=true;this.start.disabled=false;
@@ -554,6 +558,18 @@
       on('ended',()=>{if(!v.ended)return;this.wantsPlay=false;this.clearTimers();this.position=v.currentTime;this.diagnostic('ended');this.emit('stop');});
       on('error',()=>{
         const code=v.error&&v.error.code||0;
+        // A paused Android film may lose its native playlist while scrubbing
+        // in a hidden WebView. Preserve evidence and the seek, but don't
+        // start another loader or declare a failed viewing without play intent.
+        if(code===4&&this.options.simpleRecovery&&this.diagFrame&&this.engine==='native'&&
+           this.sources[this.index]?.type==='hls'&&/Android/i.test(root.navigator?.userAgent||'')&&
+           !this.wantsPlay&&v.paused&&(document.hidden||this.deferredNativeError)){
+          if(!this.deferredNativeError){
+            this.deferredNativeError=true;
+            this.diagnostic('milestone',{reason:'paused_native_error',media:code});
+          }
+          this.showStart();return;
+        }
         this.failure('media_error',{media:code});
         if(code===4&&this.retryNativeBurst())return;
         // An identical bitstream on another host does not repair decoding.
@@ -606,6 +622,18 @@
     setQuality(quality){this.recentStalls=[];this.wantsPlay=this.wantsPlay||this.exhausted;this.quality=quality;this.panel.hidden=true;this.switchSource(true,true);}
     showStart(){if(!this.exhausted&&!this.destroyed){this.start.hidden=false;this.start.disabled=false;this.start.textContent=this.options.text(this.started?'film.resume':'film.start');}}
     play(){
+      if(this.destroyed)return;
+      if(this.deferredNativeError){
+        this.deferredNativeError=false;this.wantsPlay=true;
+        this.lastProgress=Date.now();
+        // switchSource also refreshes expired links and arms the normal
+        // foreground deadline. Don't count time spent paused as a stall.
+        if(root.Hls?.isSupported()){
+          this.forceHls=true;this.diagnostic('milestone',{reason:'native_to_hls'});
+          this.switchSource(false,true);
+        }else this.switchSource(false);
+        return;
+      }
       if(!this.diagStarted){this.lastProgress=Date.now();this.diagStarted=true;this.diagnostic('play');}
       if(this.refreshing){this.wantsPlay=true;return;}
       if(this.options.refreshSources&&Date.now()>=this.sourcesExpireAt&&Date.now()-this.lastRefresh>60000){this.wantsPlay=true;this.refreshSources();return;}

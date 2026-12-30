@@ -87,3 +87,55 @@ vm.runInNewContext(fs.readFileSync(repo+'/film-player.js','utf8'),ctx);
  }
  Element.prototype.canPlayType=original;
 }
+
+// A background seek on a paused film must not spend any fallback attempts.
+// A paused media element on its own is insufficient evidence of user pause.
+{
+ const original=Element.prototype.canPlayType;Element.prototype.canPlayType=()=> 'probably';
+ ctx.navigator={userAgent:'Android'};
+ for(const mode of ['resume','timeout','destroy','visible','active','no_mse','other','controls','refresh']){
+  const trace=[],faults=[];
+  const p=new ctx.ClubFilmPlayer(new Element('div'),{
+   simpleRecovery:mode!=='other',nativeStartupRecovery:true,
+   sources:['a','b'].map(h=>({url:'https://'+h+'.test/index',type:'hls'})),
+   text:k=>k,onEvent:()=>{},onFault:k=>faults.push(k),onDiagnostic:e=>trace.push(e)});
+  const v=p.video;
+  p.play();v.readyState=4;v.duration=1892;v.fire('playing');v.currentTime=4;v.fire('timeupdate');
+  if(mode==='active')v.paused=true;else p.action('pause');
+  v.seeking=true;v.readyState=1;
+  for(const time of [924,1233]){v.currentTime=time;v.fire('seeking');}
+  ctx.document.hidden=mode!=='visible';ctx.document.fire('visibilitychange');
+  v.error={code:4};v.fire('error');
+  if(['visible','active','other'].includes(mode)){
+   assert.equal(p.engine,'hls',mode);assert(trace.some(e=>e.event==='error'));p.destroy();ctx.document.hidden=false;continue;
+  }
+  v.fire('error');advance(173300);
+  assert.equal(trace.filter(e=>e.reason==='paused_native_error'&&e.media===4&&!e.visible).length,1);
+  assert(!trace.some(e=>['error','hls_error','unavailable','stall'].includes(e.event)));
+  assert.equal(p.engine,'native');assert.equal(p.position,1233);assert.equal(p.failedSources.size,0);
+  assert(!p.wantsPlay&&!p.timer&&!p.hls&&!faults.length);
+  if(mode==='destroy')p.destroy();
+  ctx.document.hidden=false;ctx.document.fire('visibilitychange');advance(5000);
+  assert(v.paused&&!p.wantsPlay&&!p.hls);
+  if(mode==='destroy'){p.play();assert(!p.hls);continue;}
+  assert(!p.start.hidden&&!p.start.disabled);
+  if(mode==='no_mse')ctx.Hls=null;
+  if(mode==='refresh'){
+   p.sourcesExpireAt=0;p.options.refreshSources=()=>{};p.refreshSources=()=>{p.refreshed=true};
+  }
+  if(mode==='controls')v.play();else p.start.onclick();
+  if(mode==='no_mse'){assert.equal(p.index,1);ctx.Hls=Hls;p.destroy();continue;}
+  if(mode==='refresh'){assert(p.refreshed);p.destroy();continue;}
+  assert.equal(p.engine,'hls');assert.equal(p.hls.config.startPosition,1233);
+  assert(p.wantsPlay);assert.equal(p.index,0);assert(!p.deferredNativeError);
+  v.error=null;v.currentTime=0;v.seeking=false;
+  if(mode==='timeout'){
+   advance(8000);assert.equal(p.index,1);assert.equal(p.hls.config.startPosition,1233);
+  }
+  v.fire('loadedmetadata');assert.equal(v.currentTime,1233);
+  v.readyState=4;v.currentTime=1234;v.fire('timeupdate');assert(p.diagFrame);
+  p.destroy();
+ }
+ Element.prototype.canPlayType=original;delete ctx.navigator;
+ console.log('OK paused background HLS seek, resume, timeout, controls, close and active error');
+}
