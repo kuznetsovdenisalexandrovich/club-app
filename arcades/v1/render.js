@@ -107,7 +107,9 @@ function drawWorld(){
  c.globalAlpha=1;
  if(strike)drawStrike();
  for(const d of drops)drawDrop(d);
- for(const w of words){
+ // The first pickup spawns on top of the floating sale caption. Keep the
+ // caption in the simulation, but do not freeze it behind the pickup.
+ for(const w of state==='bonus'?[]:words){
   if(w.y<58||enemies.some(e=>Math.abs((e.home||e.x)-w.x)<109&&w.y>e.y-70&&w.y<e.y+40))continue;
   if(words.some(v=>v!==w&&v.life>w.life&&Math.abs(v.y-w.y)<32&&Math.abs(v.x-w.x)<115))continue;
   c.globalAlpha=Math.min(1,w.life*4);box(w.x-57,w.y-11,114,22,ink);print(w.s,w.x,w.y,15,w.col,106)
