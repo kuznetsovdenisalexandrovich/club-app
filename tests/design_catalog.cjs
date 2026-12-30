@@ -22,7 +22,7 @@ test('A stale global counter does not invalidate a pending top-up for a design',
  assert.equal(ctx.pointsOrder,null);assert.equal(ctx.result,5000);
 });
 test('The level list reflects current design rules without changing detached rows or depending on the catalog',async()=>{
- const code=html.slice(html.indexOf('async function levelLabels('),html.indexOf(' return {levelLabels,open:designOpen'));
+ const code=html.slice(html.indexOf('async function levelLabels('),html.indexOf(' async function showGift('));
  const ctx={API_URL:'',names:{terra:'Терра',mono:'Моно'},make:(tag,cls,label)=>label,
    apiRequest:async()=>({items:[{key:'mono',level:9},{key:'terra',level:10},{key:'missing',level:9}]})};
  vm.runInNewContext(code,ctx);
