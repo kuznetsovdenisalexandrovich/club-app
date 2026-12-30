@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1039 -->
+<!-- FILE_VERSION: index-v1040 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1039';
+window.CLUB_BUILD_ID = 'app-v1040';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -14294,7 +14294,7 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
        Причина: описание — второй по силе продавец, часть людей покупает
        именно с него, не досмотрев фильм. -->
   <div class="film-offers" style="width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px">
-    <button class="lec-link-btn access-btn" id="funnel-buy" onclick="funnelBuy()" data-text="funnel.buy">Получить доступ в клуб</button>
+    <button class="lec-link-btn access-btn" id="funnel-buy" onclick="funnelBuy(window.FilmButtonTest?.click())" data-text="funnel.buy">Получить доступ в клуб</button>
     <button class="lec-link-btn funnel-secondary" id="funnel-about" onclick="funnelAbout()" data-text="funnel.about">Узнать подробнее о клубе</button>
   </div>
   <button type="button" class="funnel-share" onclick="shareFilm()" data-text="share.film">Поделиться фильмом</button>
@@ -22882,7 +22882,10 @@ function switchView(name, preserveGame) {
   if(name!=='points-info'&&document.getElementById('view-points-info')?.classList.contains('active'))resetPointsPurchase();
   if(name!=='games'&&typeof kqLeave==='function')kqLeave();
   if(name!=='games'&&typeof ggLeave==='function')ggLeave();
-  if(name!=='access')accessPageEpoch++;
+  if(name!=='access'){
+    accessPageEpoch++;
+    if(name!=='payment-help')globalThis.FilmButtonTest?.leave();
+  }
   if(name!=='reviews')window.ClubReviews?.stop();
   bwClose();
   // A direct lesson replaces the DOM, but does not change the catalog signature.
@@ -30105,6 +30108,7 @@ function applyAppTexts(){
   try { applyVkDmNotes(); } catch(e){}   // v382: приписка над кнопками личики в ВК
   document.querySelectorAll('[data-text]').forEach(el => {
     const key = el.getAttribute('data-text');
+    if(key==='funnel.buy' && globalThis.FilmButtonTest?.keep())return;
     // Поздний ответ с общими текстами не должен подменять условия активного предложения.
     if ((key==='bw.bar' || key==='bw.sub') && document.getElementById('bonus-bar')?.classList.contains('on')) return;
     const val = t(key);
@@ -35925,7 +35929,112 @@ function contentFromUrl(){
    показывался, но ПОД приложением, за краем экрана. Denis видел просто
    главную. Тот же класс, что ловили 14.08 с кнопкой «Получить доступ». */
 // A public deep link owns the foreground even if the private profile is down.
+// Only the guest action under the film. Independent of the experiment after the film.
+window.FilmButtonTest=(()=>{
+  let active=null, access=null, buttonWatch=null, plansWatch=null;
+  const labels={A:'ПОЛУЧИТЬ ДОСТУП',B:'ПОЛУЧИТЬ ДОСТУП К КЛУБУ'};
+  const variant=function(owner){
+    let x=2166136261;
+    for(const ch of 'film-button:v1:'+owner)x=Math.imul(x^ch.charCodeAt(0),16777619);
+    return Math.imul(x^(x>>>16),0x45d9f3b)<0?'B':'A';
+  }
+  const owner=function(){
+    if(!telegramId||isMember||isPaused||window.__adminPreview||new URLSearchParams(location.search).has('view'))return '';
+    const n=Number(telegramId);
+    return Number.isSafeInteger(n)&&n?String(n):'';
+  }
+  const emit=function(test,action){
+    try{
+      if(!test||test.id!==owner()||test.sent.has(action))return;
+      const auth=ivIdent();
+      if(!auth.tg_init&&!auth.vk_query&&!savedSessionToken())return;
+      test.sent.add(action);
+      const tag=appStartParam();
+      const body=JSON.stringify({...auth,event:'film_button_v1',ref:test.arm+':'+action,
+        entry_source:/^(ig|tt|yt|tg|vk|web|email|film)_[a-z0-9_-]{1,48}$/.test(tag)?tag:''});
+      const post=()=>fetch(API_URL+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true});
+      // One idempotent retry for telemetry only. Never replay a purchase action.
+      Promise.resolve().then(post).then(r=>{if(r.status>=500)throw Error()}).catch(()=>{
+        setTimeout(()=>{try{if(owner()===test.id)post().catch(()=>{})}catch(ignore){}},1600);
+      });
+    }catch(ignore){}
+  }
+  const watch=function(node,show){
+    if(!node)return;
+    let observer,done=false;
+    const stop=()=>{done=true;observer?.disconnect();document.removeEventListener('visibilitychange',check)};
+    const check=function(){
+      try{
+        if(done||document.hidden||!node.isConnected)return;
+        const r=node.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+        if(!r.width||!r.height||!node.contains(document.elementFromPoint(x,y)))return;
+        if(show())stop();
+      }catch(ignore){}
+    }
+    if(typeof IntersectionObserver==='function'){
+      observer=new IntersectionObserver(check,{threshold:[0,.5,.9,1]});
+      observer.observe(node);
+    }
+    document.addEventListener('visibilitychange',check);
+    requestAnimationFrame(check);
+    setTimeout(check,450);
+    return stop;
+  }
+  const shown=function(test){
+    if(!test||test!==active||test.id!==owner())return false;
+    if(test.seen==null)test.seen=performance.now();
+    emit(test,'shown');
+    return true;
+  }
+  const sync=function(){
+    try{
+      const b=document.getElementById('funnel-buy');
+      if(!b)return;
+      const id=owner();
+      buttonWatch?.();
+      if(!id){
+        if(active){b.textContent=t('funnel.buy');active=null}
+        return;
+      }
+      if(active?.id!==id)active={id,arm:variant(id),sent:new Set()};
+      const test=active;
+      b.textContent=labels[test.arm];
+      if(!test.sent.has('shown'))buttonWatch=watch(b,()=>shown(test));
+    }catch(ignore){}
+  }
+  const click=function(){
+    try{
+      const test=active;
+      if(!shown(test))return null;
+      if(!test.clicked){
+        test.clicked=true;
+        emit(test,performance.now()-test.seen<=10000?'quick':'click');
+      }
+      return test;
+    }catch(ignore){return null}
+  }
+  const page=function(test){
+    plansWatch?.();
+    access=test&&test===active?test:null;
+  }
+  const plans=function(){
+    try{
+      if(!access)return;
+      const test=access;
+      plansWatch?.();
+      plansWatch=watch(document.querySelector('#access-buttons [data-payment-plan]'),()=>{
+        if(access!==test)return false;
+        emit(test,'plans');return true;
+      });
+    }catch(ignore){}
+  }
+  return {sync,click,page,plans,variant,
+    keep:()=>!!active, current:()=>access,signal:action=>emit(access,action),
+    leave:()=>page(null)};
+})();
+
 function syncFilmMemberActions(){
+  globalThis.FilmButtonTest?.sync();
   for(const button of document.querySelectorAll('#funnel-buy,#funnel-login,#funnel-after [onclick="funnelBuy()"]')){
     button.style.display=isMember||isPaused?'none':'';
   }
@@ -44721,17 +44830,17 @@ function funnelRewatch(){
    Поэтому сначала гасим воронку и поднимаем оболочку (демо-режим), и лишь
    потом открываем оплату. Заодно человек, вернувшись с оплаты, оказывается в
    приложении, а не на экране фильма, — и апп ловит платёж своим опросом. */
-function funnelBuy(){
+function funnelBuy(buttonVisit){
   if(isPaused){openPauseSheet();return;}
   if(isMember){funnelLeave(false);switchView('portal');return;}
   // ⚠️ ЗАСЛОНКА ПЕРЕД ОПЛАТОЙ ВАЖНЕЕ ВСЕГО: ссылка на оплату приходит
   // СООБЩЕНИЕМ от бота, и без разрешения человек упрётся в вечное ожидание
-  if (!ensureBotAccess(funnelBuy)) return;
+  if (!ensureBotAccess(()=>funnelBuy(buttonVisit))) return;
   /* [stated] Denis 23.08: «пускай фильм идёт фоном и на странице оплаты,
      кому надо — нажмут паузу» — начатый фильм сворачивается в PiP */
   funnelLeave(true);
   enterDemoMode({deferContent:true});
-  openAccessPage();
+  openAccessPage(false,buttonVisit);
 }
 
 /* Общий выход из воронки. Раньше эти шаги были размазаны по трём функциям, и
@@ -44842,6 +44951,7 @@ function filmDockShut(ev,forPurchase=false){
 }
 
 function filmChipReturn(){
+  globalThis.FilmButtonTest?.signal('back');
   const chip = document.getElementById('film-chip');
   if (chip) setFilmShortcut(chip,false);
   const scr = document.getElementById('funnel-screen');
@@ -45827,15 +45937,16 @@ function preparePurchasePage(){
   }
 }
 var accessPageEpoch=0;
-async function openAccessPage(direct){
+async function openAccessPage(direct,buttonVisit){
   const financeStart=appStartParam();
   if(isFinanceEntry(financeStart)&&(!financeProfile||financeProfile.id!==String(telegramId))){openFinanceEntry(financeStart);return;}
   if (isPaused){ openPauseSheet(); return; }   // v427
-  if (!ensureBotAccess(function(){ openAccessPage(direct); })) return;
+  if (!ensureBotAccess(function(){ openAccessPage(direct,buttonVisit); })) return;
   rememberPurchaseReturn();
   preparePurchasePage();
   switchView('access');
   const epoch=++accessPageEpoch;
+  globalThis.FilmButtonTest?.page(buttonVisit);
   const owner=String(telegramId);
   const current=()=>epoch===accessPageEpoch&&owner===String(telegramId)&&document.getElementById('view-access').classList.contains('active');
   // The film may already be playing while its signed profile read is still in flight.
@@ -45855,6 +45966,7 @@ async function openAccessPage(direct){
   const hasVkIdent = typeof isInsideVk === 'function' && isInsideVk()
                      && !!(typeof vkUserId === 'function' && vkUserId());
   if(pendingProfile){
+    globalThis.FilmButtonTest?.signal('profile_wait');
     el.innerHTML='<div class="film-profile-wait" role="status">Проверяем подписку…</div>';
     // Keep help available during a slow read. Do not retry checkout or start another read.
     const helpTimer=setTimeout(()=>{
@@ -45871,6 +45983,7 @@ async function openAccessPage(direct){
   if (filmEntry && (telegramId || hasVkIdent || savedSessionToken()) &&
       (!financeProfile || financeProfile.id!==owner)) {
     // Don't sell a second subscription on an unconfirmed profile. No automatic checkout.
+    globalThis.FilmButtonTest?.signal('failure');
     el.innerHTML = filmAccessUnavailable();
     return;
   }
@@ -45886,11 +45999,13 @@ async function openAccessPage(direct){
     if(!current())return;
     if (provider.regular === 'server') {
       renderServerPaymentChoices();
+      globalThis.FilmButtonTest?.plans();
       // access_open уже записан до выбора провайдера.
       return;
     }
   } catch(e) {
     if(current()){
+      globalThis.FilmButtonTest?.signal('failure');
       el.innerHTML = accessLinksErrorHtml(false,'',true);
       try{
         if(!checkoutFailuresReported.has('config') && typeof window.__reportError==='function'){
@@ -46017,7 +46132,7 @@ async function retryFilmAccess(button){
     if(!button.isConnected||id!==String(telegramId)||serial!==accessPageEpoch||!button.closest('#view-access.active'))return;
     if(isPaused){openPauseSheet();return;}
     if(isMember){switchView('portal');return;}
-    openAccessPage();
+    openAccessPage(false,globalThis.FilmButtonTest?.current());
   }finally{button.disabled=false;}
 }
 function accessLinksErrorHtml(promo=false,plan="",configFailed=false){
@@ -46054,6 +46169,8 @@ function renderServerPaymentChoices(){
 async function chooseServerPayment(plan){
   if(serverPaymentBusy)return;
   serverPaymentBusy=true;
+  globalThis.FilmButtonTest?.signal('plans');
+  globalThis.FilmButtonTest?.signal('choose');
   const status=document.getElementById('server-payment-status');
   const epoch=accessPageEpoch;
   const current=()=>epoch===accessPageEpoch&&status===document.getElementById('server-payment-status')&&document.getElementById('view-access').classList.contains('active');
@@ -46065,8 +46182,10 @@ async function chooseServerPayment(plan){
     if(!current())return;
     window._paymentLinks=[{link:links[plan+'_link']}];
     if(status)status.textContent='Ссылка готова';
+    globalThis.FilmButtonTest?.signal('link');
     goToPayment(0);
   }catch(e){
+    if(current())globalThis.FilmButtonTest?.signal('failure');
     reportCheckoutFailure(e,plan);
     if(current())status.innerHTML=accessLinksErrorHtml(false,plan);
   }finally{
