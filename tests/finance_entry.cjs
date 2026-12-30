@@ -94,3 +94,17 @@ test('a standard link cannot silently override an existing grant',async()=>{
  assert.match(body.firstElementChild.textContent,/персональное предложение/);assert.equal(posts.length,0);
  assert(!body.innerHTML.includes('data-change-card'));
 });
+test('discount100 enters only the verified member slider, without any charge',async()=>{
+ for(const profile of [{member:true},{member:true,paused:true},{member:false},{id:'404',member:true}]){
+  const {c,calls}=fixture(); c.financeProfile={id:'123',...profile};
+  c.openFreeDiscount=flag=>calls.push(flag);await c.openFinanceEntry('discount100');
+  assert.deepEqual(calls,profile.id?[]:profile.member&&!profile.paused?[true]:['status']);
+ }
+});
+test('MAX and VK bot links reach the same exact finance entry',()=>{
+ for(const [search,hash,WebApp] of [['','#discount100'],['?WebAppStartParam=discount100',''],['','',{initDataUnsafe:{start_param:'discount100'}}]]){
+  const c={location:{search,hash},URLSearchParams,WebApp};c.window=c;
+  vm.runInNewContext(part('function appStartParamUnfiltered(','/* Ссылка с кодом результата:')+part('function isFinanceEntry(','let profileReadyResolve'),c);
+  assert.equal(c.appStartParamUnfiltered(),'discount100');assert(c.isFinanceEntry('discount100'));assert(!c.isFinanceEntry('discount100extra'));
+ }
+});

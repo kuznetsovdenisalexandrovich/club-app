@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1031 -->
+<!-- FILE_VERSION: index-v1032 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1031';
+window.CLUB_BUILD_ID = 'app-v1032';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -12547,6 +12547,9 @@ body:has(#view-schedule.active){overflow-x:clip}
 #demo-entry-overlay .payment-help-link{min-height:44px;margin:0;background:none;border:0;font-family:inherit}
 :is(#demo-entry-overlay,#promo-t1r-overlay,#freediscount-overlay,#postcancel-overlay) :is(.lec-link-btn,.sm-btn),
 #live-entry-overlay[data-compact-dialog] .access-btn{color:var(--text)}
+#freediscount-overlay.bot-offer #freediscount-body .sm-btn{background:#ff8855;color:#2c160e;min-height:48px;font-weight:700}
+#freediscount-overlay.bot-offer #freediscount-body>.sm-hint+.sm-hint,
+#freediscount-overlay.bot-offer .sm-slider-value{margin-top:12px!important}
 #postcancel-body .access-btn{min-height:44px;margin:0}
 #postcancel-body .ai-question-input{box-sizing:border-box;width:100%;margin:0}
 #now-event-card,#now-pop-text,#now-pop-title{overflow-wrap:anywhere}
@@ -24613,7 +24616,7 @@ let financeProfile = null;
 let financeEntrySerial = 0;
 let pendingWebFinance = '';
 function isFinanceEntry(target){
-  return ['card','karta','card30','card990','subscription'].includes(target);
+  return ['card','karta','card30','card990','subscription','discount100'].includes(target);
 }
 let profileReadyResolve = null;
 let profileReady = new Promise(function(res){ profileReadyResolve = res; });
@@ -25056,6 +25059,9 @@ async function openFinanceEntry(target, retry){
     }
     if(serial!==financeEntrySerial||!overlay.classList.contains('open'))return;
     if(!telegramId||!known())throw new Error('identity_unconfirmed');
+    if(target==='discount100'&&financeProfile.member&&!financeProfile.paused){
+      closeSubManage();openFreeDiscount(true);return;
+    }
     if(target==='card30'||target==='card990'||((target==='card'||target==='karta')&&financeProfile.member&&!financeProfile.paused)){
       closeSubManage();openCardChange(target);return;
     }
@@ -25071,7 +25077,7 @@ async function openFinanceEntry(target, retry){
     const recovery=document.createElement('div');recovery.className='finance-entry-recovery';
     recovery.append(message,again);
     // A generic bot entry cannot carry a price promise.
-    if(target!=='card30'&&target!=='card990')recovery.append(bot);
+    if(target!=='discount100'&&target!=='card30'&&target!=='card990')recovery.append(bot);
     body.append(recovery);
   }
 }
@@ -25315,7 +25321,10 @@ function cfInviteOpen(){
    тратит скидка любого размера. Счётчик обнуляется из дашборда */
 let freeDiscountRevision=0, freeDiscountStatus=null;
 const freeDiscountApplying=new Set();
-function openFreeDiscount(){
+let freeDiscountFromBot=false;
+function openFreeDiscount(fromBot=false){
+  freeDiscountFromBot=fromBot===true;
+  document.getElementById('freediscount-overlay').classList.toggle('bot-offer',freeDiscountFromBot);
   document.getElementById('freediscount-overlay').classList.add('open');
   document.getElementById('freediscount-body').innerHTML =
     '<div class="sm-hint" style="padding:24px 0;text-align:center">Загружаю…</div>';
@@ -25363,11 +25372,15 @@ function renderFreeDiscount(){
     body.innerHTML = `<div class="sm-hint">${escapeHtml(t('freediscount.none_left'))}</div>`;
     return;
   }
-  /* Начальное положение — половина платежа: середина ползунка как предложение,
-     а не крайность. Шаг 1 ₽ позволяет выбрать платёж ровно 1 ₽ */
-  const start = Math.min(max, Math.max(min, Math.round((s.cost || 990) / 2 / 10) * 10));
+  if (freeDiscountFromBot && (!s.can_use_free_discount || !s.is_member || s.cancelled || s.card_change_pending ||
+       s.paused || s.restoration?.allowed || s.discount_unknown || max<min || !(Number(s.cost)>max))){
+    body.textContent='Сейчас скидка на продление недоступна.';
+    return;
+  }
+  // Bot links preview 100 ₽. Keep the existing suggestion elsewhere.
+  const start = Math.min(max, Math.max(min, freeDiscountFromBot ? 100 : Math.round((s.cost || 990) / 2 / 10) * 10));
   body.innerHTML =
-    `<div class="sm-hint" style="line-height:1.55">${escapeHtml(t('freediscount.text'))} ${escapeHtml(t('discount.floor'))}</div>`
+    `<div class="sm-hint" style="line-height:1.55">${escapeHtml(t('freediscount.text'))} ${escapeHtml(t('discount.floor').replace(/ (₽)/g,'\u00a0$1'))}</div>`
     + `<div class="sm-hint" style="margin-top:8px">${escapeHtml(t('freediscount.left_label'))} ${plural(left, 'скидка', 'скидки', 'скидок')}.</div>`
     + `<div class="sm-slider-value" id="fd-preview"></div>`
     + `<div class="sm-slider-row">`
@@ -25385,6 +25398,10 @@ function updateFreeDiscountPreview(){
   smSliderFill(slider);
   const amount = parseInt(slider.value, 10);
   const left = Math.max((freeDiscountStatus.cost || 0) - amount, 0);
+  if(freeDiscountFromBot){
+    preview.innerHTML = `Скидка <b>${amount}&nbsp;₽</b>. К оплате <b>${+left.toFixed(2)}&nbsp;₽</b> вместо ${Number(freeDiscountStatus.cost)}&nbsp;₽`;
+    return;
+  }
   preview.innerHTML = `скидка <b>${amount} ₽</b> → заплатишь <b>${left} ₽</b> вместо ${freeDiscountStatus.cost} ₽`;
 }
 let freeDiscountArmed = false;
@@ -35135,6 +35152,7 @@ const DEEPLINKS = {
      чтобы пользователи через приложение ходили карту менять». Ведёт прямо в
      окно смены карты: у участника — с кнопкой запуска, у остальных — на главную.
      guests:false осознанно: гостю менять нечего */
+  'discount100': { go: () => openFinanceEntry('discount100'), guests: false },
   'card30':      { go: () => openFinanceEntry('card30'), guests: false },
   'card990':     { go: () => openFinanceEntry('card990'), guests: false },
   'card':        { go: () => openCardChange(),            guests: false },
@@ -35846,6 +35864,7 @@ const PARAM_LINKS = {
   'gs':      { param: 'ключ игры',   label: 'Игра — сразу партия',             guests: true  },
   'g':       { param: 'ключ игры',   label: 'Игра — правила',                  guests: true  },
   'pay':     { param: 'метка источника', label: 'Оплата с меткой',             guests: true  },
+  'discount100': { param: '', label: 'Скидка без баллов · выбрать сумму', guests: false },
   'card30':  { param: '', label: 'Смена карты · 30 дней за 1 ₽ (персонально)', guests: false },
   'card990': { param: '', label: 'Смена карты · 990 ₽', guests: false },
   'card':    { param: '',            label: 'Смена карты (для бота)',           guests: false },
