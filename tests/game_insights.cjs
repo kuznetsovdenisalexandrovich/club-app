@@ -76,3 +76,13 @@ test('a Plan challenge is attributed to the sender once and does not leak to Inv
  assert.equal(a.delivered.at(-1).entry,'catalog');
  assert.equal(a.delivered.at(-1).source,'')
 });
+test('Wolf distinguishes direct links from shared scores and keeps the campaign',async()=>{
+ for(const [target,entry] of [['gs_wolf','link'],['gs_wolf_l7s90000','friend']]){
+  const a=app(target+'__vk_wall02');
+  assert.equal(a.m.clean(target+'__vk_wall02'),target);
+  a.m.open('wolf');await next();
+  assert.equal(a.delivered[0].entry,entry);
+  assert.equal(a.delivered[0].source,'vk_wall02');
+  assert.equal(a.delivered[0].game,'wolf');
+ }
+});

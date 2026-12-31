@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1042 -->
+<!-- FILE_VERSION: index-v1043 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1042';
+window.CLUB_BUILD_ID = 'app-v1043';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -13363,6 +13363,11 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
               <span class="game-category-title">План горит</span>
               <span class="arcade-badge">Откроется 01.01</span>
             </button>
+            <button type="button" class="card upcoming" id="wolf-launch" aria-disabled="true" data-access="soon">
+              <img src="arcades/wolf/cover.png" alt="" width="720" height="480" loading="lazy">
+              <span class="game-category-title">Запуск на яйцах</span>
+              <span class="arcade-badge">Откроется 02.01</span>
+            </button>
           </div>
           <div id="arcade-message" role="status"></div>
         </section><section id="kq-panel" hidden></section><div id="gg-list" style="display:none"></div>
@@ -19548,12 +19553,18 @@ document.getElementById('sales-video-banner').style.backgroundImage='url("'+wind
 #gg-root .arcade-grid .game-category-title{font-size:14px;min-height:0;overflow-wrap:anywhere;padding:0 12px}
 #gg-root .arcade-grid .game-category-meta{padding:0 12px;min-height:0;font-size:13px;font-weight:700;color:var(--gg-ink)}
 #gg-root .arcade-grid .game-category-meta:empty{display:none}
-#gg-root #plan-launch.upcoming{filter:grayscale(1);cursor:default}
-#gg-root #plan-launch.upcoming img{filter:brightness(.7)}
-#gg-root #plan-launch:is(.upcoming,[data-access=members]) .arcade-badge{background:#282741;color:#f2f2ff;box-shadow:inset 0 0 0 1px #918daf;line-height:1.28;white-space:normal}
-#gg-root #plan-launch .arcade-badge{overflow-wrap:anywhere}
+#gg-root :is(#plan-launch,#wolf-launch).upcoming{filter:grayscale(1);cursor:default}
+#gg-root :is(#plan-launch,#wolf-launch).upcoming img{filter:brightness(.7)}
+#gg-root :is(#plan-launch,#wolf-launch):is(.upcoming,[data-access=members]) .arcade-badge{background:#282741;color:#f2f2ff;box-shadow:inset 0 0 0 1px #918daf;line-height:1.28;white-space:normal}
+#gg-root :is(#plan-launch,#wolf-launch) .arcade-badge{overflow-wrap:anywhere}
 #gg-root #arcade-message{color:var(--gg-ink);font:500 15px/1.45 var(--gg-font-body)}
 html:not([data-games-category=arcades]) #gg-root .arcade-title,html[data-games-category=arcades] #gg-root .gg-head :is([data-text="games.title"],.gg-head-sub){display:none}
+@media(max-width:699px){
+ #gg-root .arcade-grid #wolf-launch:last-child:nth-child(odd){grid-column:1/-1;display:grid;grid-template-columns:38% minmax(0,1fr);grid-template-rows:auto auto;align-content:center;align-items:center;padding:11px 12px;gap:12px}
+ #gg-root #wolf-launch img{grid-row:1/3;align-self:center;border-radius:8px}
+ #gg-root #wolf-launch .game-category-title{padding:0;align-self:end}
+ #gg-root #wolf-launch .arcade-badge{align-self:start;justify-self:start;margin:0;max-width:100%}
+}
 @media(min-width:700px){#gg-root .arcade-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #gg-root :is(#arcade-shelf button,.kq-categories>.card):focus-visible{outline:2px solid var(--gg-accent);outline-offset:2px}
 #gg-root .kq-categories>.card:focus-visible{outline-offset:-3px}
@@ -19629,7 +19640,7 @@ window.GameInsights=(()=>{
   const raw=appStartParamUnfiltered()||'';
   const target=String(appStartParam()||'');
   const destination=target.replace(/_(?:[0-9]+|u[0-9a-z]{8})$/,'');
-  const shared=(game==='invasion'||game==='plan')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
+  const shared=(game==='invasion'||game==='plan'||game==='wolf')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
   const link=!usedLink&&(shared||['g_'+game,'gs_'+game].includes(destination)||
     game.startsWith('quiz_')&&target==='kq_'+game.slice(5)||
     game==='gods'&&/^quiz(?:_|$)|^games_gods$/.test(target));
@@ -19695,94 +19706,111 @@ window.ClubArcades=(()=>{
  const request=(path,body)=>apiRequest(API_URL+'/arcades/'+path,{
    method:'POST',headers:{...sessionHeaders(),'Content-Type':'application/json'},body:JSON.stringify(body)
  },12000);
- const planCard=()=>document.getElementById('plan-launch');
- const planBadge=()=>planCard().querySelector('.arcade-badge');
- let game='invasion',planEpoch=0,alarm,identity='',deadline=0;
- function planState(kind){
-  const card=planCard(),badge=planBadge();
-  const labels={soon:'Откроется 01.01',members:'Для участников',error:'Повторить',loading:'Открываем…'};
+ const scheduled={
+  plan:{title:'План горит',date:'01.01',rev:1041},
+  wolf:{title:'Запуск на яйцах',date:'02.01',rev:1043}
+ };
+ let game='invasion',identity='',deadline=0;
+ const cardFor=id=>document.getElementById(id+'-launch');
+ const titles=Object.keys(scheduled);
+ function showCard(id,kind){
+  const card=cardFor(id),badge=card.querySelector('.arcade-badge');
+  const labels={soon:'Откроется '+scheduled[id].date,members:'Для участников',error:'Повторить',loading:'Открываем…'};
   card.classList.toggle('upcoming',kind==='soon');
   card.setAttribute('aria-disabled',String(kind==='soon'||kind==='loading'));
   card.dataset.access=kind;
   let best=0;
-  try{best=Number(localStorage.getItem('plan1.'+owner()+'.best'))||0}catch{}
-  badge.textContent=labels[kind]||(best>0?best.toLocaleString('ru-RU')+' '+({one:'очко',few:'очка'}[new Intl.PluralRules('ru').select(best)]||'очков'):'Новая');
-  badge.classList.toggle('record',kind==='play'&&best>0);
+  try{best=Number(localStorage.getItem(id+'1.'+owner()+'.best'))||0}catch{}
+  const unit=id==='wolf'?'₽':({one:'очко',few:'очка'}[new Intl.PluralRules('ru').select(best)]||'очков');
+  badge.textContent=labels[kind]||(best>0?best.toLocaleString('ru-RU')+' '+unit:'Новая');
+  badge.classList.toggle('record',kind==='play'&&best>0)
  }
- function clearPlan(){
-  ++planEpoch;clearTimeout(alarm);
- }
- function scheduleCheck(seconds){
-  clearTimeout(alarm);
-  alarm=setTimeout(()=>{if(shelf().hidden)return;if(frame&&deadline&&performance.now()>=deadline){close();return}void checkPlan(false)},Math.max(120,Math.min(86400000,seconds*1000+120)));
- }
- async function checkPlan(direct=false){
-  if(shelf().hidden||frame&&game!=='plan')return;
-  clearPlan();
-  const id=planEpoch,who=owner();
-  const stale=()=>id!==planEpoch||shelf().hidden||frame&&game!=='plan';
-  if(direct){++sequence;button().disabled=false;label().textContent='';message('');planState('loading')}
-  if(frame&&deadline){
-   const cutoff=deadline;
-   alarm=setTimeout(()=>{if(!stale()&&frame&&deadline===cutoff)close()},Math.max(0,cutoff-performance.now()));
+ function cancelAccess(){
+  for(const id of titles){
+   const item=scheduled[id];
+   clearTimeout(item.timer);item.req=null;
+   if(cardFor(id).dataset.access==='loading')showCard(id,'error')
   }
+ }
+ function scheduleCheck(id,seconds){
+  const item=scheduled[id];
+  clearTimeout(item.timer);
+  item.timer=setTimeout(()=>{
+   if(shelf().hidden||frame&&game!==id)return;
+   if(frame&&deadline&&performance.now()>=deadline){close();return}
+   void checkAccess(id)
+  },Math.max(120,Math.min(86400000,seconds*1000+120)))
+ }
+ async function checkAccess(id,direct=false){
+  if(shelf().hidden||frame&&game!==id)return;
+  if(direct){
+   ++sequence;cancelAccess();button().disabled=false;label().textContent='';message('');showCard(id,'loading');
+   window.ClubAppRescue?.target('gs_'+id)
+  }
+  const item=scheduled[id],who=owner(),req=item.req={};
+  clearTimeout(item.timer);
+  const stale=()=>req!==item.req||shelf().hidden||frame&&game!==id;
+  if(frame&&deadline)scheduleCheck(id,(deadline-performance.now())/1000);
   let access;
   for(let n=0;n<2;n++){
    try{
-    access=await request('open/plan',{});
+    access=await request('open/'+id,{});
     if(typeof access?.allowed!=='boolean'||!Number.isFinite(access.now)||!Number.isFinite(access.opens))throw Error();
-    break;
+    break
    }catch(e){
     if(stale())return;
     if(!n&&!(e.status<500))continue;
-    if(frame&&deadline&&performance.now()>=deadline)close();
-    if(!frame){planState('error');if(direct)message('Не удалось проверить доступ. Попробуй ещё раз.')}
-    else if(deadline) scheduleCheck(Math.min(30,(deadline-performance.now())/1000));
-    return;
+    if(frame&&deadline&&performance.now()>=deadline){close();return}
+    if(!frame){showCard(id,'error');if(direct)message('Не удалось проверить доступ. Попробуй ещё раз.')}
+    else if(deadline)scheduleCheck(id,Math.min(30,(deadline-performance.now())/1000));
+    if(direct)refreshOthers(id);
+    return
    }
   }
   if(stale())return;
-  if(who!==owner())return checkPlan(direct);
-  clearTimeout(alarm);
+  if(who!==owner())return checkAccess(id,direct);
+  clearTimeout(item.timer);
   if(frame&&identity!==who){close();return}
   if(!access.allowed){
-   deadline=0;
-   if(frame)close();
+   if(frame){close();return}
    const soon=access.locked==='soon';
-   planState(soon?'soon':'members');
+   showCard(id,soon?'soon':'members');
    if(direct)window.ClubAppRescue?.mark?.('gate');
-   if(soon)scheduleCheck(access.opens-access.now);
-   if(direct&&!soon)message('Сейчас «План горит» доступен участникам клуба.');
-   return;
+   if(soon)scheduleCheck(id,access.opens-access.now);
+   if(direct&&!soon)message('Сейчас «'+item.title+'» доступен участникам клуба.');
+   if(direct)refreshOthers(id);
+   return
   }
-  if(planCard().dataset.access==='error'&&!button().disabled)message('');
-  planState('play');
+  showCard(id,'play');
   if(direct&&!frame){
-   const ticket=++sequence;
    identity=who;
-   window.ClubAppRescue?.target('gs_plan');
-   mount('plan',access,ticket)
+   mount(id,access,++sequence)
   }
-  deadline=access.until?performance.now()+Math.max(0,access.until-access.now)*1000:0;
-  if(deadline)scheduleCheck(access.until-access.now);
+  if(frame)deadline=access.until?performance.now()+Math.max(0,access.until-access.now)*1000:0;
+  if(access.until)scheduleCheck(id,access.until-access.now)
  }
- function planTap(){
-  const status=planCard().dataset.access;
+ function refreshOthers(skip){
+  if(shelf().hidden||frame||titles.some(k=>cardFor(k).dataset.access==='loading'))return;
+  for(const id of titles)if(id!==skip)void checkAccess(id)
+ }
+ function cardTap(id){
+  const status=cardFor(id).dataset.access;
   if(status==='loading'||status==='soon')return;
   if(status==='members'){
    clubGameReturn={arcade:true,owner:telegramId,scroll:scrollY};
    switchView('club-info');return
   }
-  void checkPlan(true)
+  void checkAccess(id,true)
  }
- function refreshPlan(){
-  if(shelf().hidden||frame&&game!=='plan')return;
-  if(frame&&(identity!==owner()||deadline&&performance.now()>=deadline)){close();return}
-  if(!frame&&planCard().dataset.access==='loading')return;
-  void checkPlan()
+ function refreshAccess(){
+  if(shelf().hidden)return;
+  if(!frame)return refreshOthers();
+  if(!scheduled[game])return;
+  if(identity!==owner()||deadline&&performance.now()>=deadline){close();return}
+  void checkAccess(game)
  }
- function authorizePlan(win){
-  if(frame&&game==='plan'&&win===frame.contentWindow&&identity===owner()&&pass?.allowed)return {owner:identity};
+ function authorize(win,id){
+  if(frame&&game===id&&win===frame.contentWindow&&identity===owner()&&pass?.allowed&&(!deadline||performance.now()<deadline))return {owner:identity};
   return null
  }
 
@@ -19828,20 +19856,19 @@ window.ClubArcades=(()=>{
  }
 
  function close(){
-  ++sequence;clearTimeout(timer);clearPlan();
+  ++sequence;clearTimeout(timer);cancelAccess();
   button().disabled=false;label().textContent='';
-  if(!frame&&planCard().dataset.access==='loading')planState('error');
   if(!frame)return;
   try{frame.contentWindow.stopArcade?.();if(mode==='run')frame.contentWindow.pause?.()}catch{}
   try{frame.contentWindow.ArcadeHaptics?.stop()}catch{}
   window.GameInsights?.leave(game);
-  const wasPlan=game==='plan';
+  const lastCard=scheduled[game]?cardFor(game):button();
+  if(scheduled[game]&&lastCard.dataset.access==='play')showCard(game,'play');
   frame.parentNode.remove();frame=null;pass=null;
   document.getElementById('app-shell').inert=false;
-  scores();window.scrollTo(0,returnY);(wasPlan?planCard():button()).focus({preventScroll:true});
+  scores();window.scrollTo(0,returnY);lastCard.focus({preventScroll:true});
   deadline=0;identity='';game='invasion';
-  if(wasPlan&&planCard().dataset.access==='play')planState('play');
-  queueMicrotask(()=>{if(!shelf().hidden&&!frame&&planCard().dataset.access!=='loading'&&(!wasPlan||planCard().dataset.access!=='error'))void checkPlan()});
+  queueMicrotask(()=>refreshOthers());
   syncTgBackButton('games')
  }
  function leave(){close();if(!shelf().hidden&&failures)window.ClubAppRescue?.target('g_arcades');shelf().hidden=true}
@@ -19855,16 +19882,18 @@ window.ClubArcades=(()=>{
   failures=0;challenge=level?'Вызов друга · Ур. '+level+' · '+score+' очков':'';
   kqCategory('arcades');shelf().hidden=false;scores();message('');
   button().onclick=launch;button().disabled=false;label().textContent='';
-  planCard().onclick=planTap;planState('soon');
+  cancelAccess();
+  for(const id of titles){cardFor(id).onclick=()=>cardTap(id);showCard(id,'soon')}
   if(direct&&requested==='invasion')launch();
-  else void checkPlan(direct)
+  else if(direct&&titles.includes(requested))void checkAccess(requested,true);
+  else refreshOthers()
  }
  function fail(id){
   if(id!==sequence)return;
   const failed=game;
   close();
-  if(failed==='plan'){
-   planState('error');message('«План горит» не загрузился. Нажми на игру ещё раз.');
+  if(titles.includes(failed)){
+   showCard(failed,'error');message('Не удалось загрузить «'+scheduled[failed].title+'». Нажми на игру ещё раз.');
    if(++failures>=2)window.ClubAppRescue?.fail('content_error');
    return
   }
@@ -19874,7 +19903,7 @@ window.ClubArcades=(()=>{
  }
  async function launch(){
   if(frame||button().disabled)return;
-  if(planCard().dataset.access==='loading'){clearPlan();planState('error')}
+  cancelAccess()
   const id=++sequence;
   window.ClubAppRescue?.target('gs_invasion');
   button().disabled=true;label().textContent='Загружаем…';message('');
@@ -19894,15 +19923,15 @@ window.ClubArcades=(()=>{
   mount('invasion',result,id)
  }
  function mount(key,result,id){
-  clearPlan();game=key;pass=result;mode='menu';returnY=scrollY;
+  cancelAccess();game=key;pass=result;mode='menu';returnY=scrollY;
   button().disabled=false;label().textContent='';
-  const isPlan=game==='plan';
+  const current=scheduled[game];
   const host=document.createElement('div');host.id='arcade-stage';
   const fallback=document.createElement('button');fallback.type='button';fallback.textContent='Назад';
   fallback.style.cssText='position:absolute;top:calc(12px + var(--safe-top,0px));left:12px;padding:12px 16px;border-radius:12px;color:#fff;background:#31295e;border:1px solid #8680ba';
   fallback.onclick=back;fallback.hidden=hasNativeTgBack();host.append(fallback);
-  frame=document.createElement('iframe');frame.title=isPlan?'План горит':'Вторжение возражений';
-  frame.src=isPlan?'arcades/plan/index.html?rev=1041':'arcades/v1/index.html?rev=1042';frame.allow='web-share; autoplay; clipboard-write';
+  frame=document.createElement('iframe');frame.title=current?.title||'Вторжение возражений';
+  frame.src=current?'arcades/'+game+'/index.html?rev='+current.rev:'arcades/v1/index.html?rev=1042';frame.allow='web-share; autoplay; clipboard-write';
   frame.style.visibility='hidden';
   host.append(frame);document.body.append(host);
   document.getElementById('app-shell').inert=true;
@@ -19961,14 +19990,15 @@ window.ClubArcades=(()=>{
   return await settle()||'Проверяем подарок…'
  }
  function retry(){
-  window.GameInsights?.bind();void claim();refreshPlan();
+  window.GameInsights?.bind();void claim();refreshAccess();
   if(!telegramId||checking||!(pending||read()))return;
   settle().then(text=>{if(text){if(frame)frame.contentWindow.signal?.(text);else showToast(text)}})
  }
  window.addEventListener('online',retry);
- document.addEventListener('visibilitychange',()=>{if(document.hidden&&frame&&mode==='run')frame.contentWindow.pause?.();if(!document.hidden)refreshPlan()});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&frame&&mode==='run')frame.contentWindow.pause?.();if(!document.hidden)refreshAccess()});
  new MutationObserver(()=>{if(frame)frame.contentWindow.updateBack?.()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-tg-native-back']});
- return {authorizePlan,planInvite:(level,score)=>shareLink('gs_plan_l'+level+'s'+score),visit,keep,join,balance,service:(name,payload)=>request('invasion/'+name,payload),broken:win=>{if(frame?.contentWindow===win)fail(sequence)},category,leave,back,owner,scores,earn,retry,ready,remember,snapshot,get challenge(){return challenge},get pass(){return pass},mode:s=>{mode=s},nativeBack:()=>hasNativeTgBack(),
+ return {authorizeWolf:win=>authorize(win,'wolf'),wolfInvite:(level,score)=>shareLink('gs_wolf_l'+level+'s'+score),
+  authorizePlan:win=>authorize(win,'plan'),planInvite:(level,score)=>shareLink('gs_plan_l'+level+'s'+score),visit,keep,join,balance,service:(name,payload)=>request('invasion/'+name,payload),broken:win=>{if(frame?.contentWindow===win)fail(sequence)},category,leave,back,owner,scores,earn,retry,ready,remember,snapshot,get challenge(){return challenge},get pass(){return pass},mode:s=>{mode=s},nativeBack:()=>hasNativeTgBack(),
   invite:(level,score)=>shareLink('gs_invasion_l'+level+'s'+score),
   nativeShare:(text,url)=>currentPlatform()?shareSomething(text,url):null}
 })();
@@ -56419,12 +56449,12 @@ async function ggOpenTo(key, mode, anonymous=false){
   const shellHidden = !shell || shell.style.display === 'none' || shell.style.display === '';
   if (shellHidden && typeof enterDemoMode === 'function') enterDemoMode();
   switchView('games');
-  const plan=/^plan(?:_l[1-9][0-9]{0,5}s[0-9]{1,18})?$/.test(key);
-  if(plan){
+  const scheduled=/^(plan|wolf)(?:_l[1-9][0-9]{0,5}s[0-9]{1,18})?$/.exec(key);
+  if(scheduled){
     const epoch=ggViewEpoch;
     if(!anonymous&&!confirmedGameGuest()&&!telegramId)await waitProfile(4000);
     if(epoch!==ggViewEpoch||!document.getElementById('view-games')?.classList.contains('active'))return;
-    ClubArcades.category(true,0,0,'plan');return
+    ClubArcades.category(true,0,0,scheduled[1]);return
   }
   const invite=/^invasion_l([1-9][0-9]{0,5})s([0-9]{1,11})$/.exec(key);
   if(invite||key==='invasion'||key==='arcades'){
