@@ -135,9 +135,12 @@ function resetPace(){
  g.riskCount=0;g.ordinary=g.index;g.fraction=0;g.penalty=0;
  updatePace()
 }
+// Scale progression, keeping the opening beat and the physical limits intact.
+const ramp=1.4;
+const roundProgress=()=>ramp*(g.round-1);
 function tempo(time){
- // Later customers start a little faster. Limit the pace even on long runs.
- return Math.min(1,.038*(g.round-1)+Math.min(.08,(g.day-1)*.025)+.62*Math.min(1,time/16))
+ const start=.038*roundProgress()+Math.min(.08,(g.day-1)*.025*ramp);
+ return Math.min(1,start+.62*ramp*clamp(time/16,0,1))
 }
 function updatePace(){
  g.speed=136+62*tempo(g.clock);
@@ -170,7 +173,7 @@ function fillQueue(){
   if(risk){
    kind=riskOrder[(g.riskCount+g.round-1)%riskOrder.length];
    g.riskCount++;
-   g.nextRisk+=sample(g.round<5?[6,7,8]:[5,6,7])
+   g.nextRisk+=sample(roundProgress()<4?[6,7,8]:[5,6,7])
   }else{
    const i=++g.ordinary;
    kind=i%5===2?bonusOrder[(2*(g.round-1)+Math.floor(i/5))%4]:'call'
@@ -264,7 +267,7 @@ function tapBeat(lane){
   // A restored five-call save can have an odd number of calls left.
   const count=Math.min(2,g.round*30-g.tried);
   g.tried+=count;
-  g.energy=Math.max(0,g.energy-(g.round>=6?5:4));
+  g.energy=Math.max(0,g.energy-(roundProgress()>=5?5:4));
   g.caption=(distance<.085&&!held?'Точно! +':'Звонки +')+count;
   pulse('hit');fx(520,780,.08,.04,'triangle');fx(940,810,.09,.032,'sine',.055);
   if(g.tried===g.round*30){
@@ -377,8 +380,9 @@ function enterArena(){
  g.quote='';g.quoteUntil=0;g.elapsed=0;g.pos=g.target=.5;g.life=1;g.fx=0;
  const n=g.answers-1+Math.min(3,g.day-1)*.55;
  g.secs=8+Math.min(5,Math.floor(n/2));
- g.span=.338-Math.min(.132,n*.015);
- g.rate=.78+Math.min(.50,n*.058);
+ const difficulty=n*ramp;
+ g.span=.338-Math.min(.132,difficulty*.015);
+ g.rate=.78+Math.min(.50,difficulty*.058);
  g.beat=0;g.duration=0;g.wave=0;g.thrust=0;g.windup=0;g.grace=0;g.center=.5;g.staticFor=0;
  g.stageNo=2;track('wave','rodeo');flash=.72;move();
  mode('mount');pulse('boss');fx(220,990,.26,.04,'triangle')

@@ -145,3 +145,36 @@ test('Rodeo shows the right meeting count for each profile and hides it on locke
  ctx.showCard('rodeo','members');assert.equal(badge.textContent,'Для участников');
  ctx.id='13';ctx.showCard('rodeo','play');assert.equal(badge.textContent,'Новая')
 });
+test('Rodeo ramps 40% faster on the beat, preserving onboarding, rests and safe speed limits',()=>{
+ const code=fs.readFileSync('arcades/rodeo/game.js','utf8');
+ const ctx=vm.createContext({assert,access:{owner:'test'},state:'menu',window:{},document:{querySelectorAll:()=>[]},
+  $:()=>({}),pulse(){},fx(){},wake(){},read(){},round:Math.round,clamp:(v,a,b)=>Math.max(a,Math.min(v,b))});
+ vm.runInContext(code.slice(0,code.indexOf("$('#start').onclick"))+`
+ mode=next=>state=next;gauge=()=>{};
+ let seed=5;
+ Math.random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
+ const near=(a,b)=>assert(Math.abs(a-b)<1e-8,a+' != '+b);
+ startDay();
+ assert.equal(g.speed,136);
+ assert.deepEqual(g.queue.slice(0,4).map(n=>n.at).join(','),'0,1,2,3');
+ assert.equal(g.queue[2].kind,'coffee');assert.equal(g.queue[4].kind,'hate');
+ near(tempo(8),.31*1.4);near(tempo(16/1.4),.62);
+ for(let i=0;i<10;i++){
+  near(tempo(0),i*.038*1.4);
+  for(let j=0;j<30;j++){
+   const [a,b]=g.queue,dt=b.at-a.at;
+   assert(dt>=.5&&dt<=1&&Number.isInteger(4*dt));
+   if(a.kind==='reel'||a.kind==='boss')assert.equal(dt,1);
+   g.queue.shift();fillQueue()
+  }
+  g.answers=i+1;enterArena();
+  near(g.rate,Math.min(1.28,.78+i*.058*1.4));
+  near(g.span,Math.max(.206,.338-i*.015*1.4));
+  assert.equal(g.secs,8+Math.floor(i/2));
+  nextSet()
+ }
+ assert.equal(state,'end');startDay(1000);
+ near(tempo(0),.08);g.round=10;g.clock=100;updatePace();
+ near(g.speed,198);near(g.window,32/198);
+ `,ctx)
+});
