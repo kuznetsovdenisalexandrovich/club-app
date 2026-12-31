@@ -63,7 +63,7 @@ window.GameInsights=(()=>{
   const raw=appStartParamUnfiltered()||'';
   const target=String(appStartParam()||'');
   const destination=target.replace(/_(?:[0-9]+|u[0-9a-z]{8})$/,'');
-  const shared=game==='invasion'&&/^gs?_invasion_l[0-9]+s[0-9]+$/.test(destination)||invitedGame===game&&/^play_/.test(target);
+  const shared=(game==='invasion'||game==='plan')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
   const link=!usedLink&&(shared||['g_'+game,'gs_'+game].includes(destination)||
     game.startsWith('quiz_')&&target==='kq_'+game.slice(5)||
     game==='gods'&&/^quiz(?:_|$)|^games_gods$/.test(target));

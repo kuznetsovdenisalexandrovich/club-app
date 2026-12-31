@@ -5,6 +5,10 @@ const sending=new WeakMap();
 const leagueNumber=x=>Number(x).toLocaleString('ru-RU');
 const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
 function eventStep(kind,ref=''){
+ const feedback=globalThis.ArcadeHaptics;
+ if(kind==='bonus')feedback?.pulse('bonus');
+ // Add the setting to existing milestones, never log individual vibrations.
+ if(!ref&&['start','pass','loss','end'].includes(kind)&&feedback?.status)ref='haptics:'+feedback.status;
  club.visit(kind,{level,wave,hp:lives,score,sec:Math.floor(clockTicks/60),ref})
 }
 function freshRun(){
@@ -187,7 +191,7 @@ async function buyHeart(checkOnly){
   if(!restoreHeart())return;
   log.checking=false;log.result=null;carry=0;prize='';finalLine='';
   eventStep('revive');mode('pause');
-  if(active){heartBusy=false;refreshActions();play();signal('Одно сердце · щит на 3 секунды')}
+  if(active){heartBusy=false;refreshActions();play();globalThis.ArcadeHaptics?.pulse('bonus');signal('Одно сердце · щит на 3 секунды')}
  }catch(e){
   if(e.status===409||e.status===403||e.status===401){
    log.checking=false;

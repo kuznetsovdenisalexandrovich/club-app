@@ -67,3 +67,12 @@ test('the original entry does not notify twice after visiting another game and r
  assert.equal(b.delivered[0].sid,a.delivered[0].sid);
  assert.deepEqual(b.all().map(x=>x.kind),['back'])
 });
+test('a Plan challenge is attributed to the sender once and does not leak to Invasion',async()=>{
+ const a=app('gs_plan_l4s30__ig_test');
+ a.m.open('plan');await next();
+ assert.equal(a.delivered[0].entry,'friend');
+ assert.equal(a.delivered[0].source,'ig_test');
+ a.m.leave();await next();a.m.open('invasion');await next();a.events.pagehide();
+ assert.equal(a.delivered.at(-1).entry,'catalog');
+ assert.equal(a.delivered.at(-1).source,'')
+});

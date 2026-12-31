@@ -159,6 +159,7 @@ function positionLesson(){
 }
 function mode(s){
  const prior=state;
+ globalThis.ArcadeHaptics?.stop();
  state=s;drag=null;keys.clear();syncTrack();
  const result=['win','lose','passed','ended'].includes(s);
  const teaching=s==='bonus';
@@ -173,6 +174,8 @@ function mode(s){
  $('#share').textContent=s==='pause'?'Закончить игру':'Поделиться';
  prepareResult(result);club.mode(s);refreshActions();
  if(prior!==s&&!restoring){
+  if(s==='passed'||s==='win')globalThis.ArcadeHaptics?.pulse('win');
+  if(s==='lose')globalThis.ArcadeHaptics?.pulse('loss');
   if(result){const label=s==='passed'?'pass':s==='lose'?'loss':'end';eventStep(label);queueResult(label)}
   if(s==='pause'&&prior==='run')eventStep('pause');
   if(teaching)eventStep('lesson');
@@ -205,8 +208,19 @@ function tick(){
  const move=+keys.has('ArrowRight')-keys.has('ArrowLeft');
  const x=round(clamp(move?px+move*5.5:target,19,341));
  const active=!finish,before=wave,health=lives;
+ const feedback=globalThis.ArcadeHaptics,armour=shield,kills=destroyed,explosion=finish?.stage;
  if(active&&tapeRow&&tapeRow.moves.length<(ledger?216000:21600))tapeRow.moves+=x.toString(36).padStart(2,'0');
  step(x);
+ // Observe visual outcomes only. Do not feed hardware state or timing into the replay.
+ if(feedback&&state==='run'){
+  if(finish?.win&&finish.stage!==explosion&&finish.stage%2===1)feedback.pulse('boss');
+  if(active){
+   if(lives<health)feedback.pulse('hurt');
+   else if(armour&&!shield)feedback.pulse('shield');
+   else if(destroyed>kills||enemies.some(e=>e.flash>=.09))feedback.pulse('hit');
+  }
+  feedback.danger(!finish&&lives===1&&!shield&&guard<=0&&banner<=0&&transition<=0 ? .35 : 0);
+ }
  if(active){
   clockTicks++;
   if(wave!==before)eventStep('wave');

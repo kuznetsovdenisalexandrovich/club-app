@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e0b35">
+<meta name="robots" content="noindex">
+<title>План горит · Боженька Аркада</title>
+<meta name="description" content="На часах 23:59. Прыгай по сделкам, собирай монеты и спасайся от лавы. Сколько планов закроешь?">
+<link rel="icon" href="../v1/buddy.png">
+<link rel="preload" href="../v1/tiny.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+@font-face{font-family:Tiny;src:url(../v1/tiny.ttf)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--bg:#0e0b35;--soft:#241d58;--ink:#fffcff;--edge:#7166b0;--icon:#62faff;color-scheme:dark}
+[data-theme=light]{--bg:#f4f3ff;--soft:#e1e6ff;--ink:#18124b;--edge:#988de1;--icon:#164fa0;color-scheme:light}
+body{margin:0;display:grid;place-items:center;height:100vh;height:100dvh;background:radial-gradient(ellipse at 50% 80%,var(--soft),var(--bg) 70%);color:var(--ink);font:20px Tiny,monospace;user-select:none;-webkit-user-select:none;overscroll-behavior:none;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+main{width:min(100%,520px,66vh);width:min(100%,520px,66dvh);height:100%;display:flex;flex-direction:column;gap:12px;min-height:0}
+header{display:flex;align-items:center;gap:14px;padding:0 2px;container-type:inline-size}
+strong{font-weight:400;line-height:.96;font-size:clamp(18px,4.8vw,25px);flex:1}
+img,canvas{image-rendering:pixelated;display:block}
+header img{width:42px;filter:drop-shadow(0 0 7px #d949d982)}
+button{cursor:pointer;touch-action:manipulation;font:inherit;color:var(--ink);border:2px solid var(--edge);background:var(--soft);border-radius:9px;display:grid;place-items:center;width:44px;height:44px;padding:0;box-shadow:0 3px #09042866}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:2px solid var(--icon);outline-offset:-5px}
+#music.off g{opacity:.55}
+#music:not(.off) path.slash{display:none}
+button.off{--icon:var(--ink)}
+
+@container(max-width:395px){header strong{font-size:18px;line-height:1.04}header img{width:32px}}
+@container(max-width:325px){header img{width:28px}header strong{font-size:17px}}
+@container(max-width:290px){header img{display:none}}
+svg{width:22px;height:22px;fill:var(--icon)}
+[hidden],.off #on,#mute:not(.off) #off,[data-theme=dark] #moon,[data-theme=light] #sun,.playing #theme,body:not(.playing) #pause{display:none}
+section{position:relative;flex:1;min-height:0;border-radius:17px;padding:3px;background:linear-gradient(120deg,#38faff,#4d56ff 34%,#b254ff 55%,#ff48b7 80%,#ffc760);box-shadow:0 7px 0 #09042844,0 0 30px #633aff30}
+canvas{border-radius:14px;width:100%;height:100%;touch-action:none;background:#10083d}
+#rotate{display:none}
+@media (max-height:490px) and (orientation:landscape){main{display:none}#rotate{display:block;text-align:center}}
+</style>
+<link href="screen.css?rev=1041" rel="stylesheet">
+<main>
+<header><button type="button" aria-label="Назад" id="back"><svg viewBox="0 0 24 24"><path d="M13 4h-3v3H7v3H4v4h3v3h3v3h3v-4h-3v-2h10v-4H10V8h3z"/></svg></button><strong>Боженька Аркада</strong>
+<button id="music" aria-label="Выключить музыку"><svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M7 5 21 2v14h-3V8l-8 2v9H7Z"/><ellipse cx="6" cy="19" rx="4" ry="3"/><ellipse cx="17" cy="16" rx="4" ry="3"/></g><path class="slash" d="M2 2l20 20" fill="none" stroke="currentColor" stroke-width="2.5"/></svg></button>
+<button id="mute" aria-label="Выключить эффекты"><svg viewBox="0 0 24 24"><path d="M2 9h5l6-5v16l-6-5H2z"/><path id="on" stroke="currentColor" fill="none" stroke-width="2" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path id="off" stroke="currentColor" stroke-width="2" d="m16 9 6 6m-6 0 6-6"/></svg></button>
+<button id="theme" aria-label="Сменить тему"><svg viewBox="0 0 24 24"><path id="moon" d="M13 2a10 10 0 1 0 9 13A9 9 0 0 1 13 2"/><g id="sun"><circle cx="12" cy="12" r="5"/><path stroke="currentColor" stroke-width="2" d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/></g></svg></button>
+<button id="pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><path d="M5 4h5v16H5zm9 0h5v16h-5z"/></svg></button></header>
+<section aria-label="План горит">
+<canvas aria-label="План горит. Прыжки автоматические. Двигайся пальцем, мышью или стрелками. Убегай от лавы и собирай сделки."></canvas>
+<div id="modal" hidden>
+ <div id="panel" role="dialog" aria-modal="true" aria-labelledby="heading">
+ <div id="eyebrow"></div>
+ <div id="winner">
+  <svg class="cup" viewBox="0 0 17 16" aria-hidden="true" shape-rendering="crispEdges">
+   <path fill="#ff892c" d="M1 1h15v5h-1v1h-1v1h-3v1h-1v1H9v2h2v1h2v3H4v-3h2v-1h2v-2H7V9H6V8H3V7H2V6H1z"/>
+   <path fill="#2b1957" d="M2 3h3v3H3V5H2zm10 0h3v2h-1v1h-2z"/>
+   <path fill="#ffe046" d="M4 0h9v6h-1v2h-2v1H9v3h2v1H6v-1h2V9H7V8H5V6H4zM1 1h3v1H1zm12 0h3v1h-3zM4 13h9v1H4z"/>
+   <path fill="#fffee6" d="M4 0h9v1H4zm1 2h1v4H5zm3 0h1v1h1v2H9v1H8V5H7V3h1zm-2 12h5v1H6z"/>
+  </svg>
+  <h1 id="heading"></h1>
+ </div>
+ <div id="summary"></div>
+ <div id="brief"><div id="challenge" hidden></div><p id="message"></p></div>
+ <div id="reward" hidden>
+  <div id="pick">Выбери бонус на старт</div>
+  <div id="options" role="group" aria-labelledby="pick">
+   <button type="button"></button><button type="button"></button>
+  </div>
+ </div>
+ <button id="action" class="primary">Продолжить</button>
+ <button id="share">Поделиться</button>
+ <button id="home">В меню</button>
+ <input id="copy" aria-label="Скопируй результат" readonly hidden>
+ <small id="status" role="status" hidden></small>
+ </div>
+</div>
+<footer><button id="start" class="primary" disabled>Играть</button><div id="hint">Веди пальцем · Прыжки автоматические</div></footer>
+</section>
+</main>
+<div id="rotate">Поверни телефон вертикально<button id="return">Назад</button></div>
+<script>
+const club=parent.ClubArcades,access=club?.authorizePlan?.(window);
+if(!access){
+ document.querySelector('main').hidden=true;
+ location.replace('../../?startapp=gs_plan')
+}
+</script>
+<script async src="../haptics.js?rev=1041"></script>
+<script src="physics.js?rev=1041"></script>
+<script src="game.js?rev=1041"></script>
+<script src="sound.js?rev=1041"></script>
+<script src="paint.js?rev=1041"></script>
+<script src="start.js?rev=1041"></script>
+</html>
