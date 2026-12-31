@@ -13,8 +13,9 @@ function eventStep(kind,ref=''){
 }
 function freshRun(){
  const {uid,seed,stamp,sign}=club.pass;
+ bossRules=club.pass.rules===2?2:1;
  clockTicks=0;offered=false;
- ledger=club.pass.ranked?{game:{uid,seed,stamp,sign,run:nonce()},owner:uid?club.owner():'',pending:[],previous:'',result:null,checking:false}:null
+ ledger=club.pass.ranked?{game:{uid,seed,stamp,sign,rules:bossRules,run:nonce()},owner:uid?club.owner():'',pending:[],previous:'',result:null,checking:false}:null
 }
 function resumeInsights(){
  parent.GameInsights?.open('invasion',!!ledger&&state!=='menu');

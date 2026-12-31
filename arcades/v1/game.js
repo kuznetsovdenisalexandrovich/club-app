@@ -370,6 +370,7 @@ function resumeMatch(){
  const saved=club.snapshot();
  if(!saved||!['pause','passed','bonus','lose'].includes(saved.state))return;
  ({rng,H,level,px,target,score,wave,lives,enemies,shots,bolts,drops,elapsed,cool,attack,guard,boost,banner,left,spawn,streak,destroyed,finalLine,finish,transition,pattern,strike,beamDelay,salvo,shield,slow,rapid,lootCount,lifeFlash,tape,prize}=saved);
+ bossRules=saved.ledger?.game?.rules===2?2:1;
  ledger=saved.ledger;clockTicks=saved.clockTicks||0;tapeRow=ledger?tape[0]:tape[level-1];bits=[];rings=[];words=[];damage=shake=carry=0;
  land=landscape(level,roundHeight());
  restoring=true;mode(saved.state==='bonus'&&(bonusSeen||!drops.length)?'pause':saved.state);restoring=false;sizeBoard()

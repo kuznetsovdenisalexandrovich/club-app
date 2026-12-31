@@ -210,7 +210,7 @@ function update(dt){
    const tandem=level+wave>=4&&++salvo%(level>=5?2:3)===0;
    if(other.length&&tandem)shoot(chooseEnemy(other))
   }
-  attack=fireInterval()*(wave===4&&enemies[0].hp<=hpMax()/3?.79:1)
+  attack=nextAttack()
  }
  for(const s of shots){
   s.y-=dt*H*(s.hot?1.18:.98);s.x+=s.vx*dt;
@@ -221,7 +221,7 @@ function update(dt){
  enemies=enemies.filter(e=>e.hp>0);
  for(const b of bolts){
   if(b.sway)b.x+=b.sway*enemyDt*61*cos((b.y/H)*14);
-  if(b.accel)b.vy+=H*enemyDt*.16;
+  if(b.accel)b.vy+=H*enemyDt*(bossRules===1?.16:.065);
   b.x+=b.vx*enemyDt;b.y+=b.vy*enemyDt;
   const r=b.kind==='heavy'?18:15;
   if(Math.abs(b.x-px)<r&&Math.abs(b.y-py())<r){b.y=H+30;hurt();if(finish)return}
@@ -254,7 +254,51 @@ function incomingRow(row,i){
  if(level>2&&i===2)result[1]=[0,2,1,7,3,6,2,7][stage()];
  return result
 }
+let bossRules=2;
+// A wide volley always has a shorter answer. Aimed shots replace a lane.
+const bossPatterns=[
+ [[-49,49],[-100,0,100]],
+ [[-108,0,108],[-62,62]],
+ [[-90,-10,70],[-70,10,90],[-58,58]],
+ [[-110,-30,30,110],[-57,57],[-104,0,104],[-64,64]],
+ [[-90,0,90],[0],[-52,52],[-144,-72,0,72,144],[-60,60],[0]],
+ [[-140,-50,50,140],[-60,60],[-105,0,105],[-148,-74,0,74,148],[-66,66],[-91,0,91]],
+ [[-144,-48,48,144],[-100,0,100],[-64,64],[-140,-70,0,70,140],[-52,52],[-86,0,86]],
+ [[-142,-66,0,66,142],[-63,63],[-103,-32,32,103],[-98,0,98]]
+];
+const crossfire=[-144,-72,0,72,144];
 function bossVolley(e,dx,speed){
+ if(bossRules===1)return legacyBossVolley(e,dx,speed);
+ const s=stage(),beat=pattern++,angry=e.hp<=hpMax()/3;
+ const seq=bossPatterns[s];
+ let fan=seq[beat%seq.length];
+ if(level>8&&s<4)fan=beat%4===2?crossfire:beat%4===3?[-62,62]:fan;
+ // Never combine a wide fan with a charging beam.
+ if(strike&&!strike.fired&&fan.length>3)fan=[-64,64];
+ const kind=['plasma','heavy','paper','plasma','heavy','plasma','paper','plasma'][s];
+ const y=e.y+32,distance=py()-y,rate=difficulty();
+ // Preserve reaction time on short displays, including the final third.
+ const vy=Math.min(H*.42*(1+.11*rate)*(angry?1.04:1)*(kind==='heavy'?.94:1),
+                   (distance-(kind==='heavy'?18:15))/(1.02-.14*rate));
+ const aimed=fan.length===1||level>=2&&beat%3===1;
+ const scale=1+.12*rate;
+ for(const d of fan){
+  const vx=aimed&&d===0?clamp((px-e.x)*vy/distance,-310,310):dx+d*scale;
+  const b={x:e.x,y,vx,vy,kind};
+  if(s===3||s===7)b.sway=d<0?-1:1;
+  if(s===5&&beat%2===0)b.accel=true;
+  bolts.push(b)
+ }
+}
+function nextAttack(){
+ if(wave!==4)return fireInterval();
+ const angry=enemies[0].hp<=hpMax()/3;
+ if(bossRules===1)return fireInterval()*(angry?.79:1);
+ return .98*(1-.23*difficulty())*(angry?.90:1)
+}
+
+// Old launches and suspended rounds keep the rules under which they started.
+function legacyBossVolley(e,dx,speed){
  const angry=e.hp<=hpMax()/3;
  const beat=pattern++;
  const fans=[

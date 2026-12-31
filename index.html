@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1041 -->
+<!-- FILE_VERSION: index-v1042 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1041';
+window.CLUB_BUILD_ID = 'app-v1042';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -19880,7 +19880,7 @@ window.ClubArcades=(()=>{
   button().disabled=true;label().textContent='Загружаем…';message('');
   let result;
   for(let i=0;i<2;i++){
-   try{result=await request('open/invasion',{});break}
+   try{result=await request('open/invasion?rules=2',{});break}
    catch(e){if(id!==sequence)return;if(i||e.status<500)return fail(id)}
   }
   if(id!==sequence||shelf().hidden)return;
@@ -19902,7 +19902,7 @@ window.ClubArcades=(()=>{
   fallback.style.cssText='position:absolute;top:calc(12px + var(--safe-top,0px));left:12px;padding:12px 16px;border-radius:12px;color:#fff;background:#31295e;border:1px solid #8680ba';
   fallback.onclick=back;fallback.hidden=hasNativeTgBack();host.append(fallback);
   frame=document.createElement('iframe');frame.title=isPlan?'План горит':'Вторжение возражений';
-  frame.src=isPlan?'arcades/plan/index.html?rev=1041':'arcades/v1/index.html?rev=1041';frame.allow='web-share; autoplay; clipboard-write';
+  frame.src=isPlan?'arcades/plan/index.html?rev=1041':'arcades/v1/index.html?rev=1042';frame.allow='web-share; autoplay; clipboard-write';
   frame.style.visibility='hidden';
   host.append(frame);document.body.append(host);
   document.getElementById('app-shell').inert=true;
@@ -19919,7 +19919,10 @@ window.ClubArcades=(()=>{
   try{
    const saved=JSON.parse(sessionStorage.getItem('invasion.paused'));
    if(saved?.pass.uid===pass?.uid&&Date.now()-saved.at<86400000&&(!saved.pass.until||saved.pass.until>Date.now()/1000)){
-    pass={...saved.pass,member:pass.member,points:pass.points};return saved.state
+    // Ranked saves already contain the signed game and rules in the ledger.
+    // Keep the new launch for the next game, even after resuming an old one.
+    if(!saved.state?.ledger?.game)pass={...saved.pass,member:pass.member,points:pass.points};
+    return saved.state
    }
   }catch{}
  }

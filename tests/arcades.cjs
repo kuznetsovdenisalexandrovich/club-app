@@ -86,3 +86,38 @@ test('a tutorial freezes the first pickup at the fixed step, never advances the 
  vm.runInNewContext(game.slice(game.indexOf('function localKey'),game.indexOf('function read')),local);
  const k=local.localKey('bonusSeen');local.playerId='owner';assert.notEqual(local.localKey('bonusSeen'),k);
 });
+test('the fifth boss alternates attacks, slows down and leaves room during a beam',()=>{
+ const ctx=vm.createContext({fx(){},assert});
+ vm.runInContext(read('physics.js')+`
+ for(const h of [480,640,860])for(const hp of [57,14]){
+  H=h;lives=3;score=streak=0;changeLevel(5);wave=3;enemies=[];nextWave();
+  const e=enemies[0];assert.equal(e.hp,57);e.hp=hp;
+  bossRules=1;shoot(e);assert.equal(bolts.length,5);
+  const old=bolts[0].vy,wait=nextAttack();
+  bossRules=2;pattern=0;
+  for(const size of [3,1,2,5,2,1]){
+   bolts=[];shoot(e);assert.equal(bolts.length,size);
+   assert(bolts.every(b=>b.vy<old*.86));assert(nextAttack()>wait)
+  }
+  pattern=3;strike={ttl:.25,fired:false};bolts=[];shoot(e);assert.equal(bolts.length,2)
+ }
+ for(const n of [1,2,3,4,5,6,7,8,9,10,11,12,13,16,50,1000]){
+  changeLevel(n);wave=3;enemies=[];nextWave();
+  let last=0;
+  for(let k=0;k<32;k++){
+   bolts=[];shoot(enemies[0]);assert(bolts.length<=5);
+   if(last===5)assert(bolts.length<=2);
+   last=bolts.length
+  }
+ }
+ `,ctx)
+});
+test('restoring an old ranked game never replaces the next launch with old settings',()=>{
+ const fn=html.slice(html.indexOf(' function snapshot(){',html.indexOf('window.ClubArcades=')),html.indexOf(' function remember(state){',html.indexOf('window.ClubArcades=')));
+ const ctx=vm.createContext({assert,pass:{uid:31,seed:42,rules:2},sessionStorage:{getItem:()=>JSON.stringify({pass:{uid:31,seed:27},state:{ledger:{game:{seed:27}}},at:Date.now()})}});
+ vm.runInContext(fn+`
+ const saved=snapshot();
+ assert.equal(saved.ledger.game.seed,27);assert(!saved.ledger.game.rules);
+ assert.equal(pass.seed,42);assert.equal(pass.rules,2)
+ `,ctx)
+});
