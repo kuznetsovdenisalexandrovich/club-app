@@ -86,3 +86,13 @@ test('Wolf distinguishes direct links from shared scores and keeps the campaign'
   assert.equal(a.delivered[0].game,'wolf');
  }
 });
+test('Rodeo distinguishes direct links from shared scores and keeps the campaign',async()=>{
+ for(const [target,entry] of [['gs_rodeo','link'],['gs_rodeo_l7s10','friend']]){
+  const a=app(target+'__vk_wall02');
+  assert.equal(a.m.clean(target+'__vk_wall02'),target);
+  a.m.open('rodeo');await next();
+  assert.equal(a.delivered[0].entry,entry);
+  assert.equal(a.delivered[0].source,'vk_wall02');
+  assert.equal(a.delivered[0].game,'rodeo');
+ }
+});

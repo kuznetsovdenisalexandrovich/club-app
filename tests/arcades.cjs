@@ -121,3 +121,27 @@ test('restoring an old ranked game never replaces the next launch with old setti
  assert.equal(pass.seed,42);assert.equal(pass.rules,2)
  `,ctx)
 });
+test('Rodeo ships a playable bundle with its assets, typography and club gate',()=>{
+ const path='arcades/rodeo/';
+ const page=fs.readFileSync(path+'index.html','utf8');
+ const sheets=fs.readFileSync(path+'style.css','utf8');
+ const body=[...page.matchAll(/<script src="([^"?]+)/g)].map(m=>fs.readFileSync(path+m[1],'utf8')).join('\n');
+ new vm.Script(body);
+ assert(!/[\p{Extended_Pictographic}\uFE0F\u20E3\p{Regional_Indicator}]/u.test(body+page+sheets));
+ for(const name of ['signal.mp3','ride.mp3','cover.png','../v1/tiny.ttf','../v1/pad.png'])assert(fs.statSync(path+name).size>30);
+ assert(page.includes('authorizeRodeo')&&page.includes('startapp=gs_rodeo'));
+ assert(html.includes('id="rodeo-launch"')&&html.includes("shareLink('gs_rodeo_l'+level+'s'+score)"));
+});
+test('Rodeo shows the right meeting count for each profile and hides it on locked cards',()=>{
+ const src=html.slice(html.indexOf(' function showCard(id,kind)'),html.indexOf(' function cancelAccess()',html.indexOf(' function showCard(id,kind)')));
+ const badge={classList:{toggle(){}}},card={dataset:{},classList:badge.classList,querySelector:()=>badge,setAttribute(){}};
+ const ctx={cardFor:()=>card,scheduled:{rodeo:{date:'03.01'}},owner:()=>ctx.id,localStorage:{getItem:k=>ctx.scores[k]},scores:{}};
+ vm.runInNewContext(src,ctx);
+ ctx.id='guest';
+ for(const [n,title] of [[0,'Новая'],[1,'1 встреча'],[2,'2 встречи'],[10,'10 встреч']]){
+  ctx.scores['rodeo1.guest.best']=n;ctx.showCard('rodeo','play');assert.equal(badge.textContent,title)
+ }
+ ctx.showCard('rodeo','soon');assert.equal(badge.textContent,'Откроется 03.01');
+ ctx.showCard('rodeo','members');assert.equal(badge.textContent,'Для участников');
+ ctx.id='13';ctx.showCard('rodeo','play');assert.equal(badge.textContent,'Новая')
+});
