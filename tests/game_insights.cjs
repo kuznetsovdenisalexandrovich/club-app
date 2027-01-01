@@ -121,3 +121,14 @@ test('race links and invitations open only the requested game, without repeat no
   assert.equal(all.flatMap(v=>v.events).filter(e=>e.kind==='open').length,1,raw)
  }
 });
+test('a board flush sends a recent score and does not create another game visit',async()=>{
+ const a=app('g_arcades');a.m.open('plan');await next();
+ a.m.start('plan',{level:1,score:0});
+ a.m.emit('pause',{level:1,score:870});
+ a.m.emit('board',{ref:'game'});
+ await a.m.flushBoard();
+ assert.deepEqual(a.all().map(x=>x.kind),['open','start','pause','board']);
+ assert.equal(a.all().at(-2).score,870);
+ assert.equal(new Set(a.delivered.map(b=>b.sid)).size,1);
+ await a.m.flushBoard();assert.equal(a.all().length,4)
+});
