@@ -9,7 +9,9 @@ const Tower=(()=>{
   wide:['Опора','Шире · 7 с',7],slow:['Слоу-мо','Медленнее · 6 с',6],double:['Дубль','Очки x2 · 5 с',5]
  };
  const drops=Object.keys(powers);
- const quota=level=>Math.round(100*Math.pow(1.3,Math.min(level-1,110)))*10;
+ const previousQuota=level=>Math.round(100*Math.pow(1.3,Math.min(level-1,110)))*10;
+ const quota=level=>3*previousQuota(level);
+ const validGoal=(level,goal)=>goal===quota(level)||goal===previousQuota(level);
  const compact=n=>n<1e6?String(n):n<1e9?(n/1e6).toFixed(2)+'М':n<1e12?(n/1e9).toFixed(2)+'МЛРД':n.toExponential(2).replace('e+','E');
  const decks=[
   ['open','Разогрев','Прыгай по сделкам, собирай монеты и не дай лаве себя догнать.','magnet','double'],
@@ -120,8 +122,14 @@ const Tower=(()=>{
   return limit(p.x,margin,W-margin);
  }
  function give(g,n){
-  // Scale payouts only after the first few plans so later stages stay playable.
-  const value=Math.round(n*Math.max(1,g.goal/(2200+1300*g.d))/5)*5*(g.double?2:1);
+  // Finish a saved plan at its original target and pace. Only new plans use
+  // the longer curve, including when a player advances from an old save.
+  // A rival can take 10% repeatedly. A smaller increase on those stages
+  // lets a player keep making progress even without double points.
+  const rival=g.stage.kind==='rival'||g.stage.kind==='final';
+  const factor=g.goal===previousQuota(g.level)?1:rival?1.45:2.2;
+  const scale=(2200+1300*g.d)*factor;
+  const value=Math.round(n*Math.max(1,g.goal/scale)/5)*5*(g.double?2:1);
   g.score+=value;g.sum+=value;
   return value;
  }
@@ -248,6 +256,6 @@ const Tower=(()=>{
   }
   if(g.tiles.at(-1).y<g.cam+g.h+150||g.tiles[0].y<g.cam-80)populate(g);
  }
- return {create,tick,next,restore,width,center,plan,progress,labels,powers,quota,compact,limit,jump,boost,gravity,speed};
+ return {create,tick,next,restore,width,center,plan,progress,labels,powers,quota,validGoal,compact,limit,jump,boost,gravity,speed};
 })();
 if(typeof module!=='undefined')module.exports=Tower;
