@@ -457,8 +457,11 @@ document.addEventListener('click',e=>{
  if(e.detail&&(!shadePress||!shadePress.isConnected)){
   e.preventDefault();e.stopImmediatePropagation();return
  }
- if(e.target===shadePress&&(e.target===document.body||e.target===dialogLayer))back()
 },true);
+// WebKit needs a clickable ancestor for taps on the backdrop.
+document.body.onclick=e=>{
+ if(modal()&&e.target===shadePress&&(e.target===document.body||e.target===dialogLayer))back()
+};
 $('#share').onclick=async()=>{
  track('share');
  const url=club.rodeoInvite(g.day,g.wins);
