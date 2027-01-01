@@ -408,6 +408,7 @@ function sleep(){pause();checkpoint();cancelAnimationFrame(raf);raf=0;song.pause
 window.addEventListener('pagehide',sleep);window.addEventListener('blur',pause);
 window.addEventListener('pageshow',()=>{navigation();resize();schedule()});
 document.addEventListener('visibilitychange',()=>document.hidden?sleep():schedule());
+window.addEventListener('arcadeinsets',resize);
 window.addEventListener('resize',resize);window.visualViewport?.addEventListener('resize',resize);
 if(access){
  try{resumeSaved();resize();document.fonts.ready.then(resize);club.ready(window)}

@@ -513,6 +513,7 @@ function sleep(){pause();saveRun();cancelAnimationFrame(raf);raf=0;syncMusic()}
 window.addEventListener('blur',pause);window.addEventListener('pagehide',sleep);
 window.addEventListener('pageshow',()=>{navigation();size();schedule()});
 document.addEventListener('visibilitychange',()=>document.hidden?sleep():schedule());
+window.addEventListener('arcadeinsets',size);
 window.addEventListener('resize',size);window.visualViewport?.addEventListener('resize',size);
 if(access){
  try{

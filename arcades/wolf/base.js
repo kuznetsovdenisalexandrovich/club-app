@@ -16,13 +16,23 @@ $('#theme').onclick=()=>{
  save('theme',next);theme(next)
 };
 function fit(){
- const {clientWidth:w,clientHeight:h}=$('#space');
+ const box=$('#space').getBoundingClientRect();
+ const {width:w,height:h}=box;
+ if(!w||!h)return;
  turned=h>w;
- const k=Math.min(Math.max(w,h)/1054,Math.min(w,h)/548,1.38);
+ const length=Math.max(w,h),breadth=Math.min(w,h);
+ const k=Math.min(length/1030,breadth/524);
+ // On long phones spread the two button banks. Only decorative trim may
+ // extend under the system bars, never the LCD or its touch targets.
+ const trim=turned?Math.min(box.left,innerWidth-box.right):Math.min(box.top,innerHeight-box.bottom);
+ const display=Math.min((length-290*k)/740,(breadth+2*Math.max(0,trim))/524,breadth/460);
+ deck.style.setProperty('--deck-width',length/k+'px');
+ deck.style.setProperty('--display-scale',display/k);
  deck.style.setProperty('--angle',turned?'90deg':'0deg');
  deck.style.setProperty('--scale',k);
 }
 fit();
+window.addEventListener('arcadeinsets',fit);
 window.addEventListener('resize',fit);
 window.visualViewport?.addEventListener('resize',fit);
 window.addEventListener('pageshow',fit);

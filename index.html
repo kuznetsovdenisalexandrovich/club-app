@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1052 -->
+<!-- FILE_VERSION: index-v1053 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1052';
+window.CLUB_BUILD_ID = 'app-v1053';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -19608,6 +19608,18 @@ html:not([data-games-category=arcades]) #gg-root .arcade-title,html[data-games-c
 #arcade-stage{position:fixed;inset:0;z-index:29999;display:flex;background:#0e0b35;padding:max(env(safe-area-inset-top),var(--safe-top,0px)) env(safe-area-inset-right) max(env(safe-area-inset-bottom),var(--safe-bottom,0px)) env(safe-area-inset-left)}
 html[data-theme=light] #arcade-stage{background:#f4f3ff}
 #arcade-stage iframe{border:0;width:100%;height:100%;display:block}
+/* Draw to the edge. Only the controls need the device and Telegram insets. */
+html #arcade-stage.full-game{
+ --game-top:var(--safe-top,0px);
+ padding-top:max(env(safe-area-inset-top,0px),var(--game-top));
+ padding-right:max(env(safe-area-inset-right,0px),var(--tg-safe-area-inset-right,0px) + var(--tg-content-safe-area-inset-right,0px));
+ padding-bottom:max(env(safe-area-inset-bottom,0px),var(--safe-bottom,0px),var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px));
+ padding-left:max(env(safe-area-inset-left,0px),var(--tg-safe-area-inset-left,0px) + var(--tg-content-safe-area-inset-left,0px));
+}
+@media (orientation:landscape){
+ html[data-tg-full] #arcade-stage.full-game{--game-top:var(--game-landscape-top,var(--safe-top,0px))}
+}
+#arcade-stage.full-game iframe{position:absolute;inset:0;border-radius:0;background:#100b25}
 html:has(#arcade-stage),body:has(#arcade-stage){overscroll-behavior:none;overflow:clip}
 </style>
 <script>
@@ -19868,10 +19880,10 @@ window.ClubArcades=(()=>{
  },12000);
  const scheduled={
   plan:{title:'План горит',date:'01.01',rev:1052},
-  wolf:{title:'Запуск на яйцах',date:'02.01',rev:1052},
-  rodeo:{title:'Холодное родео',date:'03.01',rev:1052},
-  tower:{title:'Дозвонись до ЛПР',date:'04.01',rev:1052},
-  drive:{title:'Я уже не работаю',date:'05.01',rev:1052}
+  wolf:{title:'Запуск на яйцах',date:'02.01',rev:1053},
+  rodeo:{title:'Холодное родео',date:'03.01',rev:1053},
+  tower:{title:'Дозвонись до ЛПР',date:'04.01',rev:1053},
+  drive:{title:'Я уже не работаю',date:'05.01',rev:1053}
  };
  let game='invasion',identity='',deadline=0;
  const cardFor=id=>document.getElementById(id+'-launch');
@@ -20028,6 +20040,7 @@ window.ClubArcades=(()=>{
   window.GameInsights?.leave(game);
   const lastCard=scheduled[game]?cardFor(game):button();
   if(scheduled[game]&&lastCard.dataset.access==='play')showCard(game,'play');
+  stopGameLayout?.();stopGameLayout=null;
   frame.parentNode.remove();frame=null;pass=null;
   document.getElementById('app-shell').inert=false;
   scores();window.scrollTo(0,returnY);lastCard.focus({preventScroll:true});
@@ -20086,11 +20099,42 @@ window.ClubArcades=(()=>{
   if(!result.allowed||!result.sign||!Number.isInteger(result.seed))return fail(id);
   mount('invasion',result,id)
  }
+ let stopGameLayout;
+ function bindGameLayout(win,host){
+  const root=win.document.documentElement;
+  function syncGameInsets(){
+   if(!host.isConnected)return;
+   const box=getComputedStyle(host);
+   let changed=false;
+   for(const side of ['Top','Right','Bottom','Left']){
+    const prop='--safe'+side[0],value=box['padding'+side];
+    if(root.style.getPropertyValue(prop)===value)continue;
+    root.style.setProperty(prop,value);changed=true
+   }
+   if(changed)win.dispatchEvent(new win.Event('arcadeinsets'))
+  }
+  // An inset can move to the other edge without changing the viewport size.
+  const layout=window.ResizeObserver&&new ResizeObserver(syncGameInsets);
+  layout?.observe(host);
+  const sdk=new MutationObserver(syncGameInsets);
+  sdk.observe(document.documentElement,{attributes:true,attributeFilter:['style','data-tg-full']});
+  window.addEventListener('resize',syncGameInsets);
+  window.visualViewport?.addEventListener('resize',syncGameInsets);
+  window.addEventListener('orientationchange',syncGameInsets);
+  syncGameInsets();
+  return ()=>{
+   layout?.disconnect();sdk.disconnect();
+   window.removeEventListener('resize',syncGameInsets);
+   window.visualViewport?.removeEventListener('resize',syncGameInsets);
+   window.removeEventListener('orientationchange',syncGameInsets)
+  }
+ }
  function mount(key,result,id){
   cancelAccess();game=key;pass=result;mode='menu';returnY=scrollY;
   button().disabled=false;label().textContent='';
   const current=scheduled[game];
   const host=document.createElement('div');host.id='arcade-stage';
+  if(['drive','wolf','rodeo','tower'].includes(key))host.classList.add('full-game');
   const fallback=document.createElement('button');fallback.type='button';fallback.textContent='Назад';
   fallback.style.cssText='position:absolute;top:calc(12px + var(--safe-top,0px));left:12px;padding:12px 16px;border-radius:12px;color:#fff;background:#31295e;border:1px solid #8680ba';
   fallback.onclick=back;fallback.hidden=hasNativeTgBack();host.append(fallback);
@@ -20103,6 +20147,8 @@ window.ClubArcades=(()=>{
  }
  function ready(win){
   if(!frame||win!==frame.contentWindow)return;
+  stopGameLayout?.();
+  if(frame.parentNode.classList.contains('full-game'))stopGameLayout=bindGameLayout(win,frame.parentNode);
   failures=0;clearTimeout(timer);frame.previousElementSibling?.remove();frame.style.visibility='visible';frame.focus();
   frame.contentWindow.resumeInsights?.();
   try{arcadeInvites(win,game,frame.title)}catch{window.GameInsights?.emit('error',{ref:'invite_ui'})}
@@ -47323,6 +47369,8 @@ function applyTelegramSafeArea(){
   if (tg.initData || (typeof isInsideTelegram === 'function' && isInsideTelegram())) {
     // Нулевые инсеты тоже обновление: сбрасывают запас от прежнего режима.
     document.documentElement.style.setProperty('--safe-top', total + 'px');
+    // Keep the conservative fallback until Telegram reports its landscape controls.
+    document.documentElement.style.setProperty('--game-landscape-top', (contentTop > 0 ? deviceTop + contentTop : total) + 'px');
     syncLevelGap();
     updateLevelBarScrollPosition();
   }

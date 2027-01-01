@@ -27,8 +27,8 @@ function restore(){
 function updateBack(){$('#back').hidden=club.nativeBack()}
 function stopArcade(){pause();checkpoint();window.ArcadeHaptics?.stop();if(player)player.pause()}
 function arcadeBack(){
- if(state==='run'){pause();return true}
- return false
+ if(state!=='run'&&state!=='pause')return false;
+ back();return true
 }
 function resumeInsights(){
  try{parent.GameInsights?.open('wolf',!!g)}catch{}

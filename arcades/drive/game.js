@@ -465,7 +465,7 @@ window.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();hush()}else last=0});
 window.addEventListener('pagehide',()=>{pause();hush()});
 window.addEventListener('blur',yieldRadio);
-function insets(){resize();paint()}
+function insets(){if(main.clientWidth&&main.clientHeight){resize();paint()}}
 function paint(){
  if(!W)return;
  const n=g||menuRide;
@@ -488,6 +488,7 @@ function loop(t){
 }
 if(access){
  try{
+  window.addEventListener('arcadeinsets',insets);
   window.addEventListener('resize',insets);
   selectRoute(menuRide.route,false);restore();configure();insets();document.fonts.ready.then(insets);
   frame=requestAnimationFrame(loop);club.ready(window)
