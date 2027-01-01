@@ -178,3 +178,36 @@ test('Rodeo ramps 40% faster on the beat, preserving onboarding, rests and safe 
  near(g.speed,198);near(g.window,32/198);
  `,ctx)
 });
+test('Rodeo ends at zero motivation, including the last call, while live bonuses still help',()=>{
+ const code=fs.readFileSync('arcades/rodeo/game.js','utf8');
+ const ctx=vm.createContext({assert,access:{owner:'test'},state:'menu',window:{},document:{querySelectorAll:()=>[]},
+  $:()=>({}),pulse(){},fx(){},wake(){},read(){},round:Math.round,abs:Math.abs,clamp:(v,a,b)=>Math.max(a,Math.min(v,b))});
+ vm.runInContext(code.slice(0,code.indexOf("$('#start').onclick"))+`
+ let events=[];
+ mode=next=>state=next;drawCall=paceNotes=()=>{};
+ track=(kind,ref)=>events.push(kind+':'+ref);
+ function begin(hp=4,tried=0,kind='call'){
+  startDay();g.hold=false;g.energy=hp;g.tried=tried;g.queue[0].kind=kind;events=[]
+ }
+ function check(){
+  assert.equal(state,'end');assert.equal(g.energy,0);assert.equal(g.burnout,true);
+  tapBeat(1);play(4);pause();resume();
+  assert.equal(state,'end');assert.equal(g.energy,0);assert.equal(g.answers,0);
+  assert.equal(events.filter(x=>x.endsWith(':burnout')).join(),'loss:burnout');
+  assert(!events.some(x=>x.includes('rest')))
+ }
+ begin();tapBeat(1);check();
+ begin(4,28);tapBeat(1);check();assert.equal(g.tried,30);
+ begin(5,298);g.round=10;tapBeat(1);check();assert.equal(g.tried,300);
+ begin(6);tapBeat(0);check();
+ begin(6);g.clock=-.4;tapBeat(1);check();
+ begin(10);advanceDial(.5);check();
+ for(const kind of riskOrder){begin(10,0,kind);tapBeat(1);check()}
+ begin(5,28);tapBeat(1);assert.equal(state,'hello');assert.equal(g.energy,1);
+ for(const kind of bonusOrder){
+  begin(1,0,kind);tapBeat(1);assert.equal(g.energy,1+rewards[kind][1]);assert.equal(state,'dial');
+  if(['reel','boss'].includes(kind))assert.equal(g.relax,2)
+ }
+ startDay();assert.equal(g.energy,80);assert.equal(g.tried,0);assert(!g.burnout)
+ `,ctx)
+});

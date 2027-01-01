@@ -154,8 +154,8 @@ function token(kind){
 }
 function drawLane(t){
  const orig=c;
- const rest=state==='miss',done=state==='hello';
- const notes=rest?[{kind:'coffee',lane:1,at:g.clock}]:done?[]:g.queue;
+ const done=state==='hello';
+ const notes=done||g.burnout?[]:g.queue;
  const active=notes[0];
  for(const [lane,ctx] of strips.entries()){
   c=ctx;
@@ -241,7 +241,7 @@ function desk(t){
  for(const [a,b,v] of dots){const l=(b+v*t)%H;if(l<ground-40)rect((a+W-t*v*.24%W)%W,l,1,1,'#e3faffaa')}
  const s=Math.min(bounds.w/204,bounds.h/161,1.32);
  const y=bounds.y+bounds.h*.54+s*48;
- const rest=state==='miss',busy=state==='hello';
+ const rest=g.burnout,busy=state==='hello';
  const boost=g.effect>0&&!!rewards[g.action];
  const hurt=g.penalty>0&&g.effect>0;
  const low=1-g.energy/100;
