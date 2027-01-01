@@ -12,21 +12,21 @@ function createClubBotTransport(fetcher,config={}){
   if(u.origin!==canonical||!u.pathname.startsWith('/content/'))return null;
   return u.pathname+u.search;
  }
- async function probe(i){
+ async function probe(i,closing){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),config.probeMs||5000);
   try{
-   const r=await fetcher(health[i],{signal:ctrl.signal,cache:'no-store',credentials:'omit',redirect:'error'});
+   const r=await fetcher(health[i],{keepalive:!!closing,signal:ctrl.signal,cache:'no-store',credentials:'omit',redirect:'error'});
    if(!r.ok)throw Error('Bot unavailable');
    const d=await r.json();
    if(d.service!=='club-bot'||d.role!=='main'||d.db_ok!==true)throw Error('Bot not ready');
    return i;
   }finally{clearTimeout(timer);}
  }
- async function choose(){
+ async function choose(closing){
   if(selected!==null&&Date.now()-verifiedAt<1000)return selected;
   if(!pending){
    // Older WebViews still need the rescue transport when the app cannot parse.
-   const probes=[probe(0),probe(1)];
+   const probes=[probe(0,closing),probe(1,closing)];
    const first=Promise.any?Promise.any(probes):new Promise((resolve,reject)=>{
     let left=probes.length;
     probes.forEach(p=>p.then(resolve,error=>{if(!--left)reject(error);}));
@@ -46,7 +46,13 @@ function createClubBotTransport(fetcher,config={}){
   }
   const signal=options.signal;
   if(signal&&signal.aborted)throw new DOMException('Aborted','AbortError');
-  const i=await choose();
+  // During pagehide WebKit cancels ordinary health requests before the
+  // keepalive POST can use them. Retain the same two checks and one writer.
+  let closing=false;
+  if(path==='/content/app-rescue'&&options.keepalive===true&&options.method==='POST'&&typeof options.body==='string'){
+   try{closing=JSON.parse(options.body).event==='closed'}catch(e){}
+  }
+  const i=await choose(closing);
   if(signal&&signal.aborted)throw new DOMException('Aborted','AbortError');
   try{
    const r=await fetcher(bases[i]+path,Object.assign({},options,{redirect:'error'}));

@@ -1,5 +1,7 @@
 'use strict';
+let fieldReady=false;
 function measure(){
+ fieldReady=false;
  const box=field.getBoundingClientRect();
  if(!box.width||!box.height)return;
  H=clamp(Math.round(W*box.height/box.width),430,1050);
@@ -11,11 +13,12 @@ function measure(){
   if(g.y-g.cam>H-160)g.cam=g.y-H+160;
  }
  prepareScene(g?.level||1);
+ fieldReady=true;
  paint();
 }
 function frame(now){
  requestAnimationFrame(frame);
- if(document.hidden)return;
+ if(document.hidden||!fieldReady){last=0;return}
  if(state!=='menu'&&state!=='run'&&state!=='dying')return;
  const active=state==='dying'||(state==='run'&&!ready);
  const hz=active?60:reduced?8:30;

@@ -96,7 +96,7 @@ function change(next){
  $('footer').hidden=state!=='menu';
  const modal=['pause','level','over'].includes(state);
  $('#modal').hidden=!modal;
- for(const b of document.querySelectorAll('header button:not(#back)'))b.inert=modal;
+ for(const b of document.querySelectorAll('header button:not(#back,.game-invite)'))b.inert=modal;
  $('#pause').disabled=state==='dying';
  resetInput();
  if(next==='run')wake();

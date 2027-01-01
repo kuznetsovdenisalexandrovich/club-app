@@ -9,6 +9,14 @@ window.ClubIgnoreGame=(function(){
  if(!options.container){ggShow('play');container.classList.add('ignore-open');}
  host=document.createElement('div');host.id='club-ignore-host';host.dataset.theme=document.documentElement.dataset.theme||'light';container.append(host);const ownedHost=host,root=host.attachShadow({mode:'open'});window.ClubAppRescue?.target('gs_ignore');
  root.innerHTML='<style>'+CSS+'</style>'+HTML;
+ if(typeof gameInviteButton==='function'){
+  const give=()=>gameInviteButton(document,b=>sendGameInvite(b,'gs_ignore','Вытащи клиента из игнора'));
+  root.getElementById('theme').before(give());
+  root.getElementById('close-dialog').before(give());
+  const style=document.createElement('style');
+  style.textContent='.tools .game-invite,dialog .game-invite{display:grid;place-items:center;flex:none;width:44px;height:44px;min-width:44px;padding:0;cursor:pointer}dialog .game-invite{background:transparent;color:inherit;border:0;margin:0 46px 14px auto}.game-invite:focus-visible{outline:2px solid currentColor;outline-offset:-4px}';
+  root.append(style)
+ }
  function syncGameChrome(){if(!active)return;ownedHost.dataset.theme=document.documentElement.dataset.theme||'light';const native=typeof hasNativeTgBack==='function'&&hasNativeTgBack();ownedHost.toggleAttribute('data-native-back',native);ownedHost.toggleAttribute('data-keyboard',document.documentElement.hasAttribute('data-gg-keyboard'));root.getElementById('leave').hidden=!!context.branch||native;}
  syncGameChrome();const observer=new MutationObserver(syncGameChrome);observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-tg-native-back','data-gg-keyboard']});
  function payNow(){closeDialog();if(context.branch){GuestExperiment.signal('payment_open');openQuizFullAccess();}else rsGamePay('final');}

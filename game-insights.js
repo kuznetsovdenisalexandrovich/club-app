@@ -63,11 +63,11 @@ window.GameInsights=(()=>{
   const raw=appStartParamUnfiltered()||'';
   const target=String(appStartParam()||'');
   const destination=target.replace(/_(?:[0-9]+|u[0-9a-z]{8})$/,'');
-  const shared=(game==='invasion'||game==='plan'||game==='wolf'||game==='rodeo'||game==='tower')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
+  const shared=(game==='invasion'||game==='plan'||game==='wolf'||game==='rodeo'||game==='tower'||game==='drive')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
   const link=!usedLink&&(shared||['g_'+game,'gs_'+game].includes(destination)||
     game.startsWith('quiz_')&&target==='kq_'+game.slice(5)||
     game==='gods'&&/^quiz(?:_|$)|^games_gods$/.test(target));
-  let entry=link?(shared?'friend':'link'):'catalog';
+  let entry=link?(shared||/__(?:tg|vk|web)_friend$/.test(raw)?'friend':'link'):'catalog';
   const query=new URLSearchParams(location.search);
   const utm=String(query.get('utm_source')||'').toLowerCase();
   const prefix=({__proto__:null,instagram:'ig',telegram:'tg',youtube:'yt',tiktok:'tt',vk:'vk',ig:'ig',tg:'tg',web:'web',email:'email'})[utm];

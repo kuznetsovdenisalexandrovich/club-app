@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1051 -->
+<!-- FILE_VERSION: index-v1052 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1051';
+window.CLUB_BUILD_ID = 'app-v1052';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -18,21 +18,21 @@ function createClubBotTransport(fetcher,config={}){
   if(u.origin!==canonical||!u.pathname.startsWith('/content/'))return null;
   return u.pathname+u.search;
  }
- async function probe(i){
+ async function probe(i,closing){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),config.probeMs||5000);
   try{
-   const r=await fetcher(health[i],{signal:ctrl.signal,cache:'no-store',credentials:'omit',redirect:'error'});
+   const r=await fetcher(health[i],{keepalive:!!closing,signal:ctrl.signal,cache:'no-store',credentials:'omit',redirect:'error'});
    if(!r.ok)throw Error('Bot unavailable');
    const d=await r.json();
    if(d.service!=='club-bot'||d.role!=='main'||d.db_ok!==true)throw Error('Bot not ready');
    return i;
   }finally{clearTimeout(timer);}
  }
- async function choose(){
+ async function choose(closing){
   if(selected!==null&&Date.now()-verifiedAt<1000)return selected;
   if(!pending){
    // Older WebViews still need the rescue transport when the app cannot parse.
-   const probes=[probe(0),probe(1)];
+   const probes=[probe(0,closing),probe(1,closing)];
    const first=Promise.any?Promise.any(probes):new Promise((resolve,reject)=>{
     let left=probes.length;
     probes.forEach(p=>p.then(resolve,error=>{if(!--left)reject(error);}));
@@ -52,7 +52,13 @@ function createClubBotTransport(fetcher,config={}){
   }
   const signal=options.signal;
   if(signal&&signal.aborted)throw new DOMException('Aborted','AbortError');
-  const i=await choose();
+  // During pagehide WebKit cancels ordinary health requests before the
+  // keepalive POST can use them. Retain the same two checks and one writer.
+  let closing=false;
+  if(path==='/content/app-rescue'&&options.keepalive===true&&options.method==='POST'&&typeof options.body==='string'){
+   try{closing=JSON.parse(options.body).event==='closed'}catch(e){}
+  }
+  const i=await choose(closing);
   if(signal&&signal.aborted)throw new DOMException('Aborted','AbortError');
   try{
    const r=await fetcher(bases[i]+path,Object.assign({},options,{redirect:'error'}));
@@ -13378,6 +13384,11 @@ html[data-tg-native-back] #view-stream:has(.is-continuing) .stream-nav{display:b
               <span class="game-category-title">Дозвонись до ЛПР</span>
               <span class="arcade-badge">Откроется 04.01</span>
             </button>
+            <button type="button" class="card upcoming" id="drive-launch" aria-disabled="true" data-access="soon">
+              <img src="arcades/drive/cover.webp" alt="" width="720" height="480" loading="lazy">
+              <span class="game-category-title">Я уже не работаю</span>
+              <span class="arcade-badge">Откроется 05.01</span>
+            </button>
           </div>
           <div id="arcade-message" role="status"></div>
         </section><section id="kq-panel" hidden></section><div id="gg-list" style="display:none"></div>
@@ -19563,10 +19574,10 @@ document.getElementById('sales-video-banner').style.backgroundImage='url("'+wind
 #gg-root .arcade-grid .game-category-title{font-size:14px;min-height:0;overflow-wrap:anywhere;padding:0 12px}
 #gg-root .arcade-grid .game-category-meta{padding:0 12px;min-height:0;font-size:13px;font-weight:700;color:var(--gg-ink)}
 #gg-root .arcade-grid .game-category-meta:empty{display:none}
-#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch).upcoming{filter:grayscale(1);cursor:default}
-#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch).upcoming img{filter:brightness(.7)}
-#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch):is(.upcoming,[data-access=members]) .arcade-badge{background:#282741;color:#f2f2ff;box-shadow:inset 0 0 0 1px #918daf;line-height:1.28;white-space:normal}
-#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch) .arcade-badge{overflow-wrap:anywhere}
+#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch,#drive-launch).upcoming{filter:grayscale(1);cursor:default}
+#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch,#drive-launch).upcoming img{filter:brightness(.7)}
+#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch,#drive-launch):is(.upcoming,[data-access=members]) .arcade-badge{background:#282741;color:#f2f2ff;box-shadow:inset 0 0 0 1px #918daf;line-height:1.28;white-space:normal}
+#gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch,#drive-launch) .arcade-badge{overflow-wrap:anywhere}
 #gg-root #arcade-message{color:var(--gg-ink);font:500 15px/1.45 var(--gg-font-body)}
 html:not([data-games-category=arcades]) #gg-root .arcade-title,html[data-games-category=arcades] #gg-root .gg-head :is([data-text="games.title"],.gg-head-sub){display:none}
 @media(max-height:828px){
@@ -19665,11 +19676,11 @@ window.GameInsights=(()=>{
   const raw=appStartParamUnfiltered()||'';
   const target=String(appStartParam()||'');
   const destination=target.replace(/_(?:[0-9]+|u[0-9a-z]{8})$/,'');
-  const shared=(game==='invasion'||game==='plan'||game==='wolf'||game==='rodeo'||game==='tower')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
+  const shared=(game==='invasion'||game==='plan'||game==='wolf'||game==='rodeo'||game==='tower'||game==='drive')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
   const link=!usedLink&&(shared||['g_'+game,'gs_'+game].includes(destination)||
     game.startsWith('quiz_')&&target==='kq_'+game.slice(5)||
     game==='gods'&&/^quiz(?:_|$)|^games_gods$/.test(target));
-  let entry=link?(shared?'friend':'link'):'catalog';
+  let entry=link?(shared||/__(?:tg|vk|web)_friend$/.test(raw)?'friend':'link'):'catalog';
   const query=new URLSearchParams(location.search);
   const utm=String(query.get('utm_source')||'').toLowerCase();
   const prefix=({__proto__:null,instagram:'ig',telegram:'tg',youtube:'yt',tiktok:'tt',vk:'vk',ig:'ig',tg:'tg',web:'web',email:'email'})[utm];
@@ -19713,6 +19724,130 @@ window.GameInsights=(()=>{
          clean:s=>/^(?:gs?_|kq_|quiz)/.test(s)?s.replace(suffix,''):s}
 })();
 
+/* Sharing a game never includes the player's draft, answers, account or access ticket. */
+const gameInviteIcon='<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round"><path d="M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/></svg>';
+function gameInviteButton(doc,fn){
+ const b=doc.createElement('button');
+ b.type='button';b.className='game-invite';b.setAttribute('aria-label','Поделиться игрой');b.title='Поделиться игрой';
+ b.innerHTML=gameInviteIcon;
+ b.onclick=e=>{e.stopPropagation();fn(b)};
+ return b
+}
+async function sendGameInvite(button,payload,title){
+ if(!payload||button.dataset.busy)return;
+ button.dataset.busy='1';
+ const who=telegramId;
+ const report=payload!=='g_arcades'&&/^(gs?_|quiz$)/.test(payload);
+ try{
+  const via=({tg:'tg',vk:'vk'})[currentPlatform()]||'web';
+  const suffix=report&&/^(gs?_|quiz$|kq_)/.test(payload)?'__'+via+'_friend':'';
+  const link=shareLink(payload+suffix);
+  if(report)globalThis.GameInsights?.emit('share',{ref:'invite'});
+  const ok=await shareSomething('Сыграем в «'+title+'»?',link);
+  if(ok&&report&&who===telegramId&&button.isConnected)globalThis.GameInsights?.emit('shared',{ref:'invite.opened'})
+ }catch(e){if(e.name!=='AbortError'&&who===telegramId&&button.isConnected)showToast('Не удалось поделиться. Попробуй ещё раз')}
+ finally{delete button.dataset.busy}
+}
+function arcadeInvites(win,key,title){
+ const doc=win.document,q=s=>doc.querySelector(s);
+ if(q('.game-invite'))return;
+ const make=()=>gameInviteButton(doc,b=>{
+  if(!win.frameElement?.isConnected)return;
+  if(!q('#lesson:not([hidden])'))win.pause?.();
+  sendGameInvite(b,'gs_'+key,title)
+ });
+ const style=doc.createElement('style');
+ style.textContent='.game-invite{display:grid;place-items:center;flex:none;padding:0;cursor:pointer}.game-invite svg{pointer-events:none}.game-invite:focus-visible{outline:2px solid currentColor;outline-offset:-5px}';
+ q('#music').before(make());
+ if(key==='invasion'||key==='plan'){
+  q('#rotate').append(make());
+  if(key==='invasion')q('#league-close').before(make());
+  style.textContent+=`
+   #rotate .game-invite{margin:14px auto}
+   header{justify-content:space-between}
+   @container(max-width:415px){header strong{display:none!important}}
+   @container(max-width:346px){
+    header button:not(#leaders){width:38px!important}
+    header #leaders{min-width:38px!important;padding-inline:5px!important}
+   }
+   @container(max-width:320px){
+    header button:not(#leaders){width:34px!important}
+    header #leaders{min-width:34px!important}
+    header #leaders span{display:none}
+   }
+   @media(max-width:356px),(max-height:535px){body main header{gap:10px!important}}
+   @media(max-height:500px){body main header button:not(#leaders){width:32px!important}}
+  `
+ }else if(key==='wolf'){
+  q('.game-invite').classList.add('key');
+  style.textContent+=`
+   #deck .game-invite{left:auto;right:34px;top:14px;height:43px}
+   #deck #theme{top:93px;height:43px}
+   #deck #pause{top:172px;height:43px}
+   #deck:has(#back:not([hidden])) :is(#back,#theme,#pause,.game-invite){height:38px}
+   #deck:has(#back:not([hidden])) .game-invite{top:74px}
+   #deck:has(#back:not([hidden])) #theme{top:134px}
+   #deck:has(#back:not([hidden])) #pause{top:194px}
+  `;
+ }else if(key==='drive'){
+  const group=doc.createElement('div');group.id='racing-tools';
+  q('#pause').before(group);group.append(make(),q('#pause'));q('#close').before(make());
+  style.textContent+=`
+   #racing-tools{display:flex;gap:12px}
+   #racing-tools:has(#pause[hidden]),main[data-mode=pause] #bar .game-invite{display:none}
+   #racing-tools .game-invite,#bar .game-invite{min-height:0;width:clamp(40px,7vmin,48px);aspect-ratio:1;border-radius:50%}
+   #chapter{flex:1}
+   @media(max-width:370px){#top,main header{gap:10px!important}#top button,#bar button{width:37px!important}}
+  `
+ }else{
+  q('#close').before(make());
+  style.textContent+=`
+   #bar #label{flex:1}
+   #card .game-invite{min-height:0;width:40px;aspect-ratio:1;border-radius:50%}
+   header[inert] .game-invite{visibility:hidden}
+   @container(max-width:400px){main header{gap:10px!important}main header button{width:36px!important}main header #brand{display:none}}
+   @media(orientation:landscape) and (max-height:550px){main header{gap:10px!important}main header button{width:35px!important}}
+  `;
+  if(key==='rodeo')style.textContent+='#card .game-invite{position:absolute;top:12px;left:12px}#card #label{margin-left:50px;justify-content:center;text-align:center}'
+ }
+ doc.head.append(style)
+}
+function inviteTraining(b,key){
+ const g=key&&ggFind(key);
+ if(!key)return sendGameInvite(b,'games_ai','Тренировки с ИИ');
+ return sendGameInvite(b,'g_'+key,g?.title||ggS?.title||'Тренировка с ИИ')
+}
+function trainingInvites(){
+ const q=s=>document.querySelector(s);
+ const active=()=>ggS?.game_key;
+ const list=gameInviteButton(document,b=>{
+  const cat=document.documentElement.dataset.gamesCategory;
+  if(cat==='arcades')return sendGameInvite(b,'g_arcades','Аркады');
+  if(cat==='quizzes')return sendGameInvite(b,'games_quizzes','Квизы');
+  return inviteTraining(b)
+ });
+ list.classList.add('category-invite');
+ list.setAttribute('aria-label','Поделиться разделом');list.title='Поделиться разделом';
+ q('.gg-head-acts').append(list);
+ const play=gameInviteButton(document,b=>inviteTraining(b,active()));
+ q('.gg-topbar').append(play);
+ q('#quiz-overlay').prepend(gameInviteButton(document,b=>sendGameInvite(b,'quiz','Кто ты из богов продаж?')));
+ for(const modal of document.querySelectorAll('#gg-pops .gg-modal')){
+  const layer=modal.parentElement;
+  layer.setAttribute('data-compact-dialog','');
+  const btn=gameInviteButton(document,b=>{
+   const key=layer.id==='gg-m-resume'?ggSaved()?.game_key:layer.id==='gg-m-howto'?null:layer.dataset.gameKey||active();
+   inviteTraining(b,key)
+  });
+  const row=document.createElement('div');row.className='game-invite-actions';
+  row.append(btn);
+  const close=modal.querySelector('.gg-modal-close');
+  if(close)row.append(close);
+  modal.prepend(row)
+ }
+}
+document.addEventListener('DOMContentLoaded',trainingInvites,{once:true});
+
 window.ClubArcades=(()=>{
  let failures=0,challenge='',frame,sequence=0,mode='menu',pass,returnY=0,timer,pending,checking=false;
  const shelf=()=>document.getElementById('arcade-shelf');
@@ -19732,10 +19867,11 @@ window.ClubArcades=(()=>{
    method:'POST',headers:{...sessionHeaders(),'Content-Type':'application/json'},body:JSON.stringify(body)
  },12000);
  const scheduled={
-  plan:{title:'План горит',date:'01.01',rev:1047},
-  wolf:{title:'Запуск на яйцах',date:'02.01',rev:1043},
-  rodeo:{title:'Холодное родео',date:'03.01',rev:1049},
-  tower:{title:'Дозвонись до ЛПР',date:'04.01',rev:1051}
+  plan:{title:'План горит',date:'01.01',rev:1052},
+  wolf:{title:'Запуск на яйцах',date:'02.01',rev:1052},
+  rodeo:{title:'Холодное родео',date:'03.01',rev:1052},
+  tower:{title:'Дозвонись до ЛПР',date:'04.01',rev:1052},
+  drive:{title:'Я уже не работаю',date:'05.01',rev:1052}
  };
  let game='invasion',identity='',deadline=0;
  const cardFor=id=>document.getElementById(id+'-launch');
@@ -19969,6 +20105,7 @@ window.ClubArcades=(()=>{
   if(!frame||win!==frame.contentWindow)return;
   failures=0;clearTimeout(timer);frame.previousElementSibling?.remove();frame.style.visibility='visible';frame.focus();
   frame.contentWindow.resumeInsights?.();
+  try{arcadeInvites(win,game,frame.title)}catch{window.GameInsights?.emit('error',{ref:'invite_ui'})}
   window.ClubAppRescue?.mark?.('content')
  }
  const key='arcade.invasion.pending.v1';
@@ -20025,7 +20162,9 @@ window.ClubArcades=(()=>{
  window.addEventListener('online',retry);
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&frame&&mode==='run')frame.contentWindow.pause?.();if(!document.hidden)refreshAccess()});
  new MutationObserver(()=>{if(frame)frame.contentWindow.updateBack?.()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-tg-native-back']});
- return {authorizeTower:win=>authorize(win,'tower'),towerInvite:(level,score)=>shareLink('gs_tower_l'+level+'s'+score),
+ return {authorizeDrive:win=>authorize(win,'drive'),driveInvite:(level,score)=>shareLink('gs_drive_l'+level+'s'+score),
+  sendInvite:(text,url)=>shareSomething(text,url),
+  authorizeTower:win=>authorize(win,'tower'),towerInvite:(level,score)=>shareLink('gs_tower_l'+level+'s'+score),
   authorizeRodeo:win=>authorize(win,'rodeo'),rodeoInvite:(level,score)=>shareLink('gs_rodeo_l'+level+'s'+score),
   authorizeWolf:win=>authorize(win,'wolf'),wolfInvite:(level,score)=>shareLink('gs_wolf_l'+level+'s'+score),
   authorizePlan:win=>authorize(win,'plan'),planInvite:(level,score)=>shareLink('gs_plan_l'+level+'s'+score),visit,keep,join,balance,service:(name,payload)=>request('invasion/'+name,payload),broken:win=>{if(frame?.contentWindow===win)fail(sequence)},category,leave,back,owner,scores,earn,retry,ready,remember,snapshot,get challenge(){return challenge},get pass(){return pass},mode:s=>{mode=s},nativeBack:()=>hasNativeTgBack(),
@@ -20547,6 +20686,11 @@ async function kqWatchLecture(slug,game=null){
  dialog.innerHTML='<div class="ui-dialog-heading"><h2 id="kq-lecture-title">Занятие</h2><button class="ui-close-control" aria-label="Закрыть" autofocus><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div role="status">Загружаем занятие…</div>';
  const body=dialog.lastElementChild,controller=new AbortController();
  dialog.querySelector('button').onclick=()=>dialog.close();
+ if(typeof gameInviteButton==='function'&&(game?ggS?.game_key:kqQuiz)){
+  const key=game?ggS.game_key:'';
+  const btn=gameInviteButton(document,b=>{if(current())key?inviteTraining(b,key):kqShare(false)});
+  dialog.querySelector('.ui-close-control').before(btn)
+ }
  dialog.onclick=e=>{
   if(e.target!==dialog)return;
   const r=dialog.getBoundingClientRect();
@@ -22778,7 +22922,7 @@ function syncCompactFocus(layer){
   }
   if(!next || previous===next || next.contains(document.activeElement))return;
   next._compactReturn=document.activeElement;
-  const panel=next.querySelector('.center-modal,.bw-sheet,#sched-popup,#place-popup,#paywall-popup,#giftpoints-popup,#home-add-popup,#app-settings-popup,#ai-popup,#qa-sheet,.iv-ed-box');
+  const panel=next.querySelector('.center-modal,.bw-sheet,#sched-popup,#place-popup,#paywall-popup,#giftpoints-popup,#home-add-popup,#app-settings-popup,#ai-popup,#qa-sheet,.iv-ed-box,.gg-modal');
   panel.scrollTop=0;
   panel.focus({preventScroll:true});
 }
@@ -56479,7 +56623,7 @@ async function ggOpenTo(key, mode, anonymous=false){
   const shellHidden = !shell || shell.style.display === 'none' || shell.style.display === '';
   if (shellHidden && typeof enterDemoMode === 'function') enterDemoMode();
   switchView('games');
-  const scheduled=/^(plan|wolf|rodeo|tower)(?:_l[1-9][0-9]{0,5}s[0-9]{1,18})?$/.exec(key);
+  const scheduled=/^(plan|wolf|rodeo|tower|drive)(?:_l[1-9][0-9]{0,5}s[0-9]{1,18})?$/.exec(key);
   if(scheduled){
     const epoch=ggViewEpoch;
     if(!anonymous&&!confirmedGameGuest()&&!telegramId)await waitProfile(4000);
@@ -56535,12 +56679,12 @@ function ggTap(key){
       document.getElementById('gg-level-h').textContent = 'Игра откроется на ' + need + ' уровне';
       document.getElementById('gg-level-p').textContent =
         'Сейчас у тебя ' + ((g.lock_info || {}).level || ggList.level || 0) + ' уровень.';
-      ggPop('gg-m-level');
+      document.getElementById('gg-m-level').dataset.gameKey=key;ggPop('gg-m-level');
     } else if (g.lock === 'step'){
       showToast(t('games.lock_step') || 'Сначала пройди предыдущую ступень');
     } else {
       rsGameKey = key;   // v457: после оплаты — сразу в эту игру
-      ggPop('gg-m-member');
+      document.getElementById('gg-m-member').dataset.gameKey=key;ggPop('gg-m-member');
     }
     return;
   }
@@ -56552,6 +56696,7 @@ function ggTap(key){
    «Начать партию» посреди игры запускало НОВУЮ — текущая теряласьбез
    предупреждения. Класс ошибки: один попап на два разных состояния */
 function ggRulesFor(g, inPlay){
+  document.getElementById('gg-m-rules').dataset.gameKey=g.key;
   if(!inPlay)globalThis.GameInsights?.open(g.key);
   document.getElementById('gg-rules-h').textContent = g.title || '';
   // Правила пишет Denis в карточке игры. Если их нет — показываем вводную,
@@ -56853,7 +56998,7 @@ async function ggStart(key){
     if(!ggCurrent(epoch))return;
     if (!r.ok){
       /* Сервер отвечает разными кодами на разные отказы — показываем разное */
-      if (r.status === 402){ rsGameKey = key; ggPop('gg-m-member'); }
+      if (r.status === 402){ rsGameKey = key; document.getElementById('gg-m-member').dataset.gameKey=key;ggPop('gg-m-member'); }
       else if (r.status === 403) showToast(d.detail || 'Нужен уровень повыше');
       else if (r.status === 429) showToast(d.detail || 'На сегодня партии закончились');
       else showToast(d.detail || 'Не удалось начать партию');
@@ -57398,6 +57543,7 @@ function ggFinal(f){
   }
 
   document.getElementById('gg-final-wrap').innerHTML = h;
+  if(typeof gameInviteButton==='function')document.getElementById('gg-final-wrap').prepend(gameInviteButton(document,b=>inviteTraining(b,ggS?.game_key)));
   ggShow('final');
   globalThis.GameInsights?.emit('result',{level:ggS?.turn_no,score:ggS?.score,ref:f.status});
 }
@@ -62379,6 +62525,14 @@ window.ClubIgnoreGame=(function(){
  if(!options.container){ggShow('play');container.classList.add('ignore-open');}
  host=document.createElement('div');host.id='club-ignore-host';host.dataset.theme=document.documentElement.dataset.theme||'light';container.append(host);const ownedHost=host,root=host.attachShadow({mode:'open'});window.ClubAppRescue?.target('gs_ignore');
  root.innerHTML='<style>'+CSS+'</style>'+HTML;
+ if(typeof gameInviteButton==='function'){
+  const give=()=>gameInviteButton(document,b=>sendGameInvite(b,'gs_ignore','Вытащи клиента из игнора'));
+  root.getElementById('theme').before(give());
+  root.getElementById('close-dialog').before(give());
+  const style=document.createElement('style');
+  style.textContent='.tools .game-invite,dialog .game-invite{display:grid;place-items:center;flex:none;width:44px;height:44px;min-width:44px;padding:0;cursor:pointer}dialog .game-invite{background:transparent;color:inherit;border:0;margin:0 46px 14px auto}.game-invite:focus-visible{outline:2px solid currentColor;outline-offset:-4px}';
+  root.append(style)
+ }
  function syncGameChrome(){if(!active)return;ownedHost.dataset.theme=document.documentElement.dataset.theme||'light';const native=typeof hasNativeTgBack==='function'&&hasNativeTgBack();ownedHost.toggleAttribute('data-native-back',native);ownedHost.toggleAttribute('data-keyboard',document.documentElement.hasAttribute('data-gg-keyboard'));root.getElementById('leave').hidden=!!context.branch||native;}
  syncGameChrome();const observer=new MutationObserver(syncGameChrome);observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-tg-native-back','data-gg-keyboard']});
  function payNow(){closeDialog();if(context.branch){GuestExperiment.signal('payment_open');openQuizFullAccess();}else rsGamePay('final');}
@@ -64069,6 +64223,61 @@ html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #a
 html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #tabbar .tab-item.active .tab-sign{filter:drop-shadow(0 1px 1px #351768)}
 html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell .theme-switch-thumb{background:var(--card2);color:var(--warm);box-shadow:none}
 html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell>header .header-actions{gap:12px}
+</style>
+<style>
+:is(#gg-root,#gg-pops,#quiz-overlay) .game-invite{display:grid;place-items:center;flex:none;width:42px;height:42px;box-sizing:border-box;padding:0;border-radius:50%;border:1px solid var(--gg-stroke,var(--border));background:var(--gg-glass,var(--card));color:var(--gg-ink,var(--text));cursor:pointer}
+:is(#gg-root,#gg-pops,#quiz-overlay) .game-invite:focus-visible{outline:2px solid currentColor;outline-offset:-5px}
+html[data-gg-play] #gg-root #gg-play-wrap .gg-topbar{grid-template-columns:auto minmax(0,1fr) auto auto}
+html[data-gg-play][data-tg-native-back] #gg-root #gg-play-wrap .gg-topbar{grid-template-columns:minmax(0,1fr) auto auto}
+html[data-gg-play] #gg-root #gg-play-wrap #gg-play-turn{grid-column:-3;grid-row:1}
+html[data-gg-play] #gg-root #gg-play-wrap .gg-topbar .game-invite{grid-column:-2;grid-row:1}
+@media(max-width:420px){
+ html[data-gg-play]:not([data-tg-native-back]) #gg-root #gg-play-wrap .gg-topbar{grid-template-columns:1fr auto auto}
+}
+#gg-pops .game-invite-actions{display:flex;align-items:center;gap:12px;justify-content:flex-end;margin-bottom:12px}
+#gg-pops .gg-overlay[id^="gg-m-"] .game-invite-actions .gg-modal-close{position:static;margin:0}
+#gg-pops .gg-overlay[id^="gg-m-"] .game-invite-actions~.gg-modal-h{padding-right:0;min-height:0}
+#gg-root #gg-final-wrap>.game-invite{margin:0 0 12px auto}
+#quiz-overlay>.game-invite{position:fixed;z-index:4;right:60px;top:calc(var(--safe-top,0px) + 8px);color:var(--text);background:var(--bg);border-color:var(--border)}
+html[data-tg-native-back] #quiz-overlay>.game-invite,#quiz-overlay.gx-open>.game-invite{right:14px}
+#quiz-overlay:has(#gx-ignore-host)>.game-invite{display:none}
+html:not([data-tg-native-back]) #quiz-overlay #quiz-inner>.quiz-result-back{max-width:calc(100% - 136px)}
+#quiz-overlay.open:not(:has(.quiz-hero,.learning-resume,#gx-ignore-host)) #quiz-inner{padding-top:calc(var(--safe-top,0px) + 64px)}
+html[data-tg-native-back] #quiz-overlay.open:not(.gx-open):has(.quiz-hero,.learning-resume){top:calc(var(--safe-top,0px) + 60px)}
+html[data-tg-native-back] #quiz-overlay.open:not(.gx-open):has(.quiz-hero,.learning-resume)::before{content:"";position:fixed;inset:0 0 auto;height:calc(var(--safe-top,0px) + 60px);background:var(--bg)}
+html[data-tg-native-back] #quiz-overlay.open:not(.gx-open):has(.quiz-hero,.learning-resume) #quiz-inner{padding-top:12px}
+
+#gg-root .gg-head-acts .category-invite{display:none}
+html:is([data-games-category="arcades"],[data-games-category="ai"],[data-games-category="quizzes"]:not([data-kq-screen="intro"],[data-kq-screen="question"],[data-kq-screen="feedback"],[data-kq-screen="result"])) #gg-root .gg-head-acts .category-invite{display:grid;width:38px;height:38px;align-self:center}
+#gg-root .gg-head-acts{align-items:center}
+#gg-pops .gg-overlay .game-invite-actions .game-invite{width:44px;height:44px}
+#gg-pops #gg-m-rules .game-invite-actions~.gg-modal-h{padding-right:0;min-height:0}
+html[data-games-category="arcades"] #gg-root .gg-head{align-items:center}
+html[data-games-category="arcades"][data-tg-native-back] #gg-root #arcade-shelf{margin-top:0}
+#gg-root #arcade-shelf button{scroll-margin-block:calc(var(--safe-top,0px) + 14px) calc(128px + var(--tg-safe-area-inset-bottom,0px))}
+#gg-root #arcade-shelf button:focus-visible{outline-offset:-3px}
+@media(min-height:829px){
+ #gg-root .arcade-grid .card img{max-height:clamp(82px,calc((100svh - 538px - var(--safe-top,0px))/3),112px);object-fit:cover}
+}
+@media(max-height:720px){
+ #gg-root .arcade-grid{gap:12px}
+ #gg-root .arcade-grid .card{padding-block:0;grid-template-columns:62px minmax(0,1fr)}
+ #gg-root .arcade-grid .card .arcade-badge{padding-block:1px}
+}
+@media(min-height:829px){
+ #gg-root .arcade-grid .card img{object-position:center 12%}
+}
+@media(max-width:420px){
+ html[data-gg-play][data-tg-native-back]:not([data-gg-keyboard]) #gg-root #gg-play-title{grid-area:2/1/3/-1}
+}
+html:not([data-tg-native-back]) #quiz-overlay:has(.learning-resume)>.game-invite{right:calc(max(16px,50% - 204px) + 56px);top:calc(var(--safe-top,0px) + 11px)}
+#kq-lecture .ui-dialog-heading{display:grid;grid-template-columns:1fr 44px 44px;gap:14px;align-items:center}
+#kq-lecture .ui-dialog-heading h2{grid-area:2/1/3/-1;min-width:0;margin:0;overflow-wrap:anywhere}
+#kq-lecture .ui-dialog-heading .game-invite{grid-column:2;display:grid;place-items:center;cursor:pointer;background:var(--gg-glass,var(--card));border:1px solid var(--border);color:var(--text);border-radius:50%;padding:0}
+#kq-lecture .ui-dialog-heading .ui-close-control{grid-column:3;grid-row:1}
+#kq-lecture .ui-dialog-heading button{width:44px;height:44px;box-sizing:border-box}
+#kq-lecture .ui-dialog-heading button:focus-visible{outline-offset:-5px}
+#gg-root #drive-launch img{object-position:center 88%}
 </style>
 </body>
 

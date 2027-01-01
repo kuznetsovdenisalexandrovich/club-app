@@ -512,6 +512,11 @@ async function kqWatchLecture(slug,game=null){
  dialog.innerHTML='<div class="ui-dialog-heading"><h2 id="kq-lecture-title">Занятие</h2><button class="ui-close-control" aria-label="Закрыть" autofocus><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div><div role="status">Загружаем занятие…</div>';
  const body=dialog.lastElementChild,controller=new AbortController();
  dialog.querySelector('button').onclick=()=>dialog.close();
+ if(typeof gameInviteButton==='function'&&(game?ggS?.game_key:kqQuiz)){
+  const key=game?ggS.game_key:'';
+  const btn=gameInviteButton(document,b=>{if(current())key?inviteTraining(b,key):kqShare(false)});
+  dialog.querySelector('.ui-close-control').before(btn)
+ }
  dialog.onclick=e=>{
   if(e.target!==dialog)return;
   const r=dialog.getBoundingClientRect();

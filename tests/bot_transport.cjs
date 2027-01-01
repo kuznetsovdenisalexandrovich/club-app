@@ -41,3 +41,17 @@ test('rescue without Promise.any or finally still writes exactly once on the hea
  await transport.request(canonical,{method:'POST',body:'{}'});
  assert.deepEqual(posts,[[reserve+'/content/app-rescue','POST']]);
 });
+test('WebKit unload preserves rescue closed health checks without skipping verification or replaying writes',async()=>{
+ for(const [event,keepalive,expected] of [['closed',true,true],['ready',true,false],['closed',false,false],['boot',true,false]]){
+  const {t,calls}=setup();
+  const body=JSON.stringify({event,attempt:'probe-test',seq:7});
+  await t.request(canonical,{method:'POST',keepalive,body});
+  const checks=calls.filter(c=>c.u===primary+'/health'||c.u===reserve+'/');
+  assert.equal(checks.length,2);
+  assert(checks.every(c=>c.o.keepalive===expected&&!c.o.body));
+  assert.equal(calls.filter(c=>c.o.body===body).length,1)
+ }
+ const {t,calls}=setup({primaryDown:true});
+ await assert.rejects(t.request(canonical,{method:'POST',keepalive:true,body:JSON.stringify({event:'closed'})}));
+ assert(!calls.some(c=>c.o.body))
+});

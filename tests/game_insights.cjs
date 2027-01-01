@@ -106,3 +106,18 @@ test('Tower distinguishes direct links from shared scores and keeps the campaign
   assert.equal(a.delivered[0].game,'tower');
  }
 });
+test('race links and invitations open only the requested game, without repeat notices on reload',async()=>{
+ for(const [raw,game,entry,source] of [
+  ['gs_drive','drive','link',''],['gs_drive_l4s120__ig_story','drive','friend','ig_story'],
+  ['gs_drive__tg_friend','drive','friend','tg_friend'],['g_sales_talk__vk_friend','sales_talk','friend','vk_friend'],
+  ['quiz__web_friend','gods','friend','web_friend'],['gs_ignore__tg_friend','ignore','friend','tg_friend']
+ ]){
+  const first=app(raw);
+  assert.equal(first.m.clean(raw),raw.split('__')[0]);
+  first.m.open(game);await next();
+  const second=app(raw,first.memory,true);second.m.open(game);await next();
+  const all=first.delivered.concat(second.delivered);
+  assert(all.every(v=>v.entry===entry&&v.source===source&&v.game===game),raw);
+  assert.equal(all.flatMap(v=>v.events).filter(e=>e.kind==='open').length,1,raw)
+ }
+});
