@@ -57,7 +57,7 @@ function restore(){
  try{
   const {time,g:round,newBest:wonRecord}=JSON.parse(sessionStorage.getItem(pendingKey)||'{}');
   if(!round||round.dead||Date.now()-time>24*3600000||!Number.isFinite(round.y)||
-    !Number.isSafeInteger(round.level)||round.level<1||round.goal!==Tower.quota(round.level)||
+    !Number.isSafeInteger(round.level)||round.level<1||!Tower.validGoal(round.level,round.goal)||
     !round.tiles.length||round.tiles.length>64||round.loot.length>96)return false;
   for(const a of round.loot){
    const tile=round.tiles.find(q=>q.id===a.p.id);
