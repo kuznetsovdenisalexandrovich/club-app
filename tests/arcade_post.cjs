@@ -14,7 +14,7 @@ for(const key of ['BOT_LINK','VK_APP_LINK','APP_URL']){
 vm.runInNewContext(validation,context);
 const accepts=context.validPostLink;
 test('every arcade has a complete animation and thumbnail, loaded only on demand',()=>{
- assert.deepEqual(media,['invasion','plan','wolf','rodeo','tower','drive']);
+ assert.deepEqual(media,['invasion','plan','wolf','rodeo','tower','drive','friday']);
  for(const id of media){
   const gif=read(id+'.gif');
   assert.match(gif.subarray(0,6).toString(),/^GIF8[79]a$/);
