@@ -85,12 +85,23 @@ test('a pending board response never crosses profiles or restarts, no fictitious
  }
 });
 
-test('landscape uses a grid of covers and keeps scores and the last row clear of the menu',()=>{
+test('landscape uses a grid of covers with wrapping scores',()=>{
  const landscape=html.slice(html.indexOf('/* A wide shelf'),html.indexOf('@media(max-width:420px){\n html[data-gg-play][data-tg-native-back]:not([data-gg-keyboard]) #gg-root #gg-play-title'));
  assert.match(landscape,/@media \(orientation:landscape\)[\s\S]*?\.arcade-grid\{[^}]*repeat\(auto-fill,minmax\(/);
  assert.match(landscape,/\.arcade-badge\{[^}]*white-space:normal;overflow-wrap:anywhere/);
- assert.match(landscape,/data-games-category="arcades"[^{}]*#tabbar\{\s*position:relative;inset:auto/);
  assert.doesNotMatch(html,/\.arcade-grid \.card\{[^}]*padding-block:0;/)
+});
+
+test('arcades retain fixed navigation and reserve the measured bar and safe area for the last row',()=>{
+ assert.match(html,/\.tabbar\{position:fixed;/);
+ const start=html.indexOf('/* A wide shelf');
+ const shelf=html.slice(start,html.indexOf('</style>',start));
+ const rules=[...shelf.matchAll(/#tabbar\s*\{([^}]+)\}/g)].map(m=>m[1]).join(';');
+ assert.doesNotMatch(rules,/position:\s*(?!fixed\b)\w+|inset:\s*auto/);
+ assert.match(rules,/bottom:var\(--shelf-bottom\)/);
+ assert.match(shelf,/--shelf-clearance:calc\(var\(--shelf-bottom\) \+ var\(--pl-nav,\d+px\) \+ 14px\)/);
+ assert.match(shelf,/padding-bottom:var\(--shelf-clearance\)/);
+ assert.match(shelf,/scroll-margin-block:[^}]*var\(--shelf-clearance/);
 });
 
 test('a clipped personal row is revealed within the board on load and on rotation',()=>{
