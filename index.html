@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1056 -->
+<!-- FILE_VERSION: index-v1057 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1056';
+window.CLUB_BUILD_ID = 'app-v1057';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -19582,21 +19582,21 @@ document.getElementById('sales-video-banner').style.backgroundImage='url("'+wind
 #gg-root :is(#plan-launch,#wolf-launch,#rodeo-launch,#tower-launch,#drive-launch) .arcade-badge{overflow-wrap:anywhere}
 #gg-root #arcade-message{color:var(--gg-ink);font:500 15px/1.45 var(--gg-font-body)}
 html:not([data-games-category=arcades]) #gg-root .arcade-title,html[data-games-category=arcades] #gg-root .gg-head :is([data-text="games.title"],.gg-head-sub){display:none}
-@media(max-height:828px){
+@media (orientation:portrait) and (max-height:828px){
  #gg-root .arcade-grid{grid-template-columns:minmax(0,1fr)}
- #gg-root .arcade-grid .card{display:grid;grid-template-columns:84px minmax(0,1fr);align-content:center;align-items:center;padding:4px 10px 4px 4px;gap:10px 12px}
+ #gg-root .arcade-grid .card{display:grid;grid-template-columns:84px minmax(0,1fr);align-content:center;align-items:center;padding:10px;gap:10px 12px}
  #gg-root .arcade-grid img{grid-row:1/3;border-radius:12px}
  #gg-root .arcade-grid .game-category-title{padding:0;align-self:end}
  #gg-root .arcade-grid .arcade-badge{align-self:start;justify-self:start;margin:0;max-width:100%}
  #gg-root .arcade-grid .game-category-meta{grid-column:1/-1}
 }
-@media(max-height:720px){
- #gg-root .arcade-grid{gap:14px}
- #gg-root .arcade-grid .card{grid-template-columns:66px minmax(0,1fr);padding:1px 6px 1px 3px}
+@media (orientation:portrait) and (max-height:720px){
+ #gg-root .arcade-grid{gap:10px}
+ #gg-root .arcade-grid .card{grid-template-columns:66px minmax(0,1fr)}
  #gg-root .arcade-grid .game-category-title{font-size:13px;line-height:16px}
- #gg-root .arcade-grid .arcade-badge{padding:2px 8px}
+ #gg-root .arcade-grid .arcade-badge{padding:4px 8px}
 }
-@media(min-height:829px){
+@media (orientation:portrait) and (min-height:829px){
  #gg-root .arcade-grid .card{padding-bottom:10px;gap:10px}
  #gg-root .arcade-grid{max-width:356px;width:100%;margin:auto}
 }
@@ -19627,8 +19627,8 @@ html #arcade-stage.full-game{
 #gg-root .arcade-grid button.arcade-badge:not(:disabled)::after{position:absolute;content:"";inset:-5px -4px}
 #gg-root .arcade-grid button.arcade-badge:disabled{opacity:1;cursor:inherit;pointer-events:none}
 #gg-root .arcade-grid button.arcade-badge:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
-@media(min-height:829px){#gg-root .arcade-grid{grid-auto-rows:1fr}}
-@media(max-height:720px){#gg-root .arcade-grid button.arcade-badge{min-height:18px;line-height:16px}}
+@media (orientation:portrait) and (min-height:829px){#gg-root .arcade-grid{grid-auto-rows:1fr}}
+
 html:has(#arcade-board[open]),body:has(#arcade-board[open]){overscroll-behavior:none;overflow:clip}
 #arcade-board{
  --rt:max(var(--safe-top,0px),env(safe-area-inset-top,0px));
@@ -20118,7 +20118,7 @@ window.ClubArcades=(()=>{
  }
 
  // A board is a layer over the existing screen. It never mounts a game or requests access.
- let rankDialog,rankEpoch=0,rankReturn,rankOwner,updateRankTargets;
+ let rankDialog,rankEpoch=0,rankReturn,rankOwner,rankLayout,updateRankTargets;
  const boardName=id=>scheduled[id]?.title||'Вторжение возражений';
  function boardNumber(id,n){
   const suffix=id==='wolf'?' ₽':id==='rodeo'?' '+({one:'встреча',few:'встречи'}[new Intl.PluralRules('ru').select(n)]||'встреч'):'';
@@ -20126,6 +20126,7 @@ window.ClubArcades=(()=>{
  }
  function boardLayerClose(){
   if(!rankDialog?.open)return false;
+  rankLayout?.disconnect();rankLayout=null;
   ++rankEpoch;rankDialog.close();rankDialog.remove();rankDialog=null;
   const from=rankReturn;rankReturn=null;
   if(from?.isConnected&&from.getClientRects().length&&!from.closest('[inert]'))from.focus({preventScroll:true});
@@ -20185,6 +20186,22 @@ window.ClubArcades=(()=>{
     if(data.me?.rank>20)appendStanding(data.me);
     data.rows.forEach(appendStanding);
     list.append(rankNode('p',data.rows.length?'В рейтинге — лучший результат каждого участника клуба.':'Здесь появятся лучшие результаты участников клуба.'));
+    // A short viewport can bisect the player's row. Move only this list,
+    // never the page behind the dialog or the focus on its close button.
+    const mine=list.querySelector('.rank-row.mine');
+    if(mine){
+     const reveal=()=>{
+      if(!active()||!mine.isConnected)return;
+      const row=mine.getBoundingClientRect(),area=list.getBoundingClientRect();
+      if(row.top<area.top||row.bottom>area.bottom)
+       list.scrollTop+=row.top-area.top-Math.max(0,(area.height-row.height)/2)
+     };
+     reveal();
+     if(window.ResizeObserver){
+      rankLayout=new ResizeObserver(reveal);
+      rankLayout.observe(list)
+     }
+    }
     try{track('arcade_board_view',id+'.'+source,data.rows.length)}catch{}
    }catch{
     if(!active())return;
@@ -64784,19 +64801,74 @@ html:is([data-games-category="arcades"],[data-games-category="ai"],[data-games-c
 #gg-pops .gg-overlay .game-invite-actions .game-invite{width:44px;height:44px}
 #gg-pops #gg-m-rules .game-invite-actions~.gg-modal-h{padding-right:0;min-height:0}
 html[data-games-category="arcades"] #gg-root .gg-head{align-items:center}
-html[data-games-category="arcades"][data-tg-native-back] #gg-root #arcade-shelf{margin-top:0}
+html[data-games-category="arcades"][data-tg-native-back] #gg-root #arcade-shelf{margin-block:0}
 #gg-root #arcade-shelf button{scroll-margin-block:calc(var(--safe-top,0px) + 14px) calc(128px + var(--tg-safe-area-inset-bottom,0px))}
 #gg-root #arcade-shelf button:focus-visible{outline-offset:-3px}
-@media(min-height:829px){
+@media (orientation:portrait) and (min-height:829px){
  #gg-root .arcade-grid .card img{max-height:clamp(68px,calc((100svh - 570px - var(--safe-top,0px))/3),112px);object-fit:cover}
 }
-@media(max-height:720px){
- #gg-root .arcade-grid{gap:10px}
- #gg-root .arcade-grid .card{padding-block:0;grid-template-columns:62px minmax(0,1fr)}
- #gg-root .arcade-grid .card .arcade-badge{padding-block:1px}
-}
-@media(min-height:829px){
+@media (orientation:portrait) and (min-height:829px){
  #gg-root .arcade-grid .card img{object-position:center 12%}
+}
+/* A wide shelf uses the space between the two safe areas. Reserve real space
+   for navigation after the last row, even when a score wraps or another game ships. */
+ html[data-gg][data-games-category="arcades"]{
+   --shelf-side:max(0px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px),
+     var(--tg-safe-area-inset-left,0px) + var(--tg-content-safe-area-inset-left,0px),
+     var(--tg-safe-area-inset-right,0px) + var(--tg-content-safe-area-inset-right,0px));
+   --shelf-bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px)));
+ }
+ html[data-gg][data-games-category="arcades"]:not([data-gg-notabs]) body:not(.player-open){
+   padding-bottom:var(--shelf-bottom);
+ }
+ html[data-gg][data-games-category="arcades"]:not([data-gg-notabs]) body:not(.player-open) #app-shell{
+   /* The 73px minimum reservation anchors a short grid. A taller menu grows in flow. */
+   min-height:calc(100dvh - var(--shelf-bottom) - 73px);padding-bottom:14px
+ }
+ html[data-gg][data-games-category="arcades"]:not([data-gg-notabs]) body:not(.player-open) #tabbar{
+   position:relative;inset:auto;width:min(488px,100% - 2 * var(--shelf-side) - 32px);padding-block:8px;margin:0 auto
+ }
+ html[data-gg][data-games-category="arcades"] body:not(.player-open) .scroll-fade{display:none}
+@media (orientation:landscape) {
+ html[data-gg][data-games-category="arcades"] #app-shell{
+   max-width:min(920px,100% - 2 * var(--shelf-side));
+ }
+ #gg-root #arcade-shelf{margin:0}
+ html[data-gg][data-games-category="arcades"]:not([data-tg-native-back]) #gg-list-wrap{
+   display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px
+ }
+ html[data-games-category="arcades"] #gg-list-wrap>.gg-head{grid-area:1/2}
+ html[data-games-category="arcades"] #gg-list-wrap>.games-category-back{
+   grid-area:1/1;align-self:start;margin:calc(max(var(--safe-top,0px),8px) + 14px) 0 0
+ }
+ html[data-games-category="arcades"] #gg-list-wrap>:is(#arcade-shelf,#games-level-slot){grid-column:1/-1}
+ #gg-root #arcade-shelf button{scroll-margin-block:calc(var(--game-landscape-top,var(--safe-top,0px)) + 12px) var(--shelf-bottom)}
+ #gg-root .arcade-grid{
+   width:100%;max-width:none;gap:12px;
+   grid-template-columns:repeat(auto-fill,minmax(min(100%,max(30%,198px)),1fr));
+ }
+ #gg-root .arcade-grid .card{min-width:0;padding:0 0 12px;gap:10px}
+ #gg-root .arcade-grid .card img{max-height:clamp(90px,18svh,174px);object-fit:cover;object-position:center 25%}
+ #gg-root .arcade-grid .card button.arcade-badge{min-width:0;min-height:28px;line-height:16px;white-space:normal;overflow-wrap:anywhere}
+}
+@media (orientation:landscape) and (max-height:640px) {
+ #gg-root .arcade-grid .card{
+   display:grid;grid-template-columns:min(34%,max(54px,100% - 124px)) minmax(0,1fr);
+   min-height:clamp(82px,21svh,92px);align-content:center;
+   align-items:center;gap:10px;padding:10px;
+ }
+ #gg-root .arcade-grid .card img{
+   grid-row:1/3;min-height:54px;max-height:100px;border-radius:10px;object-position:center
+ }
+ #gg-root .arcade-grid .card .arcade-play{padding:0;align-self:end;font-size:13px;line-height:16px}
+ #gg-root .arcade-grid .card button.arcade-badge{
+   margin:0;align-self:start;justify-self:start;max-width:100%;padding:4px 6px
+ }
+ #gg-root .arcade-grid .game-category-meta{grid-column:1/-1;padding:0}
+ #arcade-board .rank-heading{padding:10px 14px}
+ #arcade-board .rank-row{padding-block:9px}
+ #arcade-board .rank-row>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0}
+ #arcade-board .rank-row small{margin:0}
 }
 @media(max-width:420px){
  html[data-gg-play][data-tg-native-back]:not([data-gg-keyboard]) #gg-root #gg-play-title{grid-area:2/1/3/-1}

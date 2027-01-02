@@ -84,3 +84,35 @@ test('a pending board response never crosses profiles or restarts, no fictitious
   assert.equal(r.child.textContent,change==='empty'?'Пока без места':'Доска лидеров')
  }
 });
+
+test('landscape uses a grid of covers and keeps scores and the last row clear of the menu',()=>{
+ const landscape=html.slice(html.indexOf('/* A wide shelf'),html.indexOf('@media(max-width:420px){\n html[data-gg-play][data-tg-native-back]:not([data-gg-keyboard]) #gg-root #gg-play-title'));
+ assert.match(landscape,/@media \(orientation:landscape\)[\s\S]*?\.arcade-grid\{[^}]*repeat\(auto-fill,minmax\(/);
+ assert.match(landscape,/\.arcade-badge\{[^}]*white-space:normal;overflow-wrap:anywhere/);
+ assert.match(landscape,/data-games-category="arcades"[^{}]*#tabbar\{\s*position:relative;inset:auto/);
+ assert.doesNotMatch(html,/\.arcade-grid \.card\{[^}]*padding-block:0;/)
+});
+
+test('a clipped personal row is revealed within the board on load and on rotation',()=>{
+ const code=board.slice(board.indexOf("const mine=list.querySelector('.rank-row.mine')"),board.indexOf("try{track('arcade_board_view'"));
+ let height=200,observer,observed,alive=true;
+ const mine={isConnected:true,getBoundingClientRect:()=>({top:270-list.scrollTop,bottom:310-list.scrollTop,height:40})};
+ const list={scrollTop:0,querySelector:()=>mine,getBoundingClientRect:()=>({top:100,height,bottom:100+height})};
+ class ResizeObserver{
+  constructor(fn){observer=fn}
+  observe(el){observed=el}
+ }
+ vm.runInNewContext(code,{list,window:{ResizeObserver},ResizeObserver,rankLayout:null,active:()=>alive});
+ assert.equal(observed,list);
+ assert.equal(list.scrollTop,90);
+ list.scrollTop=40;
+ observer();
+ assert.equal(list.scrollTop,40);
+ height=120;
+ observer();
+ assert.equal(list.scrollTop,130);
+ alive=false;
+ list.scrollTop=0;observer();
+ assert.equal(list.scrollTop,0);
+ assert.match(board,/rankLayout\?\.disconnect\(\);rankLayout=null/)
+});
