@@ -82,8 +82,9 @@ window.GameInsights=(()=>{
   const raw=appStartParamUnfiltered()||'';
   const target=String(appStartParam()||'');
   const destination=target.replace(/_(?:[0-9]+|u[0-9a-z]{8})$/,'');
-  const shared=(game==='invasion'||game==='plan'||game==='wolf'||game==='rodeo'||game==='tower'||game==='drive'||game==='friday')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
-  const link=!usedLink&&(shared||['g_'+game,'gs_'+game].includes(destination)||
+  const table=game.startsWith('board_')&&!usedLink&&/^g_t[br][a-f0-9]{36}$/.test(target);
+  const shared=(table&&target.startsWith('g_tr'))||(game==='invasion'||game==='plan'||game==='wolf'||game==='rodeo'||game==='tower'||game==='drive'||game==='friday')&&new RegExp('^gs?_'+game+'_l[0-9]+s[0-9]+$').test(destination)||invitedGame===game&&/^play_/.test(target);
+  const link=!usedLink&&(table||shared||['g_'+game,'gs_'+game].includes(destination)||
     game.startsWith('quiz_')&&target==='kq_'+game.slice(5)||
     game==='gods'&&/^quiz(?:_|$)|^games_gods$/.test(target));
   let entry=link?(shared||/__(?:tg|vk|web)_friend$/.test(raw)?'friend':'link'):'catalog';

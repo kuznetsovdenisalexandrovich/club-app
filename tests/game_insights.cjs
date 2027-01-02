@@ -159,3 +159,19 @@ test('offline results do not pretend the score was saved or create a retry burst
  a.box.fetch=async()=>({status:200});
  assert.equal(await a.m.scoreReady(),true)
 });
+
+test('tables keep the game entry and source without recording the invite or duplicating the open on reload',async()=>{
+ for(const [route,entry] of [['tb','link'],['tr','friend']]){
+  const secret='fedcba'.repeat(6)
+  const target='g_'+route+secret+'__ig_stories'
+  const a=app(target)
+  a.m.open('board_chess');await next()
+  a.m.start('board_chess',{ref:'online'});a.events.pagehide();await next()
+  const b=app(target,a.memory,true)
+  b.m.open('board_chess');b.events.pagehide();await next()
+  const batches=a.delivered.concat(b.delivered)
+  assert.equal(batches.flatMap(t=>t.events).filter(t=>t.kind==='open').length,1)
+  assert.ok(batches.every(t=>t.source==='ig_stories'&&t.entry===entry&&t.game==='board_chess'))
+  assert.ok(!JSON.stringify(batches).includes(secret))
+ }
+})
