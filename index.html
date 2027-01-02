@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1054 -->
+<!-- FILE_VERSION: index-v1055 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1054';
+window.CLUB_BUILD_ID = 'app-v1055';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -598,6 +598,7 @@ if(window.ClubAppRescue)ClubAppRescue.mark('card_script');
 <meta charset="UTF-8">
 
 
+<meta name="theme-color" content="#e6ded4">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Ты Боженька Продаж</title>
 <!-- Название на иконке "Домой" — Safari/Chrome иногда игнорируют <title> и берут из URL,
@@ -17303,6 +17304,7 @@ html[data-gg="1"] body::before{opacity:0}
    корневого элемента. Красим и его ── */
 html[data-gg="1"]{
   background:var(--gg-page);
+  background-color:var(--gg-bg);
   background-attachment:fixed;
   background-repeat:no-repeat;
   background-size:cover}
@@ -20318,6 +20320,7 @@ window.ClubArcades=(()=>{
   if(scheduled[game]&&lastCard.dataset.access==='play')showCard(game,'play');
   stopGameLayout?.();stopGameLayout=null;
   frame.parentNode.remove();frame=null;pass=null;
+  window.appSyncChrome?.();
   document.getElementById('app-shell').inert=false;
   scores();window.scrollTo(0,returnY);lastCard.querySelector('.arcade-play').focus({preventScroll:true});
   deadline=0;identity='';game='invasion';
@@ -20427,6 +20430,7 @@ window.ClubArcades=(()=>{
   stopGameLayout?.();
   if(frame.parentNode.classList.contains('full-game'))stopGameLayout=bindGameLayout(win,frame.parentNode);
   failures=0;clearTimeout(timer);frame.previousElementSibling?.remove();frame.style.visibility='visible';frame.focus();
+  window.appSyncChrome?.();
   frame.contentWindow.resumeInsights?.();
   try{updateRankTargets=attachGameBoard(win,game)}catch{window.GameInsights?.emit('error',{ref:'board_ui'})}
   try{arcadeInvites(win,game,frame.title)}catch{window.GameInsights?.emit('error',{ref:'invite_ui'})}
@@ -22796,10 +22800,34 @@ function applyThemeIcon(theme){
   });
 }
 function appSyncChrome(){
-  const tg=window.Telegram?.WebApp;if(!tg)return;
-  const dark=document.documentElement.dataset.theme==='dark';
-  const color=document.documentElement.dataset.design==='arcade'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#0e0b35':'#f4f3ff'):document.documentElement.dataset.design==='haze'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#19191d':'#f3f3f5'):document.documentElement.dataset.design==='cassette'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#08131c':'#daebf2'):document.documentElement.dataset.design==='mono'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#1c1c1c':'#ede9e2'):document.documentElement.dataset.design==='terra'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222720':'#ece3d5'):document.documentElement.dataset.design==='flow'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#141018':'#ece6f1'):document.documentElement.dataset.design==='layers'&&!document.documentElement.hasAttribute('data-gg')?(dark?'#222b21':'#e9dfc9'):(dark?'#222320':'#eee8df');
-  try{tg.setHeaderColor(color);tg.setBackgroundColor(color);tg.setBottomBarColor?.(color);}catch(e){}
+  // Keep the host surface in sync with the real palette, including the
+  // separate games palette. The native Telegram controls own their insets.
+  const root=document.documentElement;
+  let color=root.dataset.theme==='dark'?'#05060d':'#e6ded4';
+  try{
+    const games=root.hasAttribute('data-gg');
+    const base=getComputedStyle(root).getPropertyValue(games?'--gg-bg':'--bg').trim();
+    if(/^#[0-9a-f]{6}$/i.test(base))color=base;
+    const stage=document.getElementById('arcade-stage');
+    if(stage){
+      const frame=stage.querySelector('iframe');
+      const game=stage.classList.contains('full-game')&&frame?.contentDocument;
+      const style=getComputedStyle(game?.body||stage);
+      const edge=style.getPropertyValue('--outer').trim();
+      const rgb=style.backgroundColor.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+      if(/^#[0-9a-f]{6}$/i.test(edge))color=edge;
+      else if(rgb)color='#'+rgb.slice(1).map(x=>Number(x).toString(16).padStart(2,'0')).join('');
+      else if(game)color='#100b25';
+    }
+  }catch(e){}
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta&&meta.content!==color)meta.content=color;
+  const tg=window.Telegram?.WebApp;
+  if(!tg?.initData)return;
+  // Older SDKs can reject a custom header even when the background works.
+  for(const name of ['setBackgroundColor','setHeaderColor','setBottomBarColor']){
+    try{tg[name]?.(color)}catch(e){}
+  }
 }
 function syncThemeSettings(){
   const theme=window.ClubTheme;
@@ -22818,6 +22846,13 @@ function syncAppTheme(){
   syncThemeSettings();
 }
 window.addEventListener('clubthemechange',syncAppTheme);
+window.addEventListener('pageshow',appSyncChrome);
+window.matchMedia?.('(orientation: landscape)')?.addEventListener?.('change',appSyncChrome);
+if(typeof MutationObserver!=='undefined'){
+  new MutationObserver(appSyncChrome).observe(document.documentElement,{
+    attributes:true,attributeFilter:['data-gg','data-tg-full','data-design']
+  });
+}
 
 /* ══ ВЕРСИЯ СБОРКИ ═══════════════════════════════════════════════════════════
    ⚠️ ПРОСТАВЛЯЕТСЯ ПРИ КАЖДОЙ ВЫДАЧЕ. Без неё «выехал файл или нет» каждый раз
@@ -47715,6 +47750,7 @@ function tgSetupWhenReady(){
   if (!tg || !tg.initData) { document.documentElement.removeAttribute('data-tg-native-back'); return false; }
   if (tgLateDone) return true;
   tgLateDone = true;
+  window.appSyncChrome?.();
   tgSdkWhen = tgLateTries ? ('доехал позже, попыток ' + tgLateTries) : 'доехал сразу';
   try { tg.ready(); tg.expand(); } catch(e){}
   try {
@@ -64572,6 +64608,62 @@ html:not([data-tg-native-back]) #quiz-overlay #quiz-inner>.quiz-result-back{max-
 html[data-tg-native-back] #quiz-overlay.open:not(.gx-open):has(.quiz-hero,.learning-resume){top:calc(var(--safe-top,0px) + 60px)}
 html[data-tg-native-back] #quiz-overlay.open:not(.gx-open):has(.quiz-hero,.learning-resume)::before{content:"";position:fixed;inset:0 0 auto;height:calc(var(--safe-top,0px) + 60px);background:var(--bg)}
 html[data-tg-native-back] #quiz-overlay.open:not(.gx-open):has(.quiz-hero,.learning-resume) #quiz-inner{padding-top:12px}
+
+/* The visible area starts below the host controls even when the phone
+   is sideways. Only compact the in-flow header, never the game canvas. */
+#app-shell>header .header-actions{gap:14px}
+#app-shell>header :is(#refresh-btn,#theme-switch):focus-visible{outline:2px solid currentColor;outline-offset:1px}
+@media (orientation:landscape) and (max-height:480px){
+ html[data-tg-full] #app-shell{
+   --header-edge:max(env(safe-area-inset-top,0px),var(--game-landscape-top,var(--safe-top,0px)));
+ }
+ html[data-tg-full]:not([data-design=cassette]) #app-shell>header,
+ html[data-tg-full] #gg-root .gg-head{
+   padding-top:calc(var(--header-edge) + 10px);
+   padding-bottom:14px;
+ }
+ html[data-tg-full][data-design=cassette]:not([data-gg]) #app-shell>header{
+   --offset:calc(var(--header-edge) + 10px);
+   flex-direction:row;align-items:center;min-height:0;margin-bottom:0;
+ }
+ html[data-tg-full][data-design=cassette] #app-shell>header .header-actions{align-self:center}
+ html[data-tg-full] #app-shell #games-level-slot{margin-top:8px}
+ html[data-tg-full] #tabbar{padding-block:8px;bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)))}
+}
+@media (orientation:landscape) and (max-height:405px) and (min-width:560px){
+ /* Keep the points goal and the level in the same card above the tab bar. */
+ #app-shell :is(#app-level-slot,#games-level-slot) #level-card:has(#vp-goal-bar:not([hidden])):not([style*="display: none"]){
+   display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);
+   align-items:center;gap:10px 14px;padding:8px 55px 8px 14px;
+ }
+ #app-shell #level-card:has(#vp-goal-bar:not([hidden])) .level-card-top{
+   flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:0;margin:0;
+ }
+ #app-shell #level-card #vp-goal-bar:not([hidden]){
+   grid-row:1/3;grid-column:2;padding:0;min-width:0;overflow-wrap:anywhere;scroll-margin-block:110px;
+ }
+ #app-shell #level-card:has(#vp-goal-bar:not([hidden]))>.level-bar-track{grid-column:1;align-self:end}
+ html[data-design=cassette]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell>header{
+   --offset:calc(var(--header-edge,var(--safe-top,0px)) + 10px);
+   flex-direction:row;align-items:center;min-height:0;margin:0;padding:calc(var(--offset) + 2px) 10px 2px;
+ }
+ html[data-design=cassette]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell>header .brand{width:68%;max-width:none;padding:4px 9px}
+ html[data-design=cassette]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell>header .header-actions{align-self:center}
+ html:is([data-design=haze],[data-design=cassette]) #app-shell>header+#app-level-slot:has(#level-card){margin-top:22px}
+ html[data-design=cassette] #app-shell>header .brand .brand-name{font-size:15px}
+ html[data-design=cassette] #app-shell>header .brand .brand-sub{margin-top:2px}
+ html[data-design=haze]:not([data-gg]) #app-shell>header{padding-bottom:0}
+ html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell>header .brand .brand-sub{font-size:13px}
+ html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #app-level-slot #level-card{
+   padding:7px 68px 7px 12px!important;background-size:cover;
+ }
+ html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #app-level-slot #level-card .level-card-top{padding:0;gap:2px;margin:0}
+ html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #app-level-slot #level-card-title{font-size:21px}
+ html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #app-level-slot #level-card-frac{font-size:16px}
+ html[data-design=arcade]:not([data-gg]) #app-shell #app-level-slot #level-card .level-bar-track{height:10px}
+ html[data-design=arcade]:not([data-gg]) #app-shell #app-level-slot #level-card #vp-goal-bar{color:white;background:#100b35da;border-radius:4px;padding-inline:5px}
+ html[data-design=arcade]:not([data-gg]):not(:has(:where(#view-games).active)) #app-shell #app-level-slot #reward-level-badge{right:10px!important;width:42px;height:42px}
+}
 
 #gg-root .gg-head-acts .category-invite{display:none}
 html:is([data-games-category="arcades"],[data-games-category="ai"],[data-games-category="quizzes"]:not([data-kq-screen="intro"],[data-kq-screen="question"],[data-kq-screen="feedback"],[data-kq-screen="result"])) #gg-root .gg-head-acts .category-invite{display:grid;width:38px;height:38px;align-self:center}
