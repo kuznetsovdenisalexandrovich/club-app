@@ -19674,7 +19674,7 @@ html:has(#arcade-board[open]),body:has(#arcade-board[open]){overscroll-behavior:
 #arcade-post .post-check{padding-inline:5px}
 #arcade-post button:disabled{opacity:.68;cursor:progress}
 #arcade-post .post-fallback{margin:0;font-size:14px;line-height:1.43;color:var(--gg-ink-2)}
-#arcade-post .post-alt{flex-wrap:wrap}
+#arcade-post .post-alt{flex-wrap:wrap;align-items:stretch}
 #arcade-post .post-alt>*{flex:1 1 124px;font-size:14px;padding:9px}
 @media(orientation:landscape){html[data-tg-full] #arcade-post{--pt:max(var(--game-landscape-top,var(--safe-top,0px)),env(safe-area-inset-top,0px))}}
 @media(max-height:520px) and (min-width:540px){
@@ -20280,7 +20280,7 @@ window.ClubArcades=(()=>{
    media=q('.post-media'),img=q('img'),status=q('.post-fallback'),alt=q('.post-alt'),send=q('.post-submit');
   q('h2').textContent=result?'Твой результат':'Пригласить в игру';
   copy.value=draft.text;address.value=draft.url;check.checked=draft.gif;q('.post-check').hidden=!gif;
-  let active=true,asset=null,blobUrl='',waiting=false,loadError=false,locked=false,timeout,controller;
+  let active=true,asset=null,blobUrl='',waiting=false,loadError=false,locked=false,stopShare,controller;
   const href='arcades/posts/'+id+'.gif',download=q('.post-save');
   const current=()=>active&&same();
   const keyboard=window.visualViewport;
@@ -20294,7 +20294,7 @@ window.ClubArcades=(()=>{
    if([address,copy].includes(document.activeElement))document.activeElement.scrollIntoView({block:'nearest'})
   };
   function postDispose(){
-   active=false;clearTimeout(timeout);controller?.abort();
+   active=false;stopShare?.();controller?.abort();
    for(const event of ['resize','scroll'])keyboard?.removeEventListener(event,position);
    window.removeEventListener('resize',position);
    if(blobUrl)URL.revokeObjectURL(blobUrl);
@@ -20373,11 +20373,24 @@ window.ClubArcades=(()=>{
      const data=await request('post/'+id,{text,link});
      if(!current())return;
      if(!data?.id)throw Error();
-     const complete=await new Promise((resolve,reject)=>{
-      timeout=setTimeout(()=>reject(Error()),90000);
-      try{tg.shareMessage(data.id,ok=>{clearTimeout(timeout);resolve(ok)})}catch(e){clearTimeout(timeout);reject(e)}
-     });
-     if(current()&&complete)postDone('tg');
+     // The SDK reports false for both cancellation and delivery errors.
+     // It emits the detailed event right after calling the boolean callback.
+     let reason='',timer;
+     const failure=e=>{reason=e?.error||'UNKNOWN_ERROR'};
+     try{
+      tg.onEvent?.('shareMessageFailed',failure);
+      const complete=await new Promise((resolve,reject)=>{
+       timer=setTimeout(()=>reject(Error()),90000);
+       stopShare=()=>resolve(false);
+       tg.shareMessage(data.id,resolve)
+      });
+      if(!current())return;
+      if(complete)postDone('tg');
+      else if(reason&&reason!=='USER_DECLINED')throw Error()
+     }finally{
+      clearTimeout(timer);stopShare=null;
+      tg.offEvent?.('shareMessageFailed',failure)
+     }
      return
     }
     if(!draft.gif&&(platform==='tg'||platform==='max')){
