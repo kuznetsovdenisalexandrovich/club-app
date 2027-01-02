@@ -1,7 +1,9 @@
 import {titles,initial,play,moves,robot,ready,view,deploy,fits,near,chessCells} from './rules.mjs'
-import {icon,desc,facts,colors,status} from './ui.mjs'
+import {icon,desc,facts,colors,status as messages} from './ui.mjs'
 import {piece,symbol,defs,crown} from './pieces.mjs'
 
+const status={...messages,waiting:'Сначала закрой открытый стол или вернись к нему.',busy:'Сейчас все столы заняты',retry:'Сервер занят. Попробуй ещё раз.'}
+const searching=()=>room?.auto&&room.phase==='wait'
 const $=q=>document.querySelector(q), stage=$('#stage'),modal=$('#modal')
 const club=parent!==window&&parent.ClubTables?.connect(window)
 if(!club)location.replace('../?startapp=g_tables')
@@ -80,7 +82,7 @@ function menu(){
  ${cap&&titles[cap]?btt('game:'+cap,'Играть в «'+titles[cap]+'»'):''}</section></div>`
  return `<div class="menu"><div class="poster">${svg(game)}</div><section class="choices stack">
  <div class="facts">${facts[game].join(' · ')}</div>
- ${btt('friend','Пригласить друга','link','primary')}${btt('public','Открыть стол для всех','radio')}
+ ${btt('match','Найти соперника','person','primary')}${btt('friend','Пригласить друга','link')}${btt('public','Открыть стол для всех','radio')}
  ${btt('solo','Сыграть с компьютером','bot')}
  ${cap===game&&pass!==get('seatPass')?btt('shareGame','Поделиться игрой','share','text'):''}
  </section></div>`
@@ -108,6 +110,7 @@ function renderList(){
  }
 }
 function waitScreen(){
+ if(searching())return `<div class="menu"><div class="poster">${svg(game)}</div><div class="stack"><h2 class="seeking" role="status">Ищем соперника</h2><p class="hint">Оставайся на этом экране. Когда найдём пару, партия начнётся сама.</p>${btt('stop','Отменить поиск','','')}${btt('practice','Сыграть с компьютером','bot','text')}</div></div>`
  if(room.seat===null)return `<div class="menu"><div class="poster">${svg(game)}</div><div class="stack"><h2>${room.host} приглашает за стол</h2>${btt('join','Принять приглашение','check','primary')}${btt('back','Не сейчас')}</div></div>`
  return `<div class="menu"><div class="poster">${svg(game)}</div><div class="stack"><h2 class="seeking">${room.listed?'Стол открыт':'Ждём соперника'}</h2><p class="hint">${room.listed?'Приглашение видно всем в приложении.':'Место займёт первый, кто примет приглашение.'} Стол открыт 15 минут.</p>${btt('copyRoom','Скопировать ссылку','link','primary')}${btt('post','Поделиться постом','share')}${btt('cancel','Закрыть стол','','text')}</div></div>`
 }
@@ -117,7 +120,7 @@ function net(bad){
  if(bad)n.innerHTML=`<div class="note"><span>${room?status.network:'Не удалось обновить столы.'}</span>${btt('retry','Обновить','','text')}</div>`
 }
 async function rpc(op,params={}){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000)
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),params.wait?12500:9000)
  try{
  const v=await club.rpc({op,player,pass,...params},controller.signal)
  if(v.error)throw Error(v.error)
@@ -142,13 +145,17 @@ function install(r,sync=false){
  if(modal.open&&(!prev||r.phase!==prev.phase||modal.dataset.kind==='promote'))dismiss()
  if(!prev||prev.phase!==r.phase){reset();window.scrollTo(0,0)}
  if(r.phase==='play'&&prev?.phase==='wait')pulse('join')
+ if(r.phase==='play'||r.phase==='wait')kick(580)
  game=r.game;room=r;liveId=r.id;banner=null;cpu=null
  if(r.seat!==null){
   if(!all()&&(!pass||cap!==r.game||pass===r.id)){pass=r.id;set('seatPass',pass);cap=r.game}
   remember(r.id)
  }
  club.show(game)
- if(r.phase==='play'&&prev?.phase!=='play')track('start',prev?.phase==='done'?'rematch':prev?.phase==='wait'?'online':'resume')
+ if(r.phase==='play'&&prev?.phase!=='play'){
+  if(r.auto&&prev?.phase!=='done')track('answer','paired')
+  track('start',prev?.phase==='done'?'rematch':r.auto?'match':prev?.phase==='wait'?'online':'resume')
+ }
  if(r.phase==='play'&&r.board?.steps>0&&prev?.seq!==r.seq)track('answer','move')
  selected=r.board?.chain??null
  if(r.game==='fleet'&&r.board&&!r.board.ready[r.seat]&&!ships.length)ships=deploy()
@@ -157,17 +164,36 @@ function install(r,sync=false){
  render()
  if(sync)notice('Поле обновилось. Проверь ход.')
 }
-async function act(op,params={}){
+function occupied(){
+ track('error','tables_busy')
+ const local=allowed(game)&&!room?.seat&&room?.phase!=='play'
+ dialog('Сейчас все столы заняты',`<p>Попробуй найти соперника чуть позже.</p>${local?btt('fallback','Сыграть с компьютером','bot','primary'):''}${btt('dismiss','Закрыть')}`,'busy')
+}
+async function act(op,params={},practice=false){
  if(waiting)return
  const token=seq
  const q={id:room?.id,seq:room?.seq,...params}
  waiting=true;stage.setAttribute('aria-busy','true')
  const delay=setTimeout(()=>{if(seq===token&&waiting)stage.classList.add('pending')},350)
  try{
-  const result=await rpc(op,q)
+  let result
+  try{result=await rpc(op,q)}catch(e){
+   if(e.message!=='retry'||!['move','ready'].includes(op))throw e
+   track('error','tables_retry')
+   await new Promise(resolve=>setTimeout(resolve,480))
+   if(token!==seq)return
+   result=await rpc(op,q)
+  }
   if(seq!==token)return
   net(false);retry=null
+  if(result.room?.phase==='closed'&&op==='cancel'&&searching()){
+   remember('');track('answer',practice?'search_solo':'search_cancel');show(game)
+   if(practice)solo()
+   else refresh()
+   return
+  }
   if(result.room)install(result.room,result.sync&&op!=='ready')
+  if(op==='match'&&result.room?.phase==='wait')kick(1700)
   if(op==='join')track('answer','accepted')
   if(op==='create'&&result.room.listed)set('seen',result.room.id)
   if(op==='create'&&result.room.game!==params.game)notice('У тебя уже есть открытый стол')
@@ -178,9 +204,11 @@ async function act(op,params={}){
   if(token!==seq)return
   if(e.message==='network'){
    net(true)
-   if(['create','poll','join'].includes(op))retry=()=>act(op,q)
+   if(['create','poll','join','match'].includes(op))retry=()=>act(op,q)
    else notice('Связь прервалась. Проверь поле после обновления.')
-  }else if(e.message==='locked'){
+  }else if(e.message==='busy')occupied()
+  else if(e.message==='retry'){notice(status.retry)}
+  else if(e.message==='locked'){
    cap='';render();notice(status.locked);track('blocked','access')
   }else if(['taken','expired'].includes(e.message)){
    if(q.id===get('active'))set('active','')
@@ -208,7 +236,8 @@ async function refresh(){
   polling=true
   const token=seq,id=room.id
   try{
-   const v=await rpc('poll',{id,seq:room.seq})
+   const looking=searching()
+   const v=looking?await rpc('match',{id,game}):await rpc('poll',{id,seq:room.seq,wait:room.phase!=='closed'})
    if(token===seq&&!waiting&&room?.id===id){
     net(false)
     if(v.room)install(v.room)
@@ -216,7 +245,9 @@ async function refresh(){
   }catch(e){
    if(token===seq&&!waiting){
     if(e.message==='network')net(true)
-    else {remember('');show(game);notice(status[e.message])}
+    else if(e.message==='busy'&&searching()){remember('');show(game);occupied()}
+    else if(e.message==='busy'||e.message==='retry'){notice(status.retry)}
+    else {const looking=searching();remember('');show(game);notice(looking?'Поиск остановлен. Можно начать снова.':status[e.message])}
    }
   }finally{polling=false}
   return
@@ -351,6 +382,7 @@ function cell(i){
 
 function back(){
  if(modal.open){dismiss();wakeRobot();return}
+ if(searching())return act('cancel')
  if(room?.phase==='play'){
  if(cpu)return quit()
  dialog('Выйти из партии?',`<p>Можно вернуться на этом устройстве. После суток без ходов стол закроется.</p>${btt('dismiss','Продолжить','','primary')}${btt('return','Выйти и сохранить')}`);return
@@ -397,6 +429,16 @@ async function action(a,arg,p){
   case 'rules':return dialog('Как играть',`<p>${desc[game]}</p>${btt('dismiss','Понятно','','primary')}`,'rules')
   case 'club':track('join','club');return club.membership(game)
   case 'solo':if(allowed(game))return solo();return
+  case 'match':
+   if(waiting)return
+   track('answer','search')
+   return act('match',{id:random(),game})
+  case 'stop':return act('cancel')
+  case 'practice':return act('cancel',{},true)
+  case 'fallback':
+   dismiss()
+   if(allowed(game)){track('answer','busy_solo');show(game);solo()}
+   return
   case 'friend':return create(false)
   case 'public':return dialog('Найти соперника?',`<p>Покажем приглашение тем, кто сейчас в приложении. Стол открыт 15 минут. Вместо имени будет игровой псевдоним${me?' «'+me+'»':''}.</p>${btt('list','Открыть стол','radio','primary')}${btt('dismiss','Отмена')}`,'public')
   case 'list':return create(true)
@@ -452,9 +494,11 @@ $('#icons').innerHTML=defs
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();wakeRobot()}if(room)track(document.hidden?'pause':'resume','visibility')})
 window.addEventListener('online',refresh)
 window.addEventListener('pageshow',e=>{if(e.persisted)refresh()})
+let tick
+function kick(ms){clearTimeout(tick);tick=setTimeout(loop,ms)}
 async function loop(){
  if(club.native()===!!document.querySelector('#bar [data-a="back"]'))top()
  if(!document.hidden&&!initializing)await refresh()
- setTimeout(loop,network?6100:room?room.phase==='done'?3900:room.phase==='play'&&room.board?.turn!==side()?1450:2700:8500)
+ kick(network?6100:searching()?2700:room?room.phase==='done'?2400:room.phase==='play'&&room.board?.turn!==side()?380:950:12500)
 }
-boot().finally(()=>setTimeout(loop,1700))
+boot().finally(()=>kick(1700))
