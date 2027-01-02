@@ -11,6 +11,20 @@ window.GameInsights=(()=>{
  const old=read();
  const refresh=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
  const compatible=v=>v&&Date.now()-v.time<86400000&&(!v.owner||v.owner===owner());
+ let sendingScore;
+ async function scoreReady(){
+  const visit=current;
+  if(!visit||preview())return false;
+  const last=visit.n;
+  const pending=()=>queue.some(x=>x.sid===visit.sid&&x.event.n<=last);
+  // Reuse a pending batch. Drain at most the bounded queue without replaying on failure.
+  for(let i=0;i<5&&pending()&&current===visit;i++){
+   const first=queue[0];
+   await (sendingScore||insightsFlush());
+   if(first===queue[0]&&pending())return false
+  }
+  return current===visit&&!pending()
+ }
  function insightsFlush(urgent=false){
   clearTimeout(timer);
   if(!queue.length||flight&&!urgent||preview())return;
@@ -26,13 +40,18 @@ window.GameInsights=(()=>{
    if(!urgent)flight=false;
    clearTimeout(timer);timer=setTimeout(safe(insightsFlush),12000)
   };
-  return fetch(API_URL+'/arcades/events',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...sessionHeaders()},body})
+  const sent=fetch(API_URL+'/arcades/events',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...sessionHeaders()},body})
    .then(r=>{
     if(r.status>=500||r.status===429)return retry();
     queue=queue.filter(x=>!part.includes(x));persist();
     if(!urgent)flight=false;
     if(queue.length)timer=setTimeout(safe(insightsFlush),500)
-   }).catch(retry)
+   }).catch(retry);
+  if(!urgent){
+   sendingScore=sent;
+   sent.finally(()=>{if(sendingScore===sent)sendingScore=null})
+  }
+  return sent
  }
  function insightsEmit(kind,data={}){
   if(!compatible(current)||preview())return;
@@ -107,6 +126,6 @@ window.GameInsights=(()=>{
  addEventListener('online',safe(()=>insightsFlush()));
  addEventListener('pagehide',safe(()=>insightsFlush(true)));
  document.addEventListener('visibilitychange',safe(()=>{if(document.hidden)insightsFlush(true)}));
- return {flushBoard:safe(()=>insightsFlush(true)),invitation:safe(data=>{invitedGame=data.kind==='gods'?'gods':data.kind==='ai'?data.game_key:'quiz_'+(data.game_key||data.quiz?.id)}),emit:safe(insightsEmit),open:safe(insightsOpen),start:safe(insightsStart),leave:safe(insightsLeave),view:safe(insightsView),track:safe(insightsTrack),bind:safe(insightsBind),
+ return {scoreReady:safe(scoreReady),flushBoard:safe(()=>insightsFlush(true)),invitation:safe(data=>{invitedGame=data.kind==='gods'?'gods':data.kind==='ai'?data.game_key:'quiz_'+(data.game_key||data.quiz?.id)}),emit:safe(insightsEmit),open:safe(insightsOpen),start:safe(insightsStart),leave:safe(insightsLeave),view:safe(insightsView),track:safe(insightsTrack),bind:safe(insightsBind),
          clean:s=>/^(?:gs?_|kq_|quiz)/.test(s)?s.replace(suffix,''):s}
 })();

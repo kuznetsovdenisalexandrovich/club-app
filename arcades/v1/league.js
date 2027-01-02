@@ -110,6 +110,11 @@ function maybeOffer(result){
   eventStep('join');modal.close();dialogEpoch++;saveMatch();club.join()
  })
 }
+async function resultBoardReady(){
+ const log=ledger;
+ if(log?.pending.length)await submitLevels(log);
+ if(log!==ledger||log?.pending.length)throw Error('score pending')
+}
 async function leaders(){
  if(heartBusy)return;
  club.visit('board',{level:level||1});

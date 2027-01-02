@@ -45,3 +45,42 @@ test('the default score binding follows the current game and pauses before showi
  assert.match(board,/if\(token!==rankEpoch\|\|!box\.open\)return false/);
  assert.match(html,/function back\(\)\{\s+if\(boardLayerClose\(\)\)return true;/)
 });
+function renderResult(id,mode,member,respond){
+ const child={setAttribute(){},addEventListener(){},remove(){this.isConnected=false}};
+ const holder={append(el){el.isConnected=true},after(el){el.isConnected=true}};
+ const events=[],win={resultBoardReady:async()=>{}},frame={contentWindow:win};
+ const box={id,game:id,mode,pass:{member},win,frame,owner:()=>box.identity,identity:'one',
+  q:()=>holder,doc:{createElement:()=>child},request:respond,boardNumber:()=>'',join:()=>events.push('join'),
+  openRank:()=>events.push('show'),window:{GameInsights:{emit:(kind,v)=>events.push([kind,v.ref]),scoreReady:async()=>true}}};
+ const code=board.slice(board.indexOf('  const finalModes='),board.indexOf('  function syncRankSurfaces'));
+ const sync=vm.runInNewContext('(()=>{'+code+';return syncOutcome})()',box);sync();
+ return {child,events,box,sync}
+}
+test('all final modes use server personal best for members and only a join action for guests',async()=>{
+ for(const [game,states] of Object.entries({invasion:['lose','ended','win'],plan:['over'],wolf:['won','lost'],tower:['won','lost'],rodeo:['end'],drive:['won','lost']})){
+  for(const mode of states){
+   let count=0;
+   const reply=async()=>{count++;return {total:43,me:{rank:32,mine:true,score:88},rows:[]}};
+   const guest=renderResult(game,mode,false,reply);
+   const member=renderResult(game,mode,true,reply);member.sync();guest.sync();
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(count,1);
+   assert.match(member.child.textContent,/32-е место из 43/);
+   assert.equal(guest.child.textContent,'Вступить в клуб');
+   const e={stopPropagation(){}};member.child.onclick(e);guest.child.onclick(e);
+   assert.deepEqual(member.events,['show']);assert.deepEqual(guest.events,[['offer','game.result'],['join','game.result'],'join'])
+  }
+ }
+});
+test('a pending board response never crosses profiles or restarts, no fictitious place for no score',async()=>{
+ for(const change of ['restart','profile','empty','error']){
+  let done;
+  const r=renderResult('plan','over',true,()=>new Promise(resolve=>done=resolve));
+  await new Promise(resolve=>setImmediate(resolve));
+  if(change==='restart'){r.box.mode='run';r.sync()}
+  if(change==='profile')r.box.identity='two';
+  done(change==='empty'?{rows:[],me:null}:change==='error'?{}:{me:{mine:true,rank:1},total:2});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(r.child.textContent,change==='empty'?'Пока без места':'Доска лидеров')
+ }
+});

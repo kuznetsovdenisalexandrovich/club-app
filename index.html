@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- FILE_VERSION: index-v1055 -->
+<!-- FILE_VERSION: index-v1056 -->
 <html lang="ru" data-theme="light">
 <head>
 <script>
-window.CLUB_BUILD_ID = 'app-v1055';
+window.CLUB_BUILD_ID = 'app-v1056';
 /* BOT_DIRECT_TRANSPORT_V1: inline before rescue; no SDK or DNS failover. */
 (function(root){
 'use strict';
@@ -19620,6 +19620,7 @@ html #arcade-stage.full-game{
 #arcade-stage.full-game iframe{position:absolute;inset:0;border-radius:0;background:#100b25}
 #gg-root .arcade-grid .arcade-play{appearance:none;display:block;border:0;background:none;color:inherit;margin:0;text-align:left;cursor:inherit;font-family:inherit}
 #gg-root .arcade-grid .arcade-play::after{position:absolute;inset:0;content:"";border-radius:16px}
+#gg-root #arcade-shelf button.arcade-play:focus-visible{outline:none}
 #gg-root .arcade-grid .arcade-play:focus-visible::after{outline:2px solid var(--gg-accent);outline-offset:-3px}
 #gg-root .arcade-grid button.arcade-badge{display:inline-flex;align-items:center;justify-content:center;gap:6px;position:relative;z-index:1;cursor:pointer;appearance:none;border:0;min-height:26px;text-align:left}
 #gg-root .arcade-grid button.arcade-badge:not(:disabled)::before{content:"";width:15px;height:15px;background:currentColor;flex:none;clip-path:polygon(15% 4%,85% 4%,85% 15%,100% 15%,100% 44%,88% 55%,77% 55%,61% 68%,61% 80%,79% 80%,79% 94%,21% 94%,21% 80%,39% 80%,39% 68%,23% 55%,12% 55%,0 44%,0 15%,15% 15%)}
@@ -19680,6 +19681,20 @@ window.GameInsights=(()=>{
  const old=read();
  const refresh=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
  const compatible=v=>v&&Date.now()-v.time<86400000&&(!v.owner||v.owner===owner());
+ let sendingScore;
+ async function scoreReady(){
+  const visit=current;
+  if(!visit||preview())return false;
+  const last=visit.n;
+  const pending=()=>queue.some(x=>x.sid===visit.sid&&x.event.n<=last);
+  // Reuse a pending batch. Drain at most the bounded queue without replaying on failure.
+  for(let i=0;i<5&&pending()&&current===visit;i++){
+   const first=queue[0];
+   await (sendingScore||insightsFlush());
+   if(first===queue[0]&&pending())return false
+  }
+  return current===visit&&!pending()
+ }
  function insightsFlush(urgent=false){
   clearTimeout(timer);
   if(!queue.length||flight&&!urgent||preview())return;
@@ -19695,13 +19710,18 @@ window.GameInsights=(()=>{
    if(!urgent)flight=false;
    clearTimeout(timer);timer=setTimeout(safe(insightsFlush),12000)
   };
-  return fetch(API_URL+'/arcades/events',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...sessionHeaders()},body})
+  const sent=fetch(API_URL+'/arcades/events',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',...sessionHeaders()},body})
    .then(r=>{
     if(r.status>=500||r.status===429)return retry();
     queue=queue.filter(x=>!part.includes(x));persist();
     if(!urgent)flight=false;
     if(queue.length)timer=setTimeout(safe(insightsFlush),500)
-   }).catch(retry)
+   }).catch(retry);
+  if(!urgent){
+   sendingScore=sent;
+   sent.finally(()=>{if(sendingScore===sent)sendingScore=null})
+  }
+  return sent
  }
  function insightsEmit(kind,data={}){
   if(!compatible(current)||preview())return;
@@ -19776,7 +19796,7 @@ window.GameInsights=(()=>{
  addEventListener('online',safe(()=>insightsFlush()));
  addEventListener('pagehide',safe(()=>insightsFlush(true)));
  document.addEventListener('visibilitychange',safe(()=>{if(document.hidden)insightsFlush(true)}));
- return {flushBoard:safe(()=>insightsFlush(true)),invitation:safe(data=>{invitedGame=data.kind==='gods'?'gods':data.kind==='ai'?data.game_key:'quiz_'+(data.game_key||data.quiz?.id)}),emit:safe(insightsEmit),open:safe(insightsOpen),start:safe(insightsStart),leave:safe(insightsLeave),view:safe(insightsView),track:safe(insightsTrack),bind:safe(insightsBind),
+ return {scoreReady:safe(scoreReady),flushBoard:safe(()=>insightsFlush(true)),invitation:safe(data=>{invitedGame=data.kind==='gods'?'gods':data.kind==='ai'?data.game_key:'quiz_'+(data.game_key||data.quiz?.id)}),emit:safe(insightsEmit),open:safe(insightsOpen),start:safe(insightsStart),leave:safe(insightsLeave),view:safe(insightsView),track:safe(insightsTrack),bind:safe(insightsBind),
          clean:s=>/^(?:gs?_|kq_|quiz)/.test(s)?s.replace(suffix,''):s}
 })();
 
@@ -19926,7 +19946,7 @@ window.ClubArcades=(()=>{
  },12000);
  const scheduled={
   plan:{title:'План горит',date:'01.01',rev:1052},
-  wolf:{title:'Запуск на яйцах',date:'02.01',rev:1053},
+  wolf:{title:'Запуск на яйцах',date:'02.01',rev:1056},
   rodeo:{title:'Холодное родео',date:'03.01',rev:1053},
   tower:{title:'Дозвонись до ЛПР',date:'04.01',rev:1053},
   drive:{title:'Я уже не работаю',date:'05.01',rev:1053}
@@ -19948,7 +19968,14 @@ window.ClubArcades=(()=>{
   const disabled=kind!=='play';
   badge.disabled=disabled;
   badge.setAttribute?.('aria-label','Доска лидеров · '+scheduled[id].title+' · '+badge.textContent);
-  card.querySelector('.arcade-play').disabled=kind==='soon'||kind==='loading';
+  const action=card.querySelector('.arcade-play');
+  action.disabled=kind==='soon'||kind==='loading';
+  if(kind==='members'){
+   action.setAttribute?.('aria-label',scheduled[id].title+' · Для участников · Вступить в клуб');
+   badge.setAttribute?.('aria-hidden','true')
+  }else{
+   action.removeAttribute?.('aria-label');badge.removeAttribute?.('aria-hidden')
+  }
   badge.classList.toggle('record',kind==='play'&&best>0)
  }
  function cancelAccess(){
@@ -20003,7 +20030,14 @@ window.ClubArcades=(()=>{
    showCard(id,soon?'soon':'members');
    if(direct)window.ClubAppRescue?.mark?.('gate');
    if(soon)scheduleCheck(id,access.opens-access.now);
-   if(direct&&!soon)message('Сейчас игра «'+item.title+'» доступна участникам клуба.');
+   if(direct&&!soon){
+    // Put the next action on the requested tile, above the fixed navigation.
+    const card=cardFor(id);
+    card.querySelector('.arcade-badge').textContent='Вступить в клуб';
+    const action=card.querySelector('.arcade-play');
+    action.focus({preventScroll:true});
+    try{track('arcade_gate',id)}catch{}
+   }
    if(direct)refreshOthers(id);
    return
   }
@@ -20023,6 +20057,7 @@ window.ClubArcades=(()=>{
   const status=cardFor(id).dataset.access;
   if(status==='loading'||status==='soon')return;
   if(status==='members'){
+   try{track('arcade_gate_join',id)}catch{}
    clubGameReturn={arcade:true,owner:telegramId,scroll:scrollY};
    switchView('club-info');return
   }
@@ -20072,9 +20107,9 @@ window.ClubArcades=(()=>{
   }
  }
  function join(){
-  const scroll=returnY;
+  const scroll=returnY,requested=game;
   close();
-  clubGameReturn={arcade:true,resume:true,owner:telegramId,scroll};
+  clubGameReturn={arcade:true,resume:true,requested,owner:telegramId,scroll};
   switchView('club-info')
  }
  function visit(kind,fields){
@@ -20173,6 +20208,22 @@ window.ClubArcades=(()=>{
   const cup='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5 2h14v2h4v6h-2v2h-4v2h-3v4h4v2h2v2H4v-2h2v-2h4v-4H7v-2H3v-2H1V4h4zM3 6v3h2V6zm16 0v3h2V6zM9 5v2h2v3h2V7h2V5z"/></svg>';
   const styles=doc.createElement('style');
   styles.textContent=`
+   button#game-outcome,#panel button#game-outcome,#card button#game-outcome{
+    display:inline-flex;align-items:center;justify-content:center;justify-self:center;grid-column:1/-1;
+    width:auto;max-width:100%;height:auto;min-width:0;min-height:32px;padding:4px 10px;
+    background:transparent;border:0;box-shadow:none;border-radius:8px;cursor:pointer;pointer-events:auto;
+    color:var(--accent,var(--hot,#8bfaff));font:700 15px/1.3 -apple-system,system-ui,sans-serif;
+    text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px;letter-spacing:normal;
+    text-transform:none;touch-action:manipulation;overflow-wrap:anywhere;text-shadow:none
+   }
+   button#game-outcome:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+   :root.light #card button#game-outcome{color:var(--accent,var(--hot,#562c93))}
+   #ticket #caption{display:flex;align-items:center;justify-content:center;gap:26px;flex-wrap:wrap}
+   #ticket #caption button#game-outcome{font:800 24px/1.2 Arial;color:var(--ink);padding:2px 6px}
+   footer button#game-outcome{color:#8bfaff}
+   @media (orientation:landscape) and (max-height:550px){
+    #card button#game-outcome{min-height:30px;font-size:14px}
+   }
    [data-league]{cursor:pointer;touch-action:manipulation;pointer-events:auto}
    [data-league]:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:8px}
    button.score-hit{position:absolute;display:flex;align-items:center;justify-content:flex-start;z-index:2;min-height:0;min-width:0;padding:0;border:0;border-radius:9px;box-shadow:none;background:transparent;color:#ffe065;pointer-events:auto;touch-action:manipulation}
@@ -20247,8 +20298,70 @@ window.ClubArcades=(()=>{
    enableScoreButton(span,kind);
    node.replaceWith(text.slice(0,match.index),span,text.slice(match.index+match[0].length))
   }
+  // Only finished games. Passing a day, a plan or a wave is a checkpoint.
+  const finalModes={invasion:['win','lose','ended'],plan:['over'],wolf:['won','lost'],
+    rodeo:['end'],tower:['won','lost'],drive:['won','lost']};
+  const resultOwner=owner(),access=pass;
+  let resultButton,resultMode;
+  function resultActive(button){
+   return win===frame?.contentWindow&&game===id&&pass===access&&owner()===resultOwner&&
+    resultButton===button&&button.isConnected&&mode===resultMode
+  }
+  async function showPlace(button){
+   try{
+    // Wait for this result, including a signed replay in Invasion.
+    if(id==='invasion')await win.resultBoardReady();
+    else if(!await window.GameInsights?.scoreReady?.())throw Error('pending');
+    if(!resultActive(button))return;
+    const data=await request(id==='invasion'?'invasion/board':'board/'+id,{});
+    if(!resultActive(button))return;
+    const me=data?.me;
+    if(!me&&Array.isArray(data?.rows)){
+     button.textContent='Пока без места';
+     return
+    }
+    if(!me?.mine||!Number.isSafeInteger(me.rank)||me.rank<1||!Number.isSafeInteger(data.total)||me.rank>data.total)throw Error('board');
+    button.textContent=(id==='wolf'?'':'По рекорду · ')+me.rank+'-е место из '+data.total;
+    button.title='Место по рекорду · '+boardNumber(id,me.score);
+    button.setAttribute('aria-label',me.rank+'-е место из '+data.total+' по рекорду. Открыть доску лидеров');
+    try{track('arcade_rank_result',id,me.rank)}catch{}
+   }catch{
+    if(resultActive(button))button.textContent='Доска лидеров'
+   }
+  }
+  function syncOutcome(){
+   if(resultButton&&(mode!==resultMode||resultOwner!==owner())){
+    resultButton.remove();resultButton=null
+   }
+   if(resultButton||!finalModes[id]?.includes(mode)||!access||owner()!==resultOwner)return;
+   const member=access.member===true;
+   const el=doc.createElement('button');
+   resultButton=el;resultMode=mode;
+   el.type='button';el.id='game-outcome';
+   el.addEventListener('pointerdown',e=>e.stopPropagation());
+   el.onclick=e=>{
+    e.stopPropagation();
+    if(!resultActive(el))return;
+    if(member){openRank(el);return}
+    window.GameInsights?.emit('join',{ref:'game.result'});
+    join()
+   };
+   if(member){
+    el.textContent='Доска лидеров';
+    el.setAttribute('aria-live','polite');
+    el.setAttribute('aria-haspopup','dialog')
+   }else{
+    el.textContent='Вступить в клуб';
+    window.GameInsights?.emit('offer',{ref:'game.result'})
+   }
+   if(id==='wolf')q('#caption').append(el);
+   else if(id==='plan')q('#summary').after(el);
+   else q(id==='invasion'?'footer':'#card').append(el);
+   if(member)void showPlace(el)
+  }
   function syncRankSurfaces(){
    if(win!==frame?.contentWindow)return;
+   syncOutcome();
    for(const el of doc.querySelectorAll('[data-arcade-score]'))enableScoreButton(el,'score');
    if(id==='drive'){
     menu.hidden=mode!=='menu';
@@ -20419,7 +20532,7 @@ window.ClubArcades=(()=>{
   fallback.style.cssText='position:absolute;top:calc(12px + var(--safe-top,0px));left:12px;padding:12px 16px;border-radius:12px;color:#fff;background:#31295e;border:1px solid #8680ba';
   fallback.onclick=back;fallback.hidden=hasNativeTgBack();host.append(fallback);
   frame=document.createElement('iframe');frame.title=current?.title||'Вторжение возражений';
-  frame.src=current?'arcades/'+game+'/index.html?rev='+current.rev:'arcades/v1/index.html?rev=1042';frame.allow='web-share; autoplay; clipboard-write';
+  frame.src=current?'arcades/'+game+'/index.html?rev='+current.rev:'arcades/v1/index.html?rev=1056';frame.allow='web-share; autoplay; clipboard-write';
   frame.style.visibility='hidden';
   host.append(frame);document.body.append(host);
   document.getElementById('app-shell').inert=true;
@@ -46268,7 +46381,7 @@ function openGameClubInfo(){
 function clubInfoBack(){
   const saved=clubGameReturn;
   if(!saved||saved.owner!==telegramId){switchView('portal');return;}
-  if(saved.arcade){switchView('games');ClubArcades.category(!!saved.resume)}else switchView('games','ai-list');
+  if(saved.arcade){switchView('games');ClubArcades.category(!!saved.resume,0,0,saved.requested)}else switchView('games','ai-list');
   window.scrollTo(0,saved.scroll);
 }
 

@@ -132,3 +132,30 @@ test('a board flush sends a recent score and does not create another game visit'
  assert.equal(new Set(a.delivered.map(b=>b.sid)).size,1);
  await a.m.flushBoard();assert.equal(a.all().length,4)
 });
+test('a result awaits an in-flight batch and drains the final score without duplicate submissions',async()=>{
+ const a=app('gs_tower');a.m.open('tower');await next();
+ const batches=[];let ack;
+ a.box.fetch=async(path,options)=>{
+  batches.push(JSON.parse(options.body));
+  if(batches.length===1)await new Promise(r=>ack=r);
+  return {status:200}
+ };
+ a.m.start('tower',{level:1});
+ a.m.emit('pass',{level:1,score:400});
+ for(let i=0;i<34;i++)a.m.emit('wave',{level:1});
+ a.m.emit('result',{level:1,score:900});
+ const ready=a.m.scoreReady();await next();
+ assert.equal(batches.length,1);ack();assert.equal(await ready,true);
+ const sent=batches.flatMap(b=>b.events);
+ assert.equal(sent.at(-1).score,900);assert.equal(sent.at(-1).kind,'result');
+ assert.equal(new Set(sent.map(e=>e.n)).size,sent.length)
+});
+test('offline results do not pretend the score was saved or create a retry burst',async()=>{
+ const a=app('gs_plan');a.m.open('plan');await next();
+ let attempts=0;
+ a.box.fetch=async()=>{attempts++;throw Error('offline')};
+ a.m.start('plan');a.m.emit('loss',{level:1,score:325});
+ assert.equal(await a.m.scoreReady(),false);assert.equal(attempts,1);
+ a.box.fetch=async()=>({status:200});
+ assert.equal(await a.m.scoreReady(),true)
+});
