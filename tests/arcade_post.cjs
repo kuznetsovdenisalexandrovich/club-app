@@ -41,3 +41,10 @@ test('destinations cannot change the game or include a session, redirect, or arb
  assert.ok(!accepts(context.VK_APP_LINK+'#gs_invasion_l0s5','invasion'));
  assert.ok(!accepts(context.VK_APP_LINK+'#gs_invasion_l4s000000000000','invasion'))
 });
+
+test('a short portrait Telegram frame still has a playable result screen',()=>{
+ const game=fs.readFileSync('arcades/v1/index.html','utf8');
+ const rotationRules=[...game.matchAll(/@media\s*([^{]+)\{main\{display:none\}#rotate\{display:block/g)];
+ assert.ok(rotationRules.length);
+ for(const rule of rotationRules)assert.match(rule[1],/orientation:\s*landscape/);
+});
